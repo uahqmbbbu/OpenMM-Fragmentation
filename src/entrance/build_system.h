@@ -12,13 +12,9 @@
 // Python home 默认从 libOpenMM.so 所在位置推导 (conda 环境的 lib/ 上一级),
 // 推导失败时依次尝试 CONDA_PREFIX 环境变量和 BuildSetup::pyhome 显式指定.
 
-#include <dlfcn.h>
-
 #include <Python.h>
-
-#include <openmm/Platform.h>
-
 #include <cstdlib>
+#include <dlfcn.h>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -27,39 +23,9 @@
 #include <vector>
 
 #include "inp.h"
+#include "util_path.h"
 
-namespace path_util {
-
-inline std::string DirName(const std::string &path) {
-    std::string::size_type pos = path.find_last_of('/');
-    if (pos == std::string::npos) {
-        return ".";
-    }
-    if (pos == 0) {
-        return "/";
-    }
-    return path.substr(0, pos);
-}
-
-inline std::string BaseName(const std::string &path) {
-    std::string::size_type pos = path.find_last_of('/');
-    if (pos == std::string::npos) {
-        return path;
-    }
-    return path.substr(pos + 1);
-}
-
-inline std::string Extension(const std::string &path) {
-    std::string::size_type slash = path.find_last_of('/');
-    std::string::size_type dot = path.find_last_of('.');
-    if (dot == std::string::npos ||
-        (slash != std::string::npos && dot < slash)) {
-        return "";
-    }
-    return path.substr(dot);
-}
-
-} // namespace path_util
+#include <openmm/Platform.h>
 
 // 生成所需的设置: 运行平台, Python home, 以及 inp 中的模拟选项/力场列表.
 struct BuildSetup {
@@ -92,8 +58,8 @@ inline BuildSetup BuildSetupFromInp(const InpOptions &inp) {
     const char *required_keys[] = {"dt", "temperature", "friction"};
     for (const char *key : required_keys) {
         if (!inp.Has(key)) {
-            throw std::runtime_error(std::string("ERROR: missing key in inp file: ") +
-                                     key);
+            throw std::runtime_error(
+                std::string("ERROR: missing key in inp file: ") + key);
         }
         setup.options[key] = inp.GetOne(key);
     }
@@ -106,8 +72,6 @@ struct BuiltXmls {
     std::string integrator_xml;
     std::string state_xml;
 };
-
-namespace detail {
 
 struct PyObjectDeleter {
     void operator()(PyObject *p) const { Py_XDECREF(p); }
@@ -199,9 +163,7 @@ def build_amber_main(CONFIG):
 )PY";
 
 inline std::string FindPythonHome(const std::string &override_home) {
-    if (!override_home.empty()) {
-        return override_home;
-    }
+    if (!override_home.empty()) { return override_home; }
     // libOpenMM.so 位于 conda 环境的 lib/ 下, 其上一级即环境前缀.
     Dl_info info;
     void *anchor = reinterpret_cast<void *>(&OpenMM::Platform::getNumPlatforms);
@@ -212,9 +174,7 @@ inline std::string FindPythonHome(const std::string &override_home) {
         }
     }
     const char *conda = std::getenv("CONDA_PREFIX");
-    if (conda != nullptr) {
-        return conda;
-    }
+    if (conda != nullptr) { return conda; }
     throw std::runtime_error(
         "ERROR: cannot locate Python home, please set CONDA_PREFIX");
 }
@@ -250,12 +210,11 @@ class EmbeddedPython {
         }
         main_dict_ = PyModule_GetDict(main_module_.get());
 
-        PyObj exec_result(PyRun_String(kDriverSource, Py_file_input,
-                                       main_dict_, main_dict_));
+        PyObj exec_result(
+            PyRun_String(kDriverSource, Py_file_input, main_dict_, main_dict_));
         if (!exec_result) {
             PyErr_Print();
-            throw std::runtime_error(
-                "ERROR: failed to load embedded driver");
+            throw std::runtime_error("ERROR: failed to load embedded driver");
         }
     }
 
@@ -307,13 +266,13 @@ inline void SetDictItem(PyObject *dict, const char *key,
                         const std::string &value) {
     PyObj str = MakePyString(value);
     if (PyDict_SetItemString(dict, key, str.get()) != 0) {
-        throw std::runtime_error(std::string("ERROR: failed to set config item: ") +
-                                 key);
+        throw std::runtime_error(
+            std::string("ERROR: failed to set config item: ") + key);
     }
 }
 
-inline PyObj BuildPairsDict(
-    const std::vector<std::pair<std::string, std::string>> &extra) {
+inline PyObj
+BuildPairsDict(const std::vector<std::pair<std::string, std::string>> &extra) {
     PyObj dict(PyDict_New());
     if (!dict) {
         throw std::runtime_error("ERROR: failed to create Python dict");
@@ -324,9 +283,9 @@ inline PyObj BuildPairsDict(
     return dict;
 }
 
-inline PyObj BuildConfigDict(
-    const BuildSetup &setup,
-    const std::vector<std::pair<std::string, std::string>> &extra) {
+inline PyObj
+BuildConfigDict(const BuildSetup &setup,
+                const std::vector<std::pair<std::string, std::string>> &extra) {
     PyObj dict = BuildPairsDict(extra);
     SetDictItem(dict.get(), "platform", setup.platform_name);
     for (std::map<std::string, std::string>::const_iterator it =
@@ -353,7 +312,7 @@ inline PyObj BuildConfigDict(
     return dict;
 }
 
-inline std::string GetString(PyObject *dict, const char *key) {
+inline std::string StringFromDict(PyObject *dict, const char *key) {
     PyObject *value = PyDict_GetItemString(dict, key);
     if (!value || !PyUnicode_Check(value)) {
         throw std::runtime_error(std::string("ERROR: missing result: ") + key);
@@ -362,9 +321,9 @@ inline std::string GetString(PyObject *dict, const char *key) {
 }
 
 // 启动一次内嵌 Python 会话, 运行驱动脚本中的一个入口.
-inline BuiltXmls RunDriverEntry(
-    const BuildSetup &setup, const char *entry,
-    const std::vector<std::pair<std::string, std::string>> &extra) {
+inline BuiltXmls
+RunDriverEntry(const BuildSetup &setup, const char *entry,
+               const std::vector<std::pair<std::string, std::string>> &extra) {
     EmbeddedPython python(FindPythonHome(setup.pyhome));
     PyObj config = BuildConfigDict(setup, extra);
     PyObj ret = python.Call(entry, config.get());
@@ -373,28 +332,24 @@ inline BuiltXmls RunDriverEntry(
                                  " returned non-dict");
     }
     BuiltXmls xmls;
-    xmls.system_xml = GetString(ret.get(), "system");
-    xmls.integrator_xml = GetString(ret.get(), "integrator");
-    xmls.state_xml = GetString(ret.get(), "state");
+    xmls.system_xml = StringFromDict(ret.get(), "system");
+    xmls.integrator_xml = StringFromDict(ret.get(), "integrator");
+    xmls.state_xml = StringFromDict(ret.get(), "state");
     return xmls;
 }
-
-} // namespace detail
 
 // PDB (+inp 中的力场列表) 路径.
 inline BuiltXmls BuildXmlsFromPDB(const BuildSetup &setup,
                                   const std::string &pdb_file) {
-    return detail::RunDriverEntry(setup, "build_pdb_main",
-                                  {{"pdb", pdb_file}});
+    return RunDriverEntry(setup, "build_pdb_main", {{"pdb", pdb_file}});
 }
 
 // Amber parm7 + rst7 路径.
 inline BuiltXmls BuildXmlsFromAmber(const BuildSetup &setup,
                                     const std::string &parm7_file,
                                     const std::string &rst7_file) {
-    return detail::RunDriverEntry(setup, "build_amber_main",
-                                  {{"parm7", parm7_file},
-                                   {"rst7", rst7_file}});
+    return RunDriverEntry(setup, "build_amber_main",
+                          {{"parm7", parm7_file}, {"rst7", rst7_file}});
 }
 
 #endif // ENTRANCE_BUILD_SYSTEM_H_

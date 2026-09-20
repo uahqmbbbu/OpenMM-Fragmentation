@@ -12,8 +12,8 @@
 #include <openmm/State.h>
 #include <openmm/System.h>
 
+#include "build_system.h"
 #include "inp.h"
-#include "py_prepare.h"
 #include "topo.h"
 #include "xml_read.h"
 
@@ -64,6 +64,7 @@ auto ParseCLI(int argc, char *argv[]) -> CliOptions {
 }
 
 auto SetupPlatform(const std::string &platform_name) -> OpenMM::Platform & {
+    std::cout << "------- OpenMM Environment Check -------" << std::endl;
     OpenMM::Platform::loadPluginsFromDirectory(
         OpenMM::Platform::getDefaultPluginsDirectory());
 
@@ -113,8 +114,7 @@ auto BuildSimulationObjects(const CliOptions &opt) -> SimulationObjects {
                ext == ".rst";
     };
 
-    PrepareResult result;
-    bool have_topo_rows{false};
+    BuiltXmls built;
     std::string topo_source; // 残基归属提取来源文件 (pdb 或 parm7)
     bool topo_is_amber{false};
     if (!opt.system_xml.empty() && !opt.state_xml.empty() &&
@@ -124,27 +124,30 @@ auto BuildSimulationObjects(const CliOptions &opt) -> SimulationObjects {
                   << std::endl;
         if (opt.system_files.size() == 1 && is_pdb(opt.system_files[0])) {
             topo_source = opt.system_files[0];
-        } else if (opt.system_files.size() == 2 &&
-                   (is_parm7(opt.system_files[0]) ||
-                    is_parm7(opt.system_files[1]))) {
-            topo_source = is_parm7(opt.system_files[0])
-                              ? opt.system_files[0]
-                              : opt.system_files[1];
-            topo_is_amber = true;
-        } else {
+        } else if (opt.system_files.size() == 2) {
+            if (is_parm7(opt.system_files[0]) && is_rst7(opt.system_files[1])) {
+                topo_source = opt.system_files[0];
+                topo_is_amber = true;
+            } else if (is_parm7(opt.system_files[1]) &&
+                       is_rst7(opt.system_files[0])) {
+                topo_source = opt.system_files[1];
+                topo_is_amber = true;
+            }
+        }
+        if (topo_source.empty()) {
             throw std::runtime_error(
                 "ERROR: -s expects one pdb file, or a parm7 + rst7 pair");
         }
     } else {
         const auto inp = ParseInpFile(opt.input_file);
-        auto spec = BuildPrepareSpec(inp);
-        spec.platform_name = opt.platform_name;
+        auto setup = BuildSetupFromInp(inp);
+        setup.platform_name = opt.platform_name;
 
         if (opt.system_files.size() == 1 && is_pdb(opt.system_files[0])) {
             std::cout << "Structure source: PDB " << opt.system_files[0]
                       << std::endl;
-            result = PrepareFromPDB(spec, opt.system_files[0]);
-            have_topo_rows = true;
+            built = BuildXmlsFromPDB(setup, opt.system_files[0]);
+            topo_source = opt.system_files[0];
         } else if (opt.system_files.size() == 2) {
             std::string parm7, rst7;
             if (is_parm7(opt.system_files[0]) && is_rst7(opt.system_files[1])) {
@@ -160,8 +163,9 @@ auto BuildSimulationObjects(const CliOptions &opt) -> SimulationObjects {
             }
             std::cout << "Structure source: Amber " << parm7 << " + " << rst7
                       << std::endl;
-            result = PrepareFromAmber(spec, parm7, rst7);
-            have_topo_rows = true;
+            built = BuildXmlsFromAmber(setup, parm7, rst7);
+            topo_source = parm7;
+            topo_is_amber = true;
         } else {
             throw std::runtime_error(
                 "ERROR: -s expects one pdb file, or a parm7 + rst7 pair");
@@ -170,22 +174,18 @@ auto BuildSimulationObjects(const CliOptions &opt) -> SimulationObjects {
 
     SimulationObjects objects;
     objects.system = opt.system_xml.empty()
-                         ? GetSystemFromXMLString(result.run.system_xml)
+                         ? GetSystemFromXMLString(built.system_xml)
                          : GetSystemFromXML(opt.system_xml);
-    objects.integrator =
-        opt.integrator_xml.empty()
-            ? GetIntegratorFromXMLString(result.run.integrator_xml)
-            : GetIntegratorFromXML(opt.integrator_xml);
+    objects.integrator = opt.integrator_xml.empty()
+                             ? GetIntegratorFromXMLString(built.integrator_xml)
+                             : GetIntegratorFromXML(opt.integrator_xml);
     objects.init_state = opt.state_xml.empty()
-                             ? GetStateFromXMLString(result.run.state_xml)
+                             ? GetStateFromXMLString(built.state_xml)
                              : GetStateFromXML(opt.state_xml);
 
-    objects.topo = have_topo_rows
-                       ? BuildTopology(result.topo, *objects.system)
-                       : (topo_is_amber ? TopologyFromAmber(topo_source,
-                                                            *objects.system)
-                                        : TopologyFromPDB(topo_source,
-                                                          *objects.system));
+    objects.topo = topo_is_amber ? TopoFromAmber(topo_source)
+                                 : TopoFromPDB(topo_source);
+    TopoFillNonbonded(objects.topo, *objects.system);
     return objects;
 }
 
@@ -200,8 +200,9 @@ int main(int argc, char *argv[]) {
 
     std::cout << "------- OpenMM Environment Check -------" << std::endl;
     OpenMM::Platform &platform = SetupPlatform(opt.platform_name);
+    std::cout << "\n" << std::flush;
 
-    std::cout << "\n-------- OpenMM System Builtup --------" << std::endl;
+    std::cout << "-------  OpenMM System Built Up  -------" << std::endl;
     auto objects = BuildSimulationObjects(opt);
 
     std::cout << "Particles: " << objects.system->getNumParticles()

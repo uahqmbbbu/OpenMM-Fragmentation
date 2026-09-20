@@ -14,7 +14,8 @@
 #include <openmm/System.h>
 #include <openmm/serialization/XmlSerializer.h>
 
-// OpenMM::System 不可安全地按值拷贝 (Force 指针浅复制), 一律以 unique_ptr 移交所有权.
+// OpenMM::System 不可安全地按值拷贝 (Force 指针浅复制), 一律以 unique_ptr
+// 移交所有权.
 inline auto GetSystemFromXMLString(const std::string &system_xml)
     -> std::unique_ptr<OpenMM::System> {
     std::istringstream in(system_xml);
@@ -27,9 +28,7 @@ inline auto GetSystemFromXMLString(const std::string &system_xml)
 inline auto GetSystemFromXML(const std::string &system_file)
     -> std::unique_ptr<OpenMM::System> {
     std::ifstream in(system_file);
-    if (!in) {
-        throw std::runtime_error("ERROR: System XML not opened!");
-    }
+    if (!in) { throw std::runtime_error("ERROR: System XML not opened!"); }
     std::stringstream buffer;
     buffer << in.rdbuf();
     return GetSystemFromXMLString(buffer.str());
@@ -47,9 +46,7 @@ inline auto GetIntegratorFromXMLString(const std::string &integrator_xml)
 inline auto GetIntegratorFromXML(const std::string &integrator_file)
     -> std::unique_ptr<OpenMM::Integrator> {
     std::ifstream in(integrator_file);
-    if (!in) {
-        throw std::runtime_error("ERROR: Integrator XML not opened!");
-    }
+    if (!in) { throw std::runtime_error("ERROR: Integrator XML not opened!"); }
     std::stringstream buffer;
     buffer << in.rdbuf();
     return GetIntegratorFromXMLString(buffer.str());
@@ -67,9 +64,7 @@ inline auto GetStateFromXMLString(const std::string &state_xml)
 inline auto GetStateFromXML(const std::string &state_file)
     -> std::unique_ptr<OpenMM::State> {
     std::ifstream in(state_file);
-    if (!in) {
-        throw std::runtime_error("ERROR: State XML not opened!");
-    }
+    if (!in) { throw std::runtime_error("ERROR: State XML not opened!"); }
     std::stringstream buffer;
     buffer << in.rdbuf();
     return GetStateFromXMLString(buffer.str());
