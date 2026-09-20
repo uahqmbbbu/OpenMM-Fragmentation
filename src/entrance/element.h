@@ -15,24 +15,25 @@ static const std::map<std::string, int> Element2TypeMap = {
     {"H", 1},  {"C", 6},  {"N", 7},   {"O", 8}, {"Na", 11},
     {"P", 15}, {"S", 16}, {"Cl", 17}, {"K", 19}};
 
-// 按原子序数排列的元素符号表 (1..118).
+// 元素符号表, 下标即原子序数: 下标 0 为占位符 "Xx", 1..118 对应 H..Og.
 inline const std::vector<std::string> kElementSymbols = {
-    "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg",
-    "Al", "Si", "P",  "S",  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr",
-    "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br", "Kr",
-    "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-    "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd",
-    "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf",
-    "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po",
-    "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu", "Am", "Cm",
-    "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh", "Hs",
-    "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og"};
+    "Xx", "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na",
+    "Mg", "Al", "Si", "P",  "S",  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",
+    "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br",
+    "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag",
+    "Cd", "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr",
+    "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu",
+    "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi",
+    "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu", "Am",
+    "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh",
+    "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og"};
 
 // 单字母元素符号集合 (Amber 名称启发式首字符推断用).
 inline const std::set<std::string> kSingleLetterElements = {
     "B", "C", "F", "H", "I", "K", "N", "O", "P", "S", "U", "V", "W", "Y"};
 
 inline bool IsElementSymbol(const std::string &symbol) {
+    if (symbol == "Xx") return false;
     return std::find(kElementSymbols.begin(), kElementSymbols.end(), symbol) !=
            kElementSymbols.end();
 }
@@ -54,10 +55,10 @@ inline std::string CanonicalElement(std::string symbol) {
 }
 
 inline std::string ElementFromAtomicNumber(long number) {
-    if (number < 1 || number > static_cast<long>(kElementSymbols.size())) {
+    if (number < 1 || number >= static_cast<long>(kElementSymbols.size())) {
         return "";
     }
-    return kElementSymbols[static_cast<std::size_t>(number) - 1];
+    return kElementSymbols[static_cast<std::size_t>(number)];
 }
 
 // 与 openmm.app.AmberPrmtopFile 的元素推断一致 (无 ATOMIC_NUMBER 段时).

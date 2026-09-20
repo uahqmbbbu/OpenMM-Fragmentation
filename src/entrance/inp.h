@@ -85,4 +85,62 @@ inline InpOptions ParseInpFile(const std::string &path) {
     return options;
 }
 
+// 解析 inp 文件中的 regions 定义. 约定: inp 中 region<i> = begin;end 为
+// 用户视角 1-based 残基序号 (闭区间, 不得超过 num_residues), 返回值转换为
+// 内部 0-based [begin-1, end-1].
+inline std::vector<std::pair<int, int>> ParseRegions(const InpOptions &ini,
+                                                     int num_residues) {
+    // 严格解析十进制整数: 必须整体消费, 非法输入转为带上下文的错误信息.
+    auto parse_index = [](const std::string &token,
+                          const std::string &key) -> int {
+        try {
+            std::size_t pos = 0;
+            const int value = std::stoi(token, &pos);
+            if (pos == token.size()) { return value; }
+        } catch (const std::exception &) {
+            // 落到下方统一报错
+        }
+        throw std::runtime_error("ERROR: region index is not an integer: " +
+                                 key + " = " + token);
+    };
+
+    std::vector<std::pair<int, int>> regions;
+    const auto nregions = ini.GetInt("regions", 0);
+    if (nregions <= 0) {
+        throw std::runtime_error("ERROR: no regions specified in inp file.");
+    }
+
+    for (int i = 1; i <= nregions; ++i) {
+        const std::string key = "region" + std::to_string(i);
+        if (!ini.Has(key)) {
+            throw std::runtime_error("ERROR: missing region definition: " +
+                                     key);
+        }
+        const auto tokens = ini.Get(key);
+        if (tokens.size() != 2) {
+            throw std::runtime_error(
+                "ERROR: region definition must have two integers: " + key);
+        }
+        const int begin = parse_index(tokens[0], key);
+        const int end = parse_index(tokens[1], key);
+        if (begin < 1) {
+            throw std::runtime_error(
+                "ERROR: region indices are 1-based: " + key);
+        }
+        if (begin > end) {
+            throw std::runtime_error("ERROR: region begin must be <= end: " +
+                                     key);
+        }
+        if (end > num_residues) {
+            throw std::runtime_error(
+                "ERROR: region end exceeds residue count (" +
+                std::to_string(num_residues) + "): " + key);
+        }
+        // 1-based (外部) -> 0-based (内部)
+        regions.emplace_back(begin - 1, end - 1);
+    }
+
+    return regions;
+}
+
 #endif // ENTRANCE_INP_H_

@@ -6,7 +6,7 @@
 //   - TopoFromPDB / TopoFromAmber: 直接从结构文件提取残基归属
 //     (即原 info 文件承载的信息), 填充 Topology 的结构字段
 //   - TopoFillNonbonded: 从生成的 system 中的 NonbondedForce 提取
-//     charge/sigma/epsilon/exception/pme_alpha, 填充剩余字段
+//     charge/sigma/epsilon/exception, 填充剩余字段
 //
 // 解析细节与原实现对齐:
 //   - PDB: 定宽列解析 (ATOM/HETATM, 首个 model), 残基按
@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cmath>
 #include <fstream>
 #include <map>
 #include <set>
@@ -59,8 +58,6 @@ struct Topology {
 
     std::vector<std::string> names;
     std::vector<std::string> chain;
-
-    double pme_alpha{0.0};
 };
 
 inline const OpenMM::Force *FindConstForce(const OpenMM::System &system,
@@ -68,6 +65,15 @@ inline const OpenMM::Force *FindConstForce(const OpenMM::System &system,
     for (int i = 0; i < system.getNumForces(); ++i) {
         const OpenMM::Force &force = system.getForce(i);
         if (force.getName() == name) { return &force; }
+    }
+    return nullptr;
+}
+
+inline OpenMM::Force *FindForce(OpenMM::System &system,
+                                const std::string &name) {
+    for (int i = 0; i < system.getNumForces(); ++i) {
+        OpenMM::Force &force = system.getForce(i);
+        if (force.getName() == name) return &force;
     }
     return nullptr;
 }
@@ -171,8 +177,7 @@ inline Topology TopoFromAmber(const std::string &parm7_file) {
 
     std::ifstream in(parm7_file);
     if (!in) {
-        throw std::runtime_error("ERROR: parm7 file not opened: " +
-                                 parm7_file);
+        throw std::runtime_error("ERROR: parm7 file not opened: " + parm7_file);
     }
 
     const auto pointers =
@@ -231,7 +236,7 @@ inline Topology TopoFromAmber(const std::string &parm7_file) {
 }
 
 // 非键参数: 从生成的 system 提取
-// 从 system 的 NonbondedForce 提取 charge/sigma/epsilon/exception/pme_alpha
+// 从 system 的 NonbondedForce 提取 charge/sigma/epsilon/exception
 // 并填充 Topology 的剩余字段.
 inline void TopoFillNonbonded(Topology &topo, const OpenMM::System &system) {
     if (topo.n != system.getNumParticles()) {
@@ -272,10 +277,6 @@ inline void TopoFillNonbonded(Topology &topo, const OpenMM::System &system) {
         topo.expair_epsilon.push_back(epsilon);
         topo.expair_sigma.push_back(sigma);
     }
-
-    const double tol = nonbonded->getEwaldErrorTolerance();
-    const double cutoff = nonbonded->getCutoffDistance();
-    topo.pme_alpha = std::sqrt(-std::log(2.0 * tol)) / cutoff; // nm^-1
 }
 
 #endif // ENTRANCE_TOPO_H_

@@ -5,17 +5,19 @@
 #include <string>
 #include <vector>
 
+#include "entrance/build_system.h"
+#include "entrance/inp.h"
+#include "entrance/topo.h"
+#include "entrance/xml_read.h"
+
+#include "modify/remove_force.h"
+
 #include "CLI11.hpp"
 
 #include <openmm/Context.h>
 #include <openmm/Platform.h>
 #include <openmm/State.h>
 #include <openmm/System.h>
-
-#include "build_system.h"
-#include "inp.h"
-#include "topo.h"
-#include "xml_read.h"
 
 // extern "C" OPENMM_EXPORT void registerReferenceMLPKernelFactories();
 
@@ -183,8 +185,8 @@ auto BuildSimulationObjects(const CliOptions &opt) -> SimulationObjects {
                              ? GetStateFromXMLString(built.state_xml)
                              : GetStateFromXML(opt.state_xml);
 
-    objects.topo = topo_is_amber ? TopoFromAmber(topo_source)
-                                 : TopoFromPDB(topo_source);
+    objects.topo =
+        topo_is_amber ? TopoFromAmber(topo_source) : TopoFromPDB(topo_source);
     TopoFillNonbonded(objects.topo, *objects.system);
     return objects;
 }
@@ -204,18 +206,27 @@ int main(int argc, char *argv[]) {
 
     std::cout << "-------  OpenMM System Built Up  -------" << std::endl;
     auto objects = BuildSimulationObjects(opt);
-
-    std::cout << "Particles: " << objects.system->getNumParticles()
-              << ", Forces: " << objects.system->getNumForces() << std::endl;
-
     const Topology &topo = objects.topo;
+
     const int num_residues =
         topo.res_idx.empty()
             ? 0
             : *std::max_element(topo.res_idx.begin(), topo.res_idx.end()) + 1;
+
+    std::cout << "Particles: " << objects.system->getNumParticles()
+              << ", Forces: " << objects.system->getNumForces() << std::endl;
     std::cout << "Topology: " << topo.n << " atoms, " << num_residues
               << " residues, " << topo.expair.size() << " exceptions"
               << std::endl;
+
+    // 去除重复的力
+    const InpOptions ini = ParseInpFile(opt.input_file);
+    const auto regions = ParseRegions(ini, num_residues);
+    const auto region_atoms = RegionAtoms(regions, topo);
+    RemoveBond(*objects.system, region_atoms);
+    RemoveAngle(*objects.system, region_atoms);
+    RemoveDihedral(*objects.system, region_atoms);
+    std::cout << "Corresponding modification applied." << std::endl;
 
     OpenMM::Context context(*objects.system, *objects.integrator, platform);
     context.setState(*objects.init_state);
