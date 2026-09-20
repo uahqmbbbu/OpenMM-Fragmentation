@@ -1,14 +1,16 @@
 #ifndef ENTRANCE_PRMTOP_H_
 #define ENTRANCE_PRMTOP_H_
 
-// Amber prmtop (parm7) 文件格式工具: %FLAG 段读取 + 按 %FORMAT 定宽切分.
-// 支持单一说明符的 a/I/E/F/D 格式, 复合格式 (如 (8(F9.5))) 的段原样保留,
-// 消费时报错.
+// Amber prmtop (parm7) 文件读取工具.
+// 顺序扫描到目标 %FLAG 段, 解析 %FORMAT 的单一说明符得到字段类型与宽度,
+// 之后所有段统一按定宽切分读取 (数字 I/E/F/D 与字符串 a 同一通路),
+// 因此对满宽无空格分隔的字段 (如 a4 的 "HD21HD22") 与各种宽度都兼容.
+// 复合格式 (如 (8(F9.5))) 暂不支持, 消费时报错.
+// 约定: 各段按 prmtop 标准顺序出现, 调用方按序读取.
 
 #include <algorithm>
 #include <cctype>
 #include <fstream>
-#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -17,22 +19,25 @@
 
 namespace prmtop {
 
-// %FLAG 段: 保留原始数据行, 按 %FORMAT 惰性解析.
+// %FLAG 段的 %FORMAT 解析结果 (单一说明符).
 struct Section {
-    char kind{'\0'}; // 'A' / 'I' / 'E' / 'F' / 'D', '\0' 表示复合格式
+    char kind{'\0'}; // 'A' / 'I' / 'E' / 'F' / 'D'
     int width{0};
-    std::vector<std::string> lines; // 原始数据行 (已去 \r)
 };
 
 // 解析 %FORMAT 描述, 如 (20a4) / (10I8) / (5E16.8).
-// 单一说明符时填 kind/width, 否则 kind 保持 '\0'.
-inline Section ParseFortranFormat(const std::string &format) {
+inline Section ParseFortranFormat(const std::string &format,
+                                  const std::string &flag) {
     Section section;
-    auto open = format.find('(');
-    auto close = format.find(')');
+    auto unsupported = [&flag, &format]() -> std::runtime_error {
+        return std::runtime_error("ERROR: prmtop section " + flag +
+                                  " has unsupported %FORMAT: " + format);
+    };
+    const auto open = format.find('(');
+    const auto close = format.find(')');
     if (open == std::string::npos || close == std::string::npos ||
         close <= open + 1) {
-        return section;
+        throw unsupported();
     }
     const std::string body = format.substr(open + 1, close - open - 1);
     std::size_t pos = 0;
@@ -42,14 +47,14 @@ inline Section ParseFortranFormat(const std::string &format) {
     }
     while (pos < body.size() &&
            std::isdigit(static_cast<unsigned char>(body[pos]))) {
-        ++pos; // 重复数, 按行切分时不需要
+        ++pos; // 重复数, 定宽切分时不需要
     }
-    if (pos >= body.size()) { return section; }
+    if (pos >= body.size()) { throw unsupported(); }
     const char kind =
         static_cast<char>(std::toupper(static_cast<unsigned char>(body[pos])));
     if (kind != 'A' && kind != 'I' && kind != 'E' && kind != 'F' &&
         kind != 'D') {
-        return section; // 复合格式如 (8(F9.5))
+        throw unsupported(); // 复合格式如 (8(F9.5))
     }
     ++pos;
     int width = 0;
@@ -59,127 +64,81 @@ inline Section ParseFortranFormat(const std::string &format) {
         ++pos;
     }
     if (width <= 0 || pos != body.size()) {
-        return section; // 尾部有多余描述符, 视为复合格式
+        throw unsupported(); // 尾部有多余描述符, 视为复合格式
     }
     section.kind = kind;
     section.width = width;
     return section;
 }
 
-inline std::map<std::string, Section> Read(const std::string &parm7_file) {
-    std::ifstream in(parm7_file);
-    if (!in) {
-        throw std::runtime_error("ERROR: parm7 file not opened: " +
-                                 parm7_file);
-    }
-
-    std::map<std::string, Section> sections;
-    bool has_pending = false;
-    std::string pending;
+// 顺序扫描到 %FLAG <flag> 段, 解析其 %FORMAT 并定位于数据起点.
+// 未找到或格式不支持时抛出异常.
+inline Section SeekSection(std::ifstream &in, const std::string &flag) {
     std::string line;
-    while (has_pending || std::getline(in, line)) {
-        if (has_pending) {
-            line = pending;
-            has_pending = false;
-        }
-        if (line.rfind("%FLAG", 0) != 0) { continue; }
-        const std::string flag = TrimField(line.substr(5));
-
+    while (std::getline(in, line)) {
+        if (line.rfind("%FLAG " + flag, 0) != 0) { continue; }
         // %COMMENT / 空行可出现在 %FLAG 与 %FORMAT 之间
-        std::string format_line;
-        while (true) {
-            if (!std::getline(in, format_line)) {
+        while (std::getline(in, line)) {
+            if (line.rfind("%COMMENT", 0) == 0 || line.empty()) { continue; }
+            if (line.rfind("%FORMAT", 0) != 0) {
                 throw std::runtime_error("ERROR: prmtop section " + flag +
                                          " missing %FORMAT");
             }
-            if (format_line.rfind("%COMMENT", 0) == 0 ||
-                format_line.empty()) {
-                continue;
-            }
-            break;
+            return ParseFortranFormat(line.substr(7), flag);
         }
-        if (format_line.rfind("%FORMAT", 0) != 0) {
-            throw std::runtime_error("ERROR: prmtop section " + flag +
-                                     " missing %FORMAT");
-        }
-        Section section = ParseFortranFormat(format_line.substr(7));
-
-        // 数据行到下一个 %FLAG / %EOF 为止, 保留原始行, 解析时按行定宽切分,
-        // 字段不跨行 (Fortran 顺序格式每条记录重启格式描述).
-        while (std::getline(in, line)) {
-            if (line.rfind("%FLAG", 0) == 0 || line.rfind("%EOF", 0) == 0) {
-                pending = line;
-                has_pending = true;
-                break;
-            }
-            if (!line.empty() && line.back() == '\r') { line.pop_back(); }
-            section.lines.push_back(line);
-        }
-        sections.emplace(flag, std::move(section));
+        break;
     }
-    return sections;
+    throw std::runtime_error(std::string("ERROR: prmtop missing section: ") +
+                             flag);
 }
 
-inline const Section &Require(const std::map<std::string, Section> &sections,
-                              const char *flag) {
-    auto it = sections.find(flag);
-    if (it == sections.end()) {
-        throw std::runtime_error(std::string("ERROR: prmtop missing "
-                                             "section: ") +
-                                 flag);
+// 从数据起点按定宽切分读取 count 个字段.
+// T 为 std::string 时按 a 格式返回, 为数字时按 I/E/F/D 解析, 个数不足报错.
+template <typename T>
+inline std::vector<T> ReadValues(std::ifstream &in, const Section &section,
+                                 std::size_t count) {
+    if constexpr (std::is_same_v<T, std::string>) {
+        if (section.kind != 'A') {
+            throw std::runtime_error("ERROR: prmtop section is not a string "
+                                     "section");
+        }
+    } else {
+        if (section.kind == 'A') {
+            throw std::runtime_error("ERROR: prmtop section is not a number "
+                                     "section");
+        }
     }
-    return it->second;
-}
 
-// 按行定宽切分出全部字段.
-inline std::vector<std::string> SectionFields(const Section &section,
-                                              const std::string &flag) {
-    if (section.kind == '\0') {
-        throw std::runtime_error("ERROR: prmtop section " + flag +
-                                 " has unsupported %FORMAT");
-    }
-    std::vector<std::string> fields;
-    for (const auto &line : section.lines) {
+    std::vector<T> values;
+    values.reserve(count);
+    const std::size_t width = static_cast<std::size_t>(section.width);
+    std::string line;
+    while (values.size() < count && std::getline(in, line)) {
         for (std::size_t pos = 0;
-             pos + static_cast<std::size_t>(section.width) <= line.size();
-             pos += static_cast<std::size_t>(section.width)) {
-            fields.push_back(
-                TrimField(line.substr(pos, static_cast<std::size_t>(
-                                              section.width))));
+             pos + width <= line.size() && values.size() < count;
+             pos += width) {
+            const std::string field = TrimField(line.substr(pos, width));
+            if constexpr (std::is_same_v<T, std::string>) {
+                values.push_back(field);
+            } else {
+                if (field.empty()) {
+                    values.push_back(T{});
+                } else if (section.kind == 'I') {
+                    values.push_back(static_cast<T>(std::stol(field)));
+                } else {
+                    std::string value = field;
+                    std::replace(value.begin(), value.end(), 'D', 'E');
+                    std::replace(value.begin(), value.end(), 'd', 'e');
+                    values.push_back(static_cast<T>(std::stod(value)));
+                }
+            }
         }
     }
-    return fields;
-}
-
-inline std::vector<std::string> SectionStrings(const Section &section,
-                                               const std::string &flag) {
-    if (section.kind != 'A') {
-        throw std::runtime_error("ERROR: prmtop section " + flag +
-                                 " is not a string section");
+    if (values.size() != count) {
+        throw std::runtime_error("ERROR: prmtop section has fewer values "
+                                 "than expected");
     }
-    return SectionFields(section, flag);
-}
-
-inline std::vector<long> SectionIntegers(const Section &section,
-                                         const std::string &flag) {
-    if (section.kind == 'A') {
-        throw std::runtime_error("ERROR: prmtop section " + flag +
-                                 " is not a number section");
-    }
-    std::vector<long> out;
-    for (const auto &num : SectionFields(section, flag)) {
-        if (num.empty()) {
-            out.push_back(0);
-        } else if (section.kind == 'I') {
-            out.push_back(std::stol(num));
-        } else {
-            std::string value = num;
-            std::replace(value.begin(), value.end(), 'D', 'E');
-            std::replace(value.begin(), value.end(), 'd', 'e');
-            out.push_back(static_cast<long>(std::stod(value)));
-        }
-    }
-    return out;
+    return values;
 }
 
 } // namespace prmtop

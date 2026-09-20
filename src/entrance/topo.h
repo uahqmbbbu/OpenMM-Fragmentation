@@ -155,36 +155,46 @@ inline Topology TopoFromPDB(const std::string &pdb_file) {
 // 单一链 (id "1", 与 openmm addChain 缺省命名一致), 残基按
 // RESIDUE_POINTER 划分.
 inline Topology TopoFromAmber(const std::string &parm7_file) {
-    const auto sections = prmtop::Read(parm7_file);
-
-    const auto pointers = prmtop::SectionIntegers(
-        prmtop::Require(sections, "POINTERS"), "POINTERS");
-    if (pointers.size() < 12) {
-        throw std::runtime_error("ERROR: bad prmtop POINTERS section");
+    // 先扫一遍段名, 判断可选的 ATOMIC_NUMBER 段是否存在
+    // (它位于 RESIDUE_LABEL 之前, 顺序读取时需要预先知道)
+    bool has_atomic_number = false;
+    {
+        std::ifstream scan(parm7_file);
+        std::string line;
+        while (std::getline(scan, line)) {
+            if (line.rfind("%FLAG ATOMIC_NUMBER", 0) == 0) {
+                has_atomic_number = true;
+                break;
+            }
+        }
     }
+
+    std::ifstream in(parm7_file);
+    if (!in) {
+        throw std::runtime_error("ERROR: parm7 file not opened: " +
+                                 parm7_file);
+    }
+
+    const auto pointers =
+        prmtop::ReadValues<long>(in, prmtop::SeekSection(in, "POINTERS"), 12);
     const long num_atoms = pointers[0];
     const long num_residues = pointers[11];
-    const auto atom_names = prmtop::SectionStrings(
-        prmtop::Require(sections, "ATOM_NAME"), "ATOM_NAME");
-    const auto residue_labels = prmtop::SectionStrings(
-        prmtop::Require(sections, "RESIDUE_LABEL"), "RESIDUE_LABEL");
-    const auto residue_pointers = prmtop::SectionIntegers(
-        prmtop::Require(sections, "RESIDUE_POINTER"), "RESIDUE_POINTER");
-    if (static_cast<long>(atom_names.size()) != num_atoms ||
-        static_cast<long>(residue_labels.size()) != num_residues ||
-        static_cast<long>(residue_pointers.size()) != num_residues) {
-        throw std::runtime_error("ERROR: inconsistent prmtop sections");
+
+    const auto atom_names = prmtop::ReadValues<std::string>(
+        in, prmtop::SeekSection(in, "ATOM_NAME"), num_atoms);
+
+    // 元素: 优先 ATOMIC_NUMBER 段, 否则按名称推断
+    std::vector<long> atomic_numbers;
+    if (has_atomic_number) {
+        atomic_numbers = prmtop::ReadValues<long>(
+            in, prmtop::SeekSection(in, "ATOMIC_NUMBER"), num_atoms);
     }
 
-    // 元素: 优先 ATOMIC_NUMBER 段, 否则按名称推断.
-    std::vector<long> atomic_numbers;
-    const auto atomic_number_it = sections.find("ATOMIC_NUMBER");
-    if (atomic_number_it != sections.end()) {
-        atomic_numbers =
-            prmtop::SectionIntegers(atomic_number_it->second, "ATOMIC_NUMBER");
-    }
-    const bool has_atomic_number =
-        static_cast<long>(atomic_numbers.size()) >= num_atoms;
+    const auto residue_labels = prmtop::ReadValues<std::string>(
+        in, prmtop::SeekSection(in, "RESIDUE_LABEL"), num_residues);
+
+    const auto residue_pointers = prmtop::ReadValues<long>(
+        in, prmtop::SeekSection(in, "RESIDUE_POINTER"), num_residues);
 
     Topology topo;
     topo.n = static_cast<int>(num_atoms);
