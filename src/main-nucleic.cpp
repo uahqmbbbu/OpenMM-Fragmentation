@@ -12,7 +12,7 @@
 
 #include "modify/remove_force.h"
 
-#include "CLI11.hpp"
+#include "entrance/CLI11.hpp"
 
 #include <openmm/Context.h>
 #include <openmm/Platform.h>
@@ -100,7 +100,8 @@ struct SimulationObjects {
 
 // -s 为单个 pdb 时走 inp+力场流程, 为 parm7+rst7 时走 Amber 解析流程;
 // --system/--state/--integ 可分别用已有 XML 覆盖生成结果.
-auto BuildSimulationObjects(const CliOptions &opt) -> SimulationObjects {
+auto BuildSimulationObjects(const CliOptions &opt, const InpOptions &inp)
+    -> SimulationObjects {
     auto is_pdb = [](const std::string &path) {
         const std::string ext = ToLower(path_util::Extension(path));
         return ext == ".pdb" || ext == ".pdbx" || ext == ".cif";
@@ -141,7 +142,6 @@ auto BuildSimulationObjects(const CliOptions &opt) -> SimulationObjects {
                 "ERROR: -s expects one pdb file, or a parm7 + rst7 pair");
         }
     } else {
-        const auto inp = ParseInpFile(opt.input_file);
         auto setup = BuildSetupFromInp(inp);
         setup.platform_name = opt.platform_name;
 
@@ -199,13 +199,14 @@ int main(int argc, char *argv[]) {
     std::cerr.tie(nullptr);
 
     const auto opt = ParseCLI(argc, argv);
+    const InpOptions inp = ParseInpFile(opt.input_file);
 
     std::cout << "------- OpenMM Environment Check -------" << std::endl;
     OpenMM::Platform &platform = SetupPlatform(opt.platform_name);
     std::cout << "\n" << std::flush;
 
     std::cout << "-------  OpenMM System Built Up  -------" << std::endl;
-    auto objects = BuildSimulationObjects(opt);
+    auto objects = BuildSimulationObjects(opt, inp);
     const Topology &topo = objects.topo;
 
     const int num_residues =
@@ -220,8 +221,7 @@ int main(int argc, char *argv[]) {
               << std::endl;
 
     // 去除重复的力
-    const InpOptions ini = ParseInpFile(opt.input_file);
-    const auto regions = ParseRegions(ini, num_residues);
+    const auto regions = ParseRegions(inp, num_residues);
     const auto region_atoms = RegionAtoms(regions, topo);
     RemoveBond(*objects.system, region_atoms);
     RemoveAngle(*objects.system, region_atoms);

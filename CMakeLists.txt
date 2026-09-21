@@ -39,7 +39,7 @@ foreach(main_src ${entrance_source_files})
     get_filename_component(main_target ${main_src} NAME_WE)
     add_executable(${main_target} ${main_src})
     target_include_directories(${main_target} PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/entrance)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(${main_target} PRIVATE
         OpenMM::OpenMM)
     if(main_target STREQUAL "main-nucleic")
