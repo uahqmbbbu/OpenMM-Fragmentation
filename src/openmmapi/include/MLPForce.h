@@ -1,7 +1,9 @@
 #ifndef MLP_FORCE_H_
 #define MLP_FORCE_H_
 
-#include "internal/windowsExportMLP.h"
+#include <string>
+
+#include "windowsExportMLP.h"
 
 #include <openmm/Force.h>
 
@@ -9,11 +11,12 @@ namespace MLP {
 // 提前声明 ForceImpl的子类，用于 createImpl() 的协变返回类型
 class MLPImpl;
 
-// 继承自 OpenMM::Force 的公共接口，存储所有用户可设置的参数
+// 继承自 OpenMM::Force 的公共接口。
+// kernel 把坐标/盒子写进共享内存, 由外部 client 完成全部计算。
 class OPENMM_EXPORT_MLP MLPForce : public OpenMM::Force {
   public:
-    MLPForce() {};
-    // MLPForce(const toolkit::INI_V2 &ini_outside) : ini_v2(ini_outside) {}
+    explicit MLPForce(std::string shm_name = "mlp0")
+        : shm_name(std::move(shm_name)) {}
 
     virtual ~MLPForce();
 
@@ -24,17 +27,10 @@ class OPENMM_EXPORT_MLP MLPForce : public OpenMM::Force {
         return false;
     }
 
-    // auto setINIv2(const toolkit::INI_V2 &ini_outside) -> void {
-    //     ini_v2 = ini_outside;
-    // }
-    // auto getINIv2() const -> const toolkit::INI_V2 & { return ini_v2; }
-
-    // auto setCalculator(Calculator *calc) -> void { calculator = calc; }
-    // auto getCalculator() const -> Calculator * { return calculator; }
+    auto getShmName() const -> const std::string & { return shm_name; }
 
   private:
-    // toolkit::INI_V2 ini_v2;
-    // Calculator *calculator;
+    std::string shm_name;
 };
 } // namespace MLP
 

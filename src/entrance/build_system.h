@@ -12,7 +12,6 @@
 // Python home 默认从 libOpenMM.so 所在位置推导 (conda 环境的 lib/ 上一级),
 // 推导失败时依次尝试 CONDA_PREFIX 环境变量和 BuildSetup::pyhome 显式指定.
 
-#include <Python.h>
 #include <cstdlib>
 #include <dlfcn.h>
 #include <map>
@@ -25,6 +24,7 @@
 #include "inp.h"
 #include "util_path.h"
 
+#include <Python.h>
 #include <openmm/Platform.h>
 
 // 生成所需的设置: 运行平台, Python home, 以及 inp 中的模拟选项/力场列表.

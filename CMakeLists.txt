@@ -30,6 +30,22 @@ find_package(Python3 COMPONENTS Development QUIET)
 find_package(Threads REQUIRED)
 
 # ----------------------------------------------------------------------------
+# MLP 插件: 共享内存通道 Force (静态库, 直连进可执行文件)
+# ----------------------------------------------------------------------------
+file(GLOB mlpforce_source_files
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/platforms/reference/*.cpp)
+add_library(mlpforce STATIC ${mlpforce_source_files})
+target_include_directories(mlpforce
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(mlpforce PUBLIC
+    OpenMM::OpenMM Threads::Threads rt)
+
+# ----------------------------------------------------------------------------
 # 入口程序（src 下的每个 .cpp 构建一个可执行文件）
 # ----------------------------------------------------------------------------
 set(entrance_dir ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -41,7 +57,7 @@ foreach(main_src ${entrance_source_files})
     target_include_directories(${main_target} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(${main_target} PRIVATE
-        OpenMM::OpenMM)
+        OpenMM::OpenMM mlpforce)
     if(main_target STREQUAL "main-nucleic")
         if(NOT Python3_Development_FOUND)
             message(FATAL_ERROR

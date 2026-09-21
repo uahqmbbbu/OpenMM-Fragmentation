@@ -5,21 +5,21 @@
 #include <string>
 #include <vector>
 
+#include "MLPForce.h"
 #include "entrance/build_system.h"
 #include "entrance/inp.h"
 #include "entrance/topo.h"
 #include "entrance/xml_read.h"
-
 #include "modify/remove_force.h"
-
-#include "entrance/CLI11.hpp"
 
 #include <openmm/Context.h>
 #include <openmm/Platform.h>
 #include <openmm/State.h>
 #include <openmm/System.h>
 
-// extern "C" OPENMM_EXPORT void registerReferenceMLPKernelFactories();
+#include "CLI11.hpp"
+
+extern "C" OPENMM_EXPORT void registerReferenceMLPKernelFactories();
 
 namespace {
 
@@ -85,7 +85,7 @@ auto SetupPlatform(const std::string &platform_name) -> OpenMM::Platform & {
     if (platform.getName() == "CPU") {
         platform.setPropertyDefaultValue("Threads", "4");
     }
-    // registerReferenceMLPKernelFactories();
+    registerReferenceMLPKernelFactories();
     std::cout << "Using forced Platform \"" << platform.getName() << "\""
               << std::endl;
     return platform;
@@ -227,6 +227,14 @@ int main(int argc, char *argv[]) {
     RemoveAngle(*objects.system, region_atoms);
     RemoveDihedral(*objects.system, region_atoms);
     std::cout << "Corresponding modification applied." << std::endl;
+
+    // 加载 MLP 通道 Force: 坐标/盒子经共享内存透传给外部 client,
+    // 分片/推理/修正全部在 client 侧完成
+    const std::string shm_name = inp.GetOne("shm", "mlp0");
+    auto *mlp_force = new MLP::MLPForce(shm_name);
+    objects.system->addForce(mlp_force);
+    std::cout << "MLPForce added to System (shm name: " << shm_name << ")."
+              << std::endl;
 
     OpenMM::Context context(*objects.system, *objects.integrator, platform);
     context.setState(*objects.init_state);

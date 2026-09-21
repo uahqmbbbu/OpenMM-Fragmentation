@@ -33,13 +33,13 @@
 #include <tuple>
 #include <vector>
 
-#include <openmm/Force.h>
-#include <openmm/NonbondedForce.h>
-#include <openmm/System.h>
-
 #include "element.h"
 #include "prmtop.h"
 #include "util_str.h"
+
+#include <openmm/Force.h>
+#include <openmm/NonbondedForce.h>
+#include <openmm/System.h>
 
 struct Topology {
     int n{0};
