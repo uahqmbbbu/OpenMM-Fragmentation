@@ -13,7 +13,7 @@ extern "C" OPENMM_EXPORT void registerPlatforms() {}
 extern "C" OPENMM_EXPORT void registerKernelFactories() {
     for (int i = 0; i < Platform::getNumPlatforms(); ++i) {
         Platform &platform = Platform::getPlatform(i);
-        if (dynamic_cast<ReferencePlatform *>(&platform) != NULL) {
+        if (dynamic_cast<ReferencePlatform *>(&platform) != nullptr) {
             OpenMM::ReferenceMLPKernelFactory *factory =
                 new OpenMM::ReferenceMLPKernelFactory();
             platform.registerKernelFactory(MLP::MLPKernel::Name(),

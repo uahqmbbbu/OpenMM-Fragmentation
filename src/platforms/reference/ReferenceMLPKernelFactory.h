@@ -10,7 +10,7 @@ namespace OpenMM {
 class ReferenceMLPKernelFactory : public KernelFactory {
   public:
     auto createKernelImpl(std::string name, const Platform &platform,
-                          ContextImpl &context) const -> KernelImpl *;
+                          ContextImpl &context) const -> KernelImpl * override;
 };
 } // namespace OpenMM
 

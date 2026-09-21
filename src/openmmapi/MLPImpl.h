@@ -25,7 +25,7 @@ class OPENMM_EXPORT_MLP MLPImpl : public OpenMM::ForceImpl {
                              bool includeEnergy, int groups) -> double override;
 
     auto getDefaultParameters() -> std::map<std::string, double> override {
-        return std::map<std::string, double>();
+        return {};
     }
     auto getKernelNames() -> std::vector<std::string> override {
         return {MLPKernel::Name()};

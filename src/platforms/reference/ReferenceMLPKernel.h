@@ -24,7 +24,7 @@ class ReferenceMLPKernel : public MLPKernel {
                  bool includeEnergy, int groups) -> double override;
 
   private:
-    ipc::Channel channel;
+    MLPipc::Channel channel;
     long timeout_ms{300000};
     bool client_ready{false};
 };

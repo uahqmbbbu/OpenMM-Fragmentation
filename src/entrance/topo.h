@@ -230,7 +230,7 @@ inline Topology TopoFromAmber(const std::string &parm7_file) {
         topo.type.push_back(Element2TypeMap.at(element));
         topo.res_idx.push_back(static_cast<int>(res));
         topo.res_name.push_back(residue_labels[static_cast<std::size_t>(res)]);
-        topo.chain.push_back("1"); // AmberPrmtopFile 的单一链 id 为 "1"
+        topo.chain.emplace_back("1"); // AmberPrmtopFile 的单一链 id 为 "1"
     }
     return topo;
 }

@@ -26,14 +26,14 @@ ReferenceMLPKernel::~ReferenceMLPKernel() {
     if (channel.header != nullptr) {
         std::cout << "MLP shm channel shutdown: /dev/shm" << channel.name
                   << std::endl;
-        ipc::ServerDestroy(channel);
+        MLPipc::ServerDestroy(channel);
     }
 }
 
 auto ReferenceMLPKernel::initialize(const System &system, const MLPForce &force)
     -> void {
-    if (channel.header != nullptr) { ipc::ServerDestroy(channel); }
-    channel = ipc::ServerCreate(force.getShmName(), system.getNumParticles());
+    if (channel.header != nullptr) { MLPipc::ServerDestroy(channel); }
+    channel = MLPipc::ServerCreate(force.getShmName(), system.getNumParticles());
 
     if (const char *env = std::getenv("MLP_SHM_TIMEOUT_MS")) {
         timeout_ms = std::atol(env);
@@ -45,9 +45,10 @@ auto ReferenceMLPKernel::initialize(const System &system, const MLPForce &force)
 }
 
 auto ReferenceMLPKernel::execute(ContextImpl &context, bool includeForces,
-                                 bool includeEnergy, int groups) -> double {
+                                 bool includeEnergy, int /*groups*/)
+    -> double {
     if (!client_ready) {
-        if (!ipc::ServerWaitClientReady(channel, timeout_ms)) {
+        if (!MLPipc::ServerWaitClientReady(channel, timeout_ms)) {
             throw OpenMMException(
                 "MLPForce: no client attached to /dev/shm" + channel.name +
                 " within timeout");
@@ -72,10 +73,10 @@ auto ReferenceMLPKernel::execute(ContextImpl &context, bool includeForces,
 
     const auto *pos_ptr =
         reinterpret_cast<const double *>(data.positions->data());
-    const ipc::u32 seq = ipc::ServerRequest(channel, pos_ptr, box9,
+    const MLPipc::u32 seq = MLPipc::ServerRequest(channel, pos_ptr, box9,
                                             includeEnergy, includeForces);
 
-    if (!ipc::ServerWaitResponse(channel, seq, timeout_ms)) {
+    if (!MLPipc::ServerWaitResponse(channel, seq, timeout_ms)) {
         throw OpenMMException("MLPForce: client response timeout on /dev/shm" +
                               channel.name + " (request #" +
                               std::to_string(seq) + ")");

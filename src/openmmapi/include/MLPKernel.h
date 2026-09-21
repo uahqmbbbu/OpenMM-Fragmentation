@@ -18,8 +18,8 @@ class MLPKernel : public OpenMM::KernelImpl {
         : KernelImpl(name, platform) {}
     ~MLPKernel() override = default;
 
-    virtual auto initialize(const OpenMM::System &system,
-                            const MLPForce &force) -> void = 0;
+    virtual auto initialize(const OpenMM::System &system, const MLPForce &force)
+        -> void = 0;
 
     virtual auto execute(OpenMM::ContextImpl &context, bool includeForces,
                          bool includeEnergy, int groups) -> double = 0;

@@ -15,10 +15,9 @@ class MLPImpl;
 // kernel 把坐标/盒子写进共享内存, 由外部 client 完成全部计算。
 class OPENMM_EXPORT_MLP MLPForce : public OpenMM::Force {
   public:
-    explicit MLPForce(std::string shm_name = "mlp0")
-        : shm_name(std::move(shm_name)) {}
+    explicit MLPForce(std::string shm_name = "mlp0") : shm_name(shm_name) {}
 
-    virtual ~MLPForce();
+    ~MLPForce() override = default;
 
     // 协变返回类型：返回指向其实例化实现的指针
     // 这里的返回类型必须是 ForceImpl 的子类，例如 MLPImpl*

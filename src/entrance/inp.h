@@ -100,8 +100,8 @@ inline std::vector<std::pair<int, int>> ParseRegions(const InpOptions &ini,
         } catch (const std::exception &) {
             // 落到下方统一报错
         }
-        throw std::runtime_error("ERROR: region index is not an integer: " +
-                                 key + " = " + token);
+        throw std::runtime_error(
+            "ERROR: region index is not an integer: " + key + " = " + token);
     };
 
     std::vector<std::pair<int, int>> regions;
@@ -124,8 +124,8 @@ inline std::vector<std::pair<int, int>> ParseRegions(const InpOptions &ini,
         const int begin = parse_index(tokens[0], key);
         const int end = parse_index(tokens[1], key);
         if (begin < 1) {
-            throw std::runtime_error(
-                "ERROR: region indices are 1-based: " + key);
+            throw std::runtime_error("ERROR: region indices are 1-based: " +
+                                     key);
         }
         if (begin > end) {
             throw std::runtime_error("ERROR: region begin must be <= end: " +

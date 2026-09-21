@@ -41,7 +41,6 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
-#include <new>
 #include <stdexcept>
 #include <string>
 
@@ -52,8 +51,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-namespace MLP {
-namespace ipc {
+namespace MLPipc {
 
 using u32 = uint32_t;
 
@@ -104,12 +102,11 @@ inline auto NormalizeName(const std::string &name) -> std::string {
 inline auto FutexWait(std::atomic<u32> &addr, u32 expect, long timeout_ms)
     -> int {
     if (timeout_ms < 0) {
-        return static_cast<int>(syscall(
-            SYS_futex, reinterpret_cast<u32 *>(&addr), FUTEX_WAIT, expect,
-            nullptr, nullptr, 0));
+        return static_cast<int>(
+            syscall(SYS_futex, reinterpret_cast<u32 *>(&addr), FUTEX_WAIT,
+                    expect, nullptr, nullptr, 0));
     }
-    const struct timespec ts {timeout_ms / 1000,
-                              (timeout_ms % 1000) * 1000000L};
+    const struct timespec ts{timeout_ms / 1000, (timeout_ms % 1000) * 1000000L};
     return static_cast<int>(syscall(SYS_futex, reinterpret_cast<u32 *>(&addr),
                                     FUTEX_WAIT, expect, &ts, nullptr, 0));
 }
@@ -139,16 +136,19 @@ struct Channel {
         return reinterpret_cast<const double *>(
             reinterpret_cast<const char *>(header) + kHeaderSize);
     }
-    auto Forces() -> double * { return Positions() + 3 * NumAtoms(); }
-    auto Forces() const -> const double * { return Positions() + 3 * NumAtoms(); }
+    auto Forces() -> double * {
+        return Positions() + 3 * static_cast<std::size_t>(NumAtoms());
+    }
+    auto Forces() const -> const double * {
+        return Positions() + 3 * static_cast<std::size_t>(NumAtoms());
+    }
 };
 
 namespace internal {
 
 // 剩余等待时间切片: 分段睡眠, 每段最长 1s, 以便及时发现对端关闭
-inline auto NextSlice(
-    const std::chrono::steady_clock::time_point &deadline, bool infinite,
-    bool &expired) -> long {
+inline auto NextSlice(const std::chrono::steady_clock::time_point &deadline,
+                      bool infinite, bool &expired) -> long {
     if (infinite) { return 1000; }
     const auto now = std::chrono::steady_clock::now();
     if (now >= deadline) {
@@ -168,9 +168,7 @@ inline auto NextSlice(
 // --------------------------------------------------------------------
 
 inline auto ServerCreate(const std::string &name, u32 num_atoms) -> Channel {
-    if (num_atoms == 0) {
-        throw std::runtime_error("MLP shm: num_atoms is 0");
-    }
+    if (num_atoms == 0) { throw std::runtime_error("MLP shm: num_atoms is 0"); }
     Channel ch;
     ch.name = NormalizeName(name);
     ch.map_size = TotalSize(num_atoms);
@@ -258,8 +256,7 @@ inline auto ServerRequest(Channel &ch, const double *positions,
     if (want_energy) { flags |= kFlagEnergy; }
     if (want_forces) { flags |= kFlagForces; }
     h->flags = flags;
-    const u32 seq =
-        h->request_seq.fetch_add(1, std::memory_order_acq_rel) + 1;
+    const u32 seq = h->request_seq.fetch_add(1, std::memory_order_acq_rel) + 1;
     FutexWake(h->request_seq, 1);
     return seq;
 }
@@ -346,7 +343,7 @@ inline auto ClientAttach(const std::string &name, int retries = 600,
                          long sleep_ms = 100) -> Channel {
     Channel ch;
     ch.name = NormalizeName(name);
-    const struct timespec ts {sleep_ms / 1000, (sleep_ms % 1000) * 1000000L};
+    const struct timespec ts{sleep_ms / 1000, (sleep_ms % 1000) * 1000000L};
 
     for (int i = 0; i < retries; ++i) {
         if (internal::TryAttach(ch)) {
@@ -399,7 +396,6 @@ inline auto ClientRespond(Channel &ch, u32 seq) -> void {
     FutexWake(ch.header->response_seq, 1);
 }
 
-} // namespace ipc
-} // namespace MLP
+} // namespace MLPipc
 
 #endif // MLP_IPC_SHM_CHANNEL_H_

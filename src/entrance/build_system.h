@@ -304,7 +304,8 @@ BuildConfigDict(const BuildSetup &setup,
         if (PyList_SetItem(ff_list.get(), i, item.get()) != 0) {
             throw std::runtime_error("ERROR: failed to set force field item");
         }
-        item.release(); // 所有权已转移给列表
+        [[maybe_unused]] PyObject *released =
+            item.release(); // 所有权已转移给列表
     }
     if (PyDict_SetItemString(dict.get(), "ff", ff_list.get()) != 0) {
         throw std::runtime_error("ERROR: failed to set config item: ff");
