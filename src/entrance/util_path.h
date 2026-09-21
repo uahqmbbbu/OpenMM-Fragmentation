@@ -7,20 +7,20 @@
 
 namespace path_util {
 
-inline std::string DirName(const std::string &path) {
+inline auto DirName(const std::string &path) -> std::string {
     std::string::size_type pos = path.find_last_of('/');
     if (pos == std::string::npos) { return "."; }
     if (pos == 0) { return "/"; }
     return path.substr(0, pos);
 }
 
-inline std::string BaseName(const std::string &path) {
+inline auto BaseName(const std::string &path) -> std::string {
     std::string::size_type pos = path.find_last_of('/');
     if (pos == std::string::npos) { return path; }
     return path.substr(pos + 1);
 }
 
-inline std::string Extension(const std::string &path) {
+inline auto Extension(const std::string &path) -> std::string {
     std::string::size_type slash = path.find_last_of('/');
     std::string::size_type dot = path.find_last_of('.');
     if (dot == std::string::npos ||

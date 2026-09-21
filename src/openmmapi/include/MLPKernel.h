@@ -12,7 +12,7 @@ namespace MLP {
 // 定义了所有平台（Reference, Cuda, OpenCL）必须实现的纯虚函数。
 class MLPKernel : public OpenMM::KernelImpl {
   public:
-    static std::string Name() { return "MLPForce"; }
+    static auto Name() -> std::string { return "MLPForce"; }
 
     MLPKernel(std::string name, const OpenMM::Platform &platform)
         : KernelImpl(name, platform) {}

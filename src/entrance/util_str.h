@@ -9,17 +9,17 @@
 #include <string>
 #include <vector>
 
-inline std::string ToLower(std::string s) {
+inline auto ToLower(std::string s) -> std::string {
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return std::tolower(c); });
     return s;
 }
 
-inline bool IsInlineSpace(char c) {
+inline auto IsInlineSpace(char c) -> bool {
     return c != '\n' && std::isspace(static_cast<unsigned char>(c));
 }
 
-inline bool IsBlankOrComment(const std::string &line) {
+inline auto IsBlankOrComment(const std::string &line) -> bool {
     auto first =
         std::find_if_not(line.begin(), line.end(),
                          [](unsigned char c) { return std::isspace(c); });
@@ -27,7 +27,8 @@ inline bool IsBlankOrComment(const std::string &line) {
 }
 
 // 按分隔符切开字符串, 丢弃空片段.
-inline std::vector<std::string> Split(const std::string &s, char delim) {
+inline auto Split(const std::string &s, char delim)
+    -> std::vector<std::string> {
     std::vector<std::string> parts;
     std::string part;
     std::istringstream stream(s);
@@ -38,7 +39,7 @@ inline std::vector<std::string> Split(const std::string &s, char delim) {
 }
 
 // 裁剪首尾空白.
-inline std::string TrimField(const std::string &s) {
+inline auto TrimField(const std::string &s) -> std::string {
     auto begin = s.find_first_not_of(" \t\r\n");
     auto end = s.find_last_not_of(" \t\r\n");
     return begin == std::string::npos ? "" : s.substr(begin, end - begin + 1);

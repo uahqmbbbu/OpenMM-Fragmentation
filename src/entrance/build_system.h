@@ -36,7 +36,7 @@ struct BuildSetup {
 };
 
 // 从解析后的 inp 选项生成 BuildSetup, 缺键时抛出异常.
-inline BuildSetup BuildSetupFromInp(const InpOptions &inp) {
+inline auto BuildSetupFromInp(const InpOptions &inp) -> BuildSetup {
     BuildSetup setup;
     setup.force_fields = inp.Get("ff");
 
@@ -162,7 +162,7 @@ def build_amber_main(CONFIG):
     return _finish(system, CONFIG, inpcrd.positions)
 )PY";
 
-inline std::string FindPythonHome(const std::string &override_home) {
+inline auto FindPythonHome(const std::string &override_home) -> std::string {
     if (!override_home.empty()) { return override_home; }
     // libOpenMM.so 位于 conda 环境的 lib/ 下, 其上一级即环境前缀.
     Dl_info info;
@@ -228,10 +228,10 @@ class EmbeddedPython {
     }
 
     EmbeddedPython(const EmbeddedPython &) = delete;
-    EmbeddedPython &operator=(const EmbeddedPython &) = delete;
+    auto operator=(const EmbeddedPython &) -> EmbeddedPython & = delete;
 
     // 调用驱动脚本中的入口函数, 返回其返回值 (新引用).
-    PyObj Call(const char *func_name, PyObject *config) {
+    auto Call(const char *func_name, PyObject *config) -> PyObj {
         PyObject *driver = PyDict_GetItemString(main_dict_, func_name);
         if (!driver || !PyCallable_Check(driver)) {
             throw std::runtime_error(std::string("ERROR: ") + func_name +
@@ -253,7 +253,7 @@ class EmbeddedPython {
 };
 
 // 新建 Python 字符串对象, 失败时抛出异常.
-inline PyObj MakePyString(const std::string &value) {
+inline auto MakePyString(const std::string &value) -> PyObj {
     PyObj str(PyUnicode_FromString(value.c_str()));
     if (!str) {
         throw std::runtime_error("ERROR: failed to create Python string");
@@ -271,8 +271,9 @@ inline void SetDictItem(PyObject *dict, const char *key,
     }
 }
 
-inline PyObj
-BuildPairsDict(const std::vector<std::pair<std::string, std::string>> &extra) {
+inline auto
+BuildPairsDict(const std::vector<std::pair<std::string, std::string>> &extra)
+    -> PyObj {
     PyObj dict(PyDict_New());
     if (!dict) {
         throw std::runtime_error("ERROR: failed to create Python dict");
@@ -283,18 +284,17 @@ BuildPairsDict(const std::vector<std::pair<std::string, std::string>> &extra) {
     return dict;
 }
 
-inline PyObj
+inline auto
 BuildConfigDict(const BuildSetup &setup,
-                const std::vector<std::pair<std::string, std::string>> &extra) {
+                const std::vector<std::pair<std::string, std::string>> &extra)
+    -> PyObj {
     PyObj dict = BuildPairsDict(extra);
     SetDictItem(dict.get(), "platform", setup.platform_name);
-    for (std::map<std::string, std::string>::const_iterator it =
-             setup.options.begin();
-         it != setup.options.end(); ++it) {
+    for (auto it = setup.options.begin(); it != setup.options.end(); ++it) {
         SetDictItem(dict.get(), it->first.c_str(), it->second);
     }
 
-    Py_ssize_t ff_count = static_cast<Py_ssize_t>(setup.force_fields.size());
+    auto ff_count = static_cast<Py_ssize_t>(setup.force_fields.size());
     PyObj ff_list(PyList_New(ff_count));
     if (!ff_list) {
         throw std::runtime_error("ERROR: failed to create Python list");
@@ -313,7 +313,7 @@ BuildConfigDict(const BuildSetup &setup,
     return dict;
 }
 
-inline std::string StringFromDict(PyObject *dict, const char *key) {
+inline auto StringFromDict(PyObject *dict, const char *key) -> std::string {
     PyObject *value = PyDict_GetItemString(dict, key);
     if (!value || !PyUnicode_Check(value)) {
         throw std::runtime_error(std::string("ERROR: missing result: ") + key);
@@ -322,9 +322,10 @@ inline std::string StringFromDict(PyObject *dict, const char *key) {
 }
 
 // 启动一次内嵌 Python 会话, 运行驱动脚本中的一个入口.
-inline BuiltXmls
+inline auto
 RunDriverEntry(const BuildSetup &setup, const char *entry,
-               const std::vector<std::pair<std::string, std::string>> &extra) {
+               const std::vector<std::pair<std::string, std::string>> &extra)
+    -> BuiltXmls {
     EmbeddedPython python(FindPythonHome(setup.pyhome));
     PyObj config = BuildConfigDict(setup, extra);
     PyObj ret = python.Call(entry, config.get());
@@ -340,15 +341,15 @@ RunDriverEntry(const BuildSetup &setup, const char *entry,
 }
 
 // PDB (+inp 中的力场列表) 路径.
-inline BuiltXmls BuildXmlsFromPDB(const BuildSetup &setup,
-                                  const std::string &pdb_file) {
+inline auto BuildXmlsFromPDB(const BuildSetup &setup,
+                             const std::string &pdb_file) -> BuiltXmls {
     return RunDriverEntry(setup, "build_pdb_main", {{"pdb", pdb_file}});
 }
 
 // Amber parm7 + rst7 路径.
-inline BuiltXmls BuildXmlsFromAmber(const BuildSetup &setup,
-                                    const std::string &parm7_file,
-                                    const std::string &rst7_file) {
+inline auto BuildXmlsFromAmber(const BuildSetup &setup,
+                               const std::string &parm7_file,
+                               const std::string &rst7_file) -> BuiltXmls {
     return RunDriverEntry(setup, "build_amber_main",
                           {{"parm7", parm7_file}, {"rst7", rst7_file}});
 }

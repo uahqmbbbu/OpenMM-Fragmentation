@@ -18,11 +18,11 @@
 struct InpOptions {
     std::map<std::string, std::vector<std::string>> items;
 
-    bool Has(const std::string &key) const {
+    auto Has(const std::string &key) const -> bool {
         return items.count(ToLower(key)) > 0;
     }
 
-    std::vector<std::string> Get(const std::string &key) const {
+    auto Get(const std::string &key) const -> std::vector<std::string> {
         auto it = items.find(ToLower(key));
         if (it == items.end()) {
             throw std::runtime_error("ERROR: missing key in inp file: " + key);
@@ -30,23 +30,23 @@ struct InpOptions {
         return it->second;
     }
 
-    std::string GetOne(const std::string &key,
-                       const std::string &fallback = "") const {
+    auto GetOne(const std::string &key, const std::string &fallback = "") const
+        -> std::string {
         auto it = items.find(ToLower(key));
         if (it == items.end() || it->second.empty()) { return fallback; }
         return it->second.front();
     }
 
-    int GetInt(const std::string &key, int fallback) const {
+    auto GetInt(const std::string &key, int fallback) const -> int {
         return std::stoi(GetOne(key, std::to_string(fallback)));
     }
 
-    double GetDouble(const std::string &key, double fallback) const {
+    auto GetDouble(const std::string &key, double fallback) const -> double {
         return std::stod(GetOne(key, std::to_string(fallback)));
     }
 };
 
-inline InpOptions ParseInpFile(const std::string &path) {
+inline auto ParseInpFile(const std::string &path) -> InpOptions {
     std::ifstream in(path);
     if (!in) {
         throw std::runtime_error("ERROR: inp file not opened: " + path);
@@ -88,8 +88,8 @@ inline InpOptions ParseInpFile(const std::string &path) {
 // 解析 inp 文件中的 regions 定义. 约定: inp 中 region<i> = begin;end 为
 // 用户视角 1-based 残基序号 (闭区间, 不得超过 num_residues), 返回值转换为
 // 内部 0-based [begin-1, end-1].
-inline std::vector<std::pair<int, int>> ParseRegions(const InpOptions &ini,
-                                                     int num_residues) {
+inline auto ParseRegions(const InpOptions &ini, int num_residues)
+    -> std::vector<std::pair<int, int>> {
     // 严格解析十进制整数: 必须整体消费, 非法输入转为带上下文的错误信息.
     auto parse_index = [](const std::string &token,
                           const std::string &key) -> int {

@@ -32,14 +32,14 @@ inline const std::vector<std::string> kElementSymbols = {
 inline const std::set<std::string> kSingleLetterElements = {
     "B", "C", "F", "H", "I", "K", "N", "O", "P", "S", "U", "V", "W", "Y"};
 
-inline bool IsElementSymbol(const std::string &symbol) {
+inline auto IsElementSymbol(const std::string &symbol) -> bool {
     if (symbol == "Xx") return false;
     return std::find(kElementSymbols.begin(), kElementSymbols.end(), symbol) !=
            kElementSymbols.end();
 }
 
 // 规范化元素符号: 去空白, 首字母大写其余小写, 非法输入返回空串.
-inline std::string CanonicalElement(std::string symbol) {
+inline auto CanonicalElement(std::string symbol) -> std::string {
     symbol.erase(
         std::remove_if(symbol.begin(), symbol.end(),
                        [](unsigned char c) { return std::isspace(c) != 0; }),
@@ -54,7 +54,7 @@ inline std::string CanonicalElement(std::string symbol) {
     return IsElementSymbol(symbol) ? symbol : "";
 }
 
-inline std::string ElementFromAtomicNumber(long number) {
+inline auto ElementFromAtomicNumber(long number) -> std::string {
     if (number < 1 || number >= static_cast<long>(kElementSymbols.size())) {
         return "";
     }
@@ -62,7 +62,7 @@ inline std::string ElementFromAtomicNumber(long number) {
 }
 
 // 与 openmm.app.AmberPrmtopFile 的元素推断一致 (无 ATOMIC_NUMBER 段时).
-inline std::string AmberElementFromName(const std::string &atom_name) {
+inline auto AmberElementFromName(const std::string &atom_name) -> std::string {
     std::string upper = atom_name;
     std::transform(upper.begin(), upper.end(), upper.begin(),
                    [](unsigned char c) { return std::toupper(c); });

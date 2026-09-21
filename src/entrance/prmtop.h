@@ -26,8 +26,8 @@ struct Section {
 };
 
 // 解析 %FORMAT 描述, 如 (20a4) / (10I8) / (5E16.8).
-inline Section ParseFortranFormat(const std::string &format,
-                                  const std::string &flag) {
+inline auto ParseFortranFormat(const std::string &format,
+                               const std::string &flag) -> Section {
     Section section;
     auto unsupported = [&flag, &format]() -> std::runtime_error {
         return std::runtime_error("ERROR: prmtop section " + flag +
@@ -73,7 +73,7 @@ inline Section ParseFortranFormat(const std::string &format,
 
 // 顺序扫描到 %FLAG <flag> 段, 解析其 %FORMAT 并定位于数据起点.
 // 未找到或格式不支持时抛出异常.
-inline Section SeekSection(std::ifstream &in, const std::string &flag) {
+inline auto SeekSection(std::ifstream &in, const std::string &flag) -> Section {
     std::string line;
     while (std::getline(in, line)) {
         if (line.rfind("%FLAG " + flag, 0) != 0) { continue; }
@@ -95,8 +95,8 @@ inline Section SeekSection(std::ifstream &in, const std::string &flag) {
 // 从数据起点按定宽切分读取 count 个字段.
 // T 为 std::string 时按 a 格式返回, 为数字时按 I/E/F/D 解析, 个数不足报错.
 template <typename T>
-inline std::vector<T> ReadValues(std::ifstream &in, const Section &section,
-                                 std::size_t count) {
+inline auto ReadValues(std::ifstream &in, const Section &section,
+                       std::size_t count) -> std::vector<T> {
     if constexpr (std::is_same_v<T, std::string>) {
         if (section.kind != 'A') {
             throw std::runtime_error("ERROR: prmtop section is not a string "
@@ -111,7 +111,7 @@ inline std::vector<T> ReadValues(std::ifstream &in, const Section &section,
 
     std::vector<T> values;
     values.reserve(count);
-    const std::size_t width = static_cast<std::size_t>(section.width);
+    const auto width = static_cast<std::size_t>(section.width);
     std::string line;
     while (values.size() < count && std::getline(in, line)) {
         for (std::size_t pos = 0;

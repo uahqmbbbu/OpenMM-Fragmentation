@@ -17,8 +17,8 @@
 // 按名称查找力并转换为期望类型; 力不存在返回 nullptr (无需移除),
 // 存在但类型不符则报错.
 template <typename ForceType>
-inline ForceType *FindTypedForce(OpenMM::System &system,
-                                 const std::string &name) {
+inline auto FindTypedForce(OpenMM::System &system, const std::string &name)
+    -> ForceType * {
     OpenMM::Force *force = FindForce(system, name);
     if (force == nullptr) { return nullptr; }
     auto *typed = dynamic_cast<ForceType *>(force);
@@ -29,9 +29,8 @@ inline ForceType *FindTypedForce(OpenMM::System &system,
 }
 
 // regions 为内部 0-based 残基闭区间, 返回每个区域内的 0-based 原子编号集合.
-inline std::vector<std::set<int>>
-RegionAtoms(const std::vector<std::pair<int, int>> &regions,
-            const Topology &topo) {
+inline auto RegionAtoms(const std::vector<std::pair<int, int>> &regions,
+                        const Topology &topo) -> std::vector<std::set<int>> {
     std::vector<std::set<int>> region_atoms(regions.size());
     for (const auto &id : topo.index) {
         auto &res = topo.res_idx[id];
@@ -47,9 +46,8 @@ RegionAtoms(const std::vector<std::pair<int, int>> &regions,
 
 inline auto RemoveBond(OpenMM::System &init_system,
                        const std::vector<std::set<int>> &exclusion) -> void {
-    OpenMM::HarmonicBondForce *bonds =
-        FindTypedForce<OpenMM::HarmonicBondForce>(init_system,
-                                                  "HarmonicBondForce");
+    auto *bonds = FindTypedForce<OpenMM::HarmonicBondForce>(
+        init_system, "HarmonicBondForce");
     if (bonds == nullptr) { return; }
 
     const int nbonds = bonds->getNumBonds();
@@ -67,9 +65,8 @@ inline auto RemoveBond(OpenMM::System &init_system,
 
 inline auto RemoveAngle(OpenMM::System &init_system,
                         const std::vector<std::set<int>> &exclusion) -> void {
-    OpenMM::HarmonicAngleForce *angles =
-        FindTypedForce<OpenMM::HarmonicAngleForce>(init_system,
-                                                   "HarmonicAngleForce");
+    auto *angles = FindTypedForce<OpenMM::HarmonicAngleForce>(
+        init_system, "HarmonicAngleForce");
     if (angles == nullptr) { return; }
 
     const int nangles = angles->getNumAngles();
@@ -89,9 +86,8 @@ inline auto RemoveDihedral(OpenMM::System &init_system,
                            const std::vector<std::set<int>> &exclusion)
     -> void {
 
-    OpenMM::PeriodicTorsionForce *dihedrals =
-        FindTypedForce<OpenMM::PeriodicTorsionForce>(init_system,
-                                                     "PeriodicTorsionForce");
+    auto *dihedrals = FindTypedForce<OpenMM::PeriodicTorsionForce>(
+        init_system, "PeriodicTorsionForce");
     if (dihedrals == nullptr) { return; }
 
     const int ndihedrals = dihedrals->getNumTorsions();

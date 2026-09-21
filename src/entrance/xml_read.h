@@ -16,8 +16,8 @@
 
 // OpenMM::System 不可安全地按值拷贝 (Force 指针浅复制), 一律以 unique_ptr
 // 移交所有权.
-inline std::unique_ptr<OpenMM::System>
-GetSystemFromXMLString(const std::string &system_xml) {
+inline auto GetSystemFromXMLString(const std::string &system_xml)
+    -> std::unique_ptr<OpenMM::System> {
     std::istringstream in(system_xml);
     std::unique_ptr<OpenMM::System> system(
         OpenMM::XmlSerializer::deserialize<OpenMM::System>(in));
@@ -25,8 +25,8 @@ GetSystemFromXMLString(const std::string &system_xml) {
     return system;
 }
 
-inline std::unique_ptr<OpenMM::System>
-GetSystemFromXML(const std::string &system_file) {
+inline auto GetSystemFromXML(const std::string &system_file)
+    -> std::unique_ptr<OpenMM::System> {
     std::ifstream in(system_file);
     if (!in) { throw std::runtime_error("ERROR: System XML not opened!"); }
     std::stringstream buffer;
@@ -34,8 +34,8 @@ GetSystemFromXML(const std::string &system_file) {
     return GetSystemFromXMLString(buffer.str());
 }
 
-inline std::unique_ptr<OpenMM::Integrator>
-GetIntegratorFromXMLString(const std::string &integrator_xml) {
+inline auto GetIntegratorFromXMLString(const std::string &integrator_xml)
+    -> std::unique_ptr<OpenMM::Integrator> {
     std::istringstream in(integrator_xml);
     std::unique_ptr<OpenMM::Integrator> integrator(
         OpenMM::XmlSerializer::deserialize<OpenMM::Integrator>(in));
@@ -43,8 +43,8 @@ GetIntegratorFromXMLString(const std::string &integrator_xml) {
     return integrator;
 }
 
-inline std::unique_ptr<OpenMM::Integrator>
-GetIntegratorFromXML(const std::string &integrator_file) {
+inline auto GetIntegratorFromXML(const std::string &integrator_file)
+    -> std::unique_ptr<OpenMM::Integrator> {
     std::ifstream in(integrator_file);
     if (!in) { throw std::runtime_error("ERROR: Integrator XML not opened!"); }
     std::stringstream buffer;
@@ -52,8 +52,8 @@ GetIntegratorFromXML(const std::string &integrator_file) {
     return GetIntegratorFromXMLString(buffer.str());
 }
 
-inline std::unique_ptr<OpenMM::State>
-GetStateFromXMLString(const std::string &state_xml) {
+inline auto GetStateFromXMLString(const std::string &state_xml)
+    -> std::unique_ptr<OpenMM::State> {
     std::istringstream in(state_xml);
     std::unique_ptr<OpenMM::State> state(
         OpenMM::XmlSerializer::deserialize<OpenMM::State>(in));
@@ -61,8 +61,8 @@ GetStateFromXMLString(const std::string &state_xml) {
     return state;
 }
 
-inline std::unique_ptr<OpenMM::State>
-GetStateFromXML(const std::string &state_file) {
+inline auto GetStateFromXML(const std::string &state_file)
+    -> std::unique_ptr<OpenMM::State> {
     std::ifstream in(state_file);
     if (!in) { throw std::runtime_error("ERROR: State XML not opened!"); }
     std::stringstream buffer;

@@ -60,8 +60,8 @@ struct Topology {
     std::vector<std::string> chain;
 };
 
-inline const OpenMM::Force *FindConstForce(const OpenMM::System &system,
-                                           const std::string &name) {
+inline auto FindConstForce(const OpenMM::System &system,
+                           const std::string &name) -> const OpenMM::Force * {
     for (int i = 0; i < system.getNumForces(); ++i) {
         const OpenMM::Force &force = system.getForce(i);
         if (force.getName() == name) { return &force; }
@@ -69,8 +69,8 @@ inline const OpenMM::Force *FindConstForce(const OpenMM::System &system,
     return nullptr;
 }
 
-inline OpenMM::Force *FindForce(OpenMM::System &system,
-                                const std::string &name) {
+inline auto FindForce(OpenMM::System &system, const std::string &name)
+    -> OpenMM::Force * {
     for (int i = 0; i < system.getNumForces(); ++i) {
         OpenMM::Force &force = system.getForce(i);
         if (force.getName() == name) return &force;
@@ -79,7 +79,7 @@ inline OpenMM::Force *FindForce(OpenMM::System &system,
 }
 
 // 从 PDB/PDBx 文件提取残基归属并填充 Topology 的结构字段.
-inline Topology TopoFromPDB(const std::string &pdb_file) {
+inline auto TopoFromPDB(const std::string &pdb_file) -> Topology {
     std::ifstream in(pdb_file);
     if (!in) {
         throw std::runtime_error("ERROR: pdb file not opened: " + pdb_file);
@@ -160,7 +160,7 @@ inline Topology TopoFromPDB(const std::string &pdb_file) {
 // 从 Amber parm7 文件提取残基归属并填充 Topology 的结构字段:
 // 单一链 (id "1", 与 openmm addChain 缺省命名一致), 残基按
 // RESIDUE_POINTER 划分.
-inline Topology TopoFromAmber(const std::string &parm7_file) {
+inline auto TopoFromAmber(const std::string &parm7_file) -> Topology {
     // 先扫一遍段名, 判断可选的 ATOMIC_NUMBER 段是否存在
     // (它位于 RESIDUE_LABEL 之前, 顺序读取时需要预先知道)
     bool has_atomic_number = false;
@@ -249,7 +249,7 @@ inline void TopoFillNonbonded(Topology &topo, const OpenMM::System &system) {
         throw std::runtime_error("ERROR: NonbondedForce not found in system");
     }
 
-    const std::size_t n = static_cast<std::size_t>(topo.n);
+    const auto n = static_cast<std::size_t>(topo.n);
     topo.charge.reserve(n);
     topo.sigma.reserve(n);
     topo.epsilon.reserve(n);
