@@ -71,11 +71,11 @@ auto SetupPlatform(const std::string &platform_name) -> OpenMM::Platform & {
         OpenMM::Platform::getDefaultPluginsDirectory());
 
     // OpenMM 8.x 之后的 API: 检查所有可用的 Platform
-    int num_platforms = OpenMM::Platform::getNumPlatforms();
+    const int num_platforms = OpenMM::Platform::getNumPlatforms();
     std::cout << "Total Platforms registered in OpenMM core: " << num_platforms
               << "\n";
     for (int i = 0; i < num_platforms; ++i) {
-        std::string name = OpenMM::Platform::getPlatform(i).getName();
+        const std::string name = OpenMM::Platform::getPlatform(i).getName();
         std::cout << "Found Platform: " << name << "\n";
     }
     std::cout << std::flush;
@@ -241,7 +241,7 @@ auto main(int argc, char *argv[]) -> int {
     std::cout << "Initial state applied to context." << std::endl;
 
     if (opt.sp) {
-        OpenMM::State state = context.getState(OpenMM::State::Energy);
+        const OpenMM::State state = context.getState(OpenMM::State::Energy);
         std::cout << "Potential energy: " << state.getPotentialEnergy()
                   << " kJ/mol" << std::endl;
     }

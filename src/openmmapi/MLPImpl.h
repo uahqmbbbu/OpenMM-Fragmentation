@@ -16,7 +16,9 @@ class OPENMM_EXPORT_MLP MLPImpl : public OpenMM::ForceImpl {
     ~MLPImpl() override = default;
 
     auto initialize(OpenMM::ContextImpl &context) -> void override;
-    auto getOwner() const -> const MLPForce & override { return owner; }
+    [[nodiscard]] auto getOwner() const -> const MLPForce & override {
+        return owner;
+    }
 
     auto updateContextState(OpenMM::ContextImpl &context, bool &forcesInvalid)
         -> void override {}

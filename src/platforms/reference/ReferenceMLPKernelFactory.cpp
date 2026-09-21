@@ -14,10 +14,8 @@ extern "C" OPENMM_EXPORT void registerKernelFactories() {
     for (int i = 0; i < Platform::getNumPlatforms(); ++i) {
         Platform &platform = Platform::getPlatform(i);
         if (dynamic_cast<ReferencePlatform *>(&platform) != nullptr) {
-            auto *factory =
-                new OpenMM::ReferenceMLPKernelFactory();
-            platform.registerKernelFactory(MLP::MLPKernel::Name(),
-                                           factory);
+            auto *factory = new OpenMM::ReferenceMLPKernelFactory();
+            platform.registerKernelFactory(MLP::MLPKernel::Name(), factory);
         }
     }
 }
@@ -29,7 +27,7 @@ extern "C" OPENMM_EXPORT void registerReferenceMLPKernelFactories() {
 auto OpenMM::ReferenceMLPKernelFactory::createKernelImpl(
     std::string name, const Platform &platform, ContextImpl &context) const
     -> KernelImpl * {
-    ReferencePlatform::PlatformData &data =
+    const ReferencePlatform::PlatformData &data =
         *static_cast<ReferencePlatform::PlatformData *>(
             context.getPlatformData());
     if (name == MLP::MLPKernel::Name())

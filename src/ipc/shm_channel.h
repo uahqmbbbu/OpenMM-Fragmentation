@@ -126,20 +126,20 @@ struct Channel {
     Header *header{nullptr};
     std::string name; // 规范化后的名字, 以 '/' 开头
 
-    auto NumAtoms() const -> u32 { return header->num_atoms; }
+    [[nodiscard]] auto NumAtoms() const -> u32 { return header->num_atoms; }
 
     auto Positions() -> double * {
         return reinterpret_cast<double *>(reinterpret_cast<char *>(header) +
                                           kHeaderSize);
     }
-    auto Positions() const -> const double * {
+    [[nodiscard]] auto Positions() const -> const double * {
         return reinterpret_cast<const double *>(
             reinterpret_cast<const char *>(header) + kHeaderSize);
     }
     auto Forces() -> double * {
         return Positions() + 3 * static_cast<std::size_t>(NumAtoms());
     }
-    auto Forces() const -> const double * {
+    [[nodiscard]] auto Forces() const -> const double * {
         return Positions() + 3 * static_cast<std::size_t>(NumAtoms());
     }
 };

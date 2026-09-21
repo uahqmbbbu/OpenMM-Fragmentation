@@ -27,7 +27,7 @@ inline auto GetSystemFromXMLString(const std::string &system_xml)
 
 inline auto GetSystemFromXML(const std::string &system_file)
     -> std::unique_ptr<OpenMM::System> {
-    std::ifstream in(system_file);
+    const std::ifstream in(system_file);
     if (!in) { throw std::runtime_error("ERROR: System XML not opened!"); }
     std::stringstream buffer;
     buffer << in.rdbuf();
@@ -45,7 +45,7 @@ inline auto GetIntegratorFromXMLString(const std::string &integrator_xml)
 
 inline auto GetIntegratorFromXML(const std::string &integrator_file)
     -> std::unique_ptr<OpenMM::Integrator> {
-    std::ifstream in(integrator_file);
+    const std::ifstream in(integrator_file);
     if (!in) { throw std::runtime_error("ERROR: Integrator XML not opened!"); }
     std::stringstream buffer;
     buffer << in.rdbuf();
@@ -63,7 +63,7 @@ inline auto GetStateFromXMLString(const std::string &state_xml)
 
 inline auto GetStateFromXML(const std::string &state_file)
     -> std::unique_ptr<OpenMM::State> {
-    std::ifstream in(state_file);
+    const std::ifstream in(state_file);
     if (!in) { throw std::runtime_error("ERROR: State XML not opened!"); }
     std::stringstream buffer;
     buffer << in.rdbuf();
@@ -72,7 +72,8 @@ inline auto GetStateFromXML(const std::string &state_file)
 
 inline void ApplyStateFromXML(const std::string &state_file,
                               OpenMM::Context &context) {
-    std::unique_ptr<OpenMM::State> init_state = GetStateFromXML(state_file);
+    const std::unique_ptr<OpenMM::State> init_state =
+        GetStateFromXML(state_file);
     context.setState(*init_state);
     std::cout << "Read Python setup initial state and apply to context."
               << std::endl;

@@ -18,11 +18,12 @@
 struct InpOptions {
     std::map<std::string, std::vector<std::string>> items;
 
-    auto Has(const std::string &key) const -> bool {
+    [[nodiscard]] auto Has(const std::string &key) const -> bool {
         return items.count(ToLower(key)) > 0;
     }
 
-    auto Get(const std::string &key) const -> std::vector<std::string> {
+    [[nodiscard]] auto Get(const std::string &key) const
+        -> std::vector<std::string> {
         auto it = items.find(ToLower(key));
         if (it == items.end()) {
             throw std::runtime_error("ERROR: missing key in inp file: " + key);
@@ -30,18 +31,21 @@ struct InpOptions {
         return it->second;
     }
 
-    auto GetOne(const std::string &key, const std::string &fallback = "") const
+    [[nodiscard]] auto GetOne(const std::string &key,
+                              const std::string &fallback = "") const
         -> std::string {
         auto it = items.find(ToLower(key));
         if (it == items.end() || it->second.empty()) { return fallback; }
         return it->second.front();
     }
 
-    auto GetInt(const std::string &key, int fallback) const -> int {
+    [[nodiscard]] auto GetInt(const std::string &key, int fallback) const
+        -> int {
         return std::stoi(GetOne(key, std::to_string(fallback)));
     }
 
-    auto GetDouble(const std::string &key, double fallback) const -> double {
+    [[nodiscard]] auto GetDouble(const std::string &key, double fallback) const
+        -> double {
         return std::stod(GetOne(key, std::to_string(fallback)));
     }
 };
@@ -79,7 +83,7 @@ inline auto ParseInpFile(const std::string &path) -> InpOptions {
             throw std::runtime_error("ERROR: bad option line in inp file: " +
                                      entry);
         }
-        std::string key = ToLower(entry.substr(0, eq));
+        const std::string key = ToLower(entry.substr(0, eq));
         options.items[key] = Split(entry.substr(eq + 1), ';');
     }
     return options;

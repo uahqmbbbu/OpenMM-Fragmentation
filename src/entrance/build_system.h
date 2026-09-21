@@ -168,7 +168,7 @@ inline auto FindPythonHome(const std::string &override_home) -> std::string {
     Dl_info info;
     void *anchor = reinterpret_cast<void *>(&OpenMM::Platform::getNumPlatforms);
     if (dladdr(anchor, &info) != 0 && info.dli_fname != nullptr) {
-        std::string lib_dir = path_util::DirName(info.dli_fname);
+        const std::string lib_dir = path_util::DirName(info.dli_fname);
         if (path_util::BaseName(lib_dir) == "lib") {
             return path_util::DirName(lib_dir);
         }
@@ -210,7 +210,7 @@ class EmbeddedPython {
         }
         main_dict_ = PyModule_GetDict(main_module_.get());
 
-        PyObj exec_result(
+        const PyObj exec_result(
             PyRun_String(kDriverSource, Py_file_input, main_dict_, main_dict_));
         if (!exec_result) {
             PyErr_Print();
@@ -264,7 +264,7 @@ inline auto MakePyString(const std::string &value) -> PyObj {
 // 向 dict 中写入一项字符串值, 失败时抛出异常.
 inline void SetDictItem(PyObject *dict, const char *key,
                         const std::string &value) {
-    PyObj str = MakePyString(value);
+    const PyObj str = MakePyString(value);
     if (PyDict_SetItemString(dict, key, str.get()) != 0) {
         throw std::runtime_error(
             std::string("ERROR: failed to set config item: ") + key);
@@ -278,8 +278,8 @@ BuildPairsDict(const std::vector<std::pair<std::string, std::string>> &extra)
     if (!dict) {
         throw std::runtime_error("ERROR: failed to create Python dict");
     }
-    for (size_t i = 0; i < extra.size(); ++i) {
-        SetDictItem(dict.get(), extra[i].first.c_str(), extra[i].second);
+    for (const auto &i : extra) {
+        SetDictItem(dict.get(), i.first.c_str(), i.second);
     }
     return dict;
 }
@@ -290,12 +290,12 @@ BuildConfigDict(const BuildSetup &setup,
     -> PyObj {
     PyObj dict = BuildPairsDict(extra);
     SetDictItem(dict.get(), "platform", setup.platform_name);
-    for (auto it = setup.options.begin(); it != setup.options.end(); ++it) {
-        SetDictItem(dict.get(), it->first.c_str(), it->second);
+    for (const auto &option : setup.options) {
+        SetDictItem(dict.get(), option.first.c_str(), option.second);
     }
 
     auto ff_count = static_cast<Py_ssize_t>(setup.force_fields.size());
-    PyObj ff_list(PyList_New(ff_count));
+    const PyObj ff_list(PyList_New(ff_count));
     if (!ff_list) {
         throw std::runtime_error("ERROR: failed to create Python list");
     }
@@ -327,8 +327,8 @@ RunDriverEntry(const BuildSetup &setup, const char *entry,
                const std::vector<std::pair<std::string, std::string>> &extra)
     -> BuiltXmls {
     EmbeddedPython python(FindPythonHome(setup.pyhome));
-    PyObj config = BuildConfigDict(setup, extra);
-    PyObj ret = python.Call(entry, config.get());
+    const PyObj config = BuildConfigDict(setup, extra);
+    const PyObj ret = python.Call(entry, config.get());
     if (!PyDict_Check(ret.get())) {
         throw std::runtime_error(std::string("ERROR: ") + entry +
                                  " returned non-dict");

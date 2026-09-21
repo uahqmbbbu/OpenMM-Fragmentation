@@ -12,7 +12,7 @@ using namespace MLP;
 MLPImpl::MLPImpl(const MLPForce &owner) : owner(owner) {}
 
 auto MLPImpl::initialize(OpenMM::ContextImpl &context) -> void {
-    OpenMM::Platform &platform = context.getPlatform();
+    const OpenMM::Platform &platform = context.getPlatform();
 
     try {
         kernel = platform.createKernel(MLPKernel::Name(), context);
@@ -24,11 +24,11 @@ auto MLPImpl::initialize(OpenMM::ContextImpl &context) -> void {
 }
 
 auto MLPImpl::calcForcesAndEnergy(OpenMM::ContextImpl &context,
-                                      bool includeForces, bool includeEnergy,
-                                      int groups) -> double {
+                                  bool includeForces, bool includeEnergy,
+                                  int groups) -> double {
     if ((groups & (1 << owner.getForceGroup())) != 0) {
         return kernel.getAs<MLPKernel>().execute(context, includeForces,
-                                                     includeEnergy, groups);
+                                                 includeEnergy, groups);
     }
     return 0.0;
 }

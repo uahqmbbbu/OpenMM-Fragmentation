@@ -33,7 +33,8 @@ ReferenceMLPKernel::~ReferenceMLPKernel() {
 auto ReferenceMLPKernel::initialize(const System &system, const MLPForce &force)
     -> void {
     if (channel.header != nullptr) { MLPipc::ServerDestroy(channel); }
-    channel = MLPipc::ServerCreate(force.getShmName(), system.getNumParticles());
+    channel =
+        MLPipc::ServerCreate(force.getShmName(), system.getNumParticles());
 
     if (const char *env = std::getenv("MLP_SHM_TIMEOUT_MS")) {
         timeout_ms = std::atol(env);
@@ -45,13 +46,11 @@ auto ReferenceMLPKernel::initialize(const System &system, const MLPForce &force)
 }
 
 auto ReferenceMLPKernel::execute(ContextImpl &context, bool includeForces,
-                                 bool includeEnergy, int /*groups*/)
-    -> double {
+                                 bool includeEnergy, int /*groups*/) -> double {
     if (!client_ready) {
         if (!MLPipc::ServerWaitClientReady(channel, timeout_ms)) {
-            throw OpenMMException(
-                "MLPForce: no client attached to /dev/shm" + channel.name +
-                " within timeout");
+            throw OpenMMException("MLPForce: no client attached to /dev/shm" +
+                                  channel.name + " within timeout");
         }
         client_ready = true;
         std::cout << "MLP shm client attached." << std::endl;
@@ -74,7 +73,7 @@ auto ReferenceMLPKernel::execute(ContextImpl &context, bool includeForces,
     const auto *pos_ptr =
         reinterpret_cast<const double *>(data.positions->data());
     const MLPipc::u32 seq = MLPipc::ServerRequest(channel, pos_ptr, box9,
-                                            includeEnergy, includeForces);
+                                                  includeEnergy, includeForces);
 
     if (!MLPipc::ServerWaitResponse(channel, seq, timeout_ms)) {
         throw OpenMMException("MLPForce: client response timeout on /dev/shm" +

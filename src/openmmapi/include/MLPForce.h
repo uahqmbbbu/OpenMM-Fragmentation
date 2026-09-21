@@ -21,12 +21,14 @@ class OPENMM_EXPORT_MLP MLPForce : public OpenMM::Force {
 
     // 协变返回类型：返回指向其实例化实现的指针
     // 这里的返回类型必须是 ForceImpl 的子类，例如 MLPImpl*
-    auto createImpl() const -> OpenMM::ForceImpl * override;
-    auto usesPeriodicBoundaryConditions() const -> bool override {
+    [[nodiscard]] auto createImpl() const -> OpenMM::ForceImpl * override;
+    [[nodiscard]] auto usesPeriodicBoundaryConditions() const -> bool override {
         return false;
     }
 
-    auto getShmName() const -> const std::string & { return shm_name; }
+    [[nodiscard]] auto getShmName() const -> const std::string & {
+        return shm_name;
+    }
 
   private:
     std::string shm_name;
