@@ -1,14 +1,3 @@
-// MLP client: 与 main-nucleic (OpenMM 侧) 配套的推理进程。
-// 只链接 libtorch, 不链接 OpenMM —— 跨进程边界只交换共享内存里的 POD
-// 数据, 从根上避开两边 C++ ABI 不一致的问题。
-//
-// 启动流程: attach 共享内存通道 -> 读 TOPO 块得到体系拓扑
-//           -> (可选) 加载 TorchScript 模型 -> 进入乒乓循环。
-// 每步: 等 server 写坐标 -> 推理 -> 写回能量与全体系力增量 -> 唤醒 server。
-//
-// 单位与 server 一致 (OpenMM 原生): nm, kJ/mol, kJ/mol/nm。
-
-#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -16,45 +5,9 @@
 #include <torch/script.h>
 
 #include "CLI11.hpp"
+#include "clients/client.h"
 #include "entrance/topo_serialize.h"
 #include "ipc/shm_channel.h"
-
-namespace {
-
-// 每步计算: 输入全体系坐标/盒子, 输出能量 (kJ/mol), 力增量写进 forces
-// (kJ/mol/nm)。分片/模型输入构建/力修正组装都挂在这里。
-class MlpRunner {
-  public:
-    MlpRunner(const Topology &topo, const std::string &model_path,
-              const std::string &device)
-        : topo_(topo) {
-        if (!model_path.empty()) {
-            model_ = torch::jit::load(model_path, torch::Device(device));
-            model_.eval();
-            has_model_ = true;
-        }
-    }
-
-    auto Compute(const double *positions, const double *box9, bool want_energy,
-                 bool want_forces, double *forces) -> double {
-        const std::size_t n3 = 3 * static_cast<std::size_t>(topo_.n);
-        if (want_forces) { std::fill(forces, forces + n3, 0.0); }
-        // TODO: 按 topo_.res_idx 分片 -> 构建模型输入 -> model_.forward
-        //       -> 力修正与全体系组装。无模型时为调通模式: 贡献全 0。
-        (void)positions;
-        (void)box9;
-        (void)want_energy;
-        (void)has_model_;
-        return 0.0;
-    }
-
-  private:
-    const Topology &topo_;
-    torch::jit::script::Module model_;
-    bool has_model_{false};
-};
-
-} // namespace
 
 auto main(int argc, char *argv[]) -> int {
     std::string channel_name{"mlp0"};

@@ -4,22 +4,13 @@
 
 // MLPForce (OpenMM 侧, server) 与外部 client 之间的共享内存通道协议。
 // ====================================================================
-// v2: 固定头部 + 块目录。同步字段 (futex 字) 必须在固定偏移, 其余内容
-// 全部描述为目录项 { tag, unit_size, count, offset } 指向的数据块,
-// 新增传输内容 = 新增一个 tag, 不改变协议结构。目录与静态块 (TOPO) 在
-// server 写 magic 之前写完, client 见到 magic 即代表二者完整。
-//
-// 数据零拷贝; 同步用 header 里的两个 futex 序号 (request_seq /
-// response_seq) 做严格乒乓: server 每步写好坐标后 request_seq +1 并
-// 唤醒; client 写回结果后把 response_seq 追平并唤醒。等待方不占 CPU
-// (futex 睡眠)。双方 attach/创建时各解析一次目录并缓存裸指针,
-// 热路径上不做任何查找。
-//
-// 序号溢出安全: futex 只能操作 32 位字, 序号必须是 uint32;
-// 判断只比相等、不比大小, 双方在同一点一起回绕 (2^32-1 -> 0) 后依然
-// 相等, 因此回绕无害。2^32 步按毫秒级推理连跑也要约 49 天才溢出。
-//
-// 单位 (OpenMM 原生): 坐标 nm, 盒子 nm, 能量 kJ/mol, 力 kJ/mol/nm。
+// v2: 固定头部 + 块目录 { tag, unit_size, count, offset }; 新增传输
+// 内容 = 新增一个 tag。同步用 header 里两个 futex 序号严格乒乓:
+// server 每步写好坐标后 request_seq +1 唤醒 client; client 写回结果
+// 后把 response_seq 追平唤醒 server; 等待方 futex 睡眠不占 CPU。
+// 序号只比相等不比大小, 双方在同一点一起回绕, 溢出无害。目录与
+// 静态块 (TOPO) 先于 magic 写完, client 见到 magic 即代表二者完整。
+// 数据零拷贝, 单位取 OpenMM 原生: nm, kJ/mol, kJ/mol/nm。
 //
 // 内存布局:
 //   offset 0        u32 magic        = 0x4D4C5031 ("MLP1")
@@ -45,9 +36,8 @@
 //                   [kForces]    f64 x 3N        client 每步写 (全体系力增量)
 // state / request_seq / response_seq 均为 32 位原子量。
 //
-// Python 端: mmap 打开 /dev/shm/<name>, 读 128B 头部校验 magic/version,
-// 按 num_blocks 解析目录得到各块偏移; futex 可用 ctypes 调
-// libc.syscall(SYS_futex=202, FUTEX_WAIT=0, FUTEX_WAKE=1)。
+// Python 端: mmap 打开 /dev/shm/<name>, 解析头部与目录; futex 经
+// ctypes 调 libc.syscall(SYS_futex=202, FUTEX_WAIT=0, FUTEX_WAKE=1)。
 
 #include <array>
 #include <atomic>
@@ -85,7 +75,8 @@ constexpr u32 kStateWaitingClient = 0;
 constexpr u32 kStateReady = 1;
 constexpr u32 kStateShutdown = 2;
 
-// 数据块标签; 新增传输内容在这里加一个值
+// 数据块标签, 新增传输内容在此加值; tag 为 32 位协议字段, 基类型保宽
+// NOLINTNEXTLINE(performance-enum-size)
 enum class BlockTag : u32 {
     kTopo = 1,      // 序列化 Topology (topo_serialize.h), 一次性
     kPositions = 2, // f64 x 3N, server 每步写
@@ -133,8 +124,7 @@ inline auto NormalizeName(const std::string &name) -> std::string {
 // futex 原语 (跨进程, 不能用 FUTEX_*_PRIVATE)
 // --------------------------------------------------------------------
 
-// *addr == expect 时睡眠, 最长 timeout_ms (-1 = 无限)。
-// 返回 0 表示正常醒来; -1 且 errno == ETIMEDOUT/EAGAIN 分别表示超时/值已变。
+// *addr == expect 时睡眠, 最长 timeout_ms (-1 = 无限)
 inline auto FutexWait(std::atomic<u32> &addr, u32 expect, long timeout_ms)
     -> int {
     if (timeout_ms < 0) {
@@ -153,9 +143,7 @@ inline auto FutexWake(std::atomic<u32> &addr, int count) -> void {
 }
 
 // --------------------------------------------------------------------
-// 通道句柄 (server / client 共用)
-// 目录在创建/attach 时解析一次缓存在句柄里 (shm 内目录此后不再变),
-// 热路径直接用缓存的偏移。
+// 通道句柄; 目录在建通道/attach 时缓存进句柄, 热路径不再读 shm
 // --------------------------------------------------------------------
 
 struct Channel {
@@ -343,7 +331,6 @@ inline auto ServerCreate(const std::string &name, u32 num_atoms,
     ch.header->energy = 0.0;
     ch.header->map_size = ch.map_size;
 
-    // 目录与静态块
     auto *dir = reinterpret_cast<DirEntry *>(reinterpret_cast<char *>(p) +
                                              kHeaderSize);
     for (u32 i = 0; i < ch.num_blocks; ++i) { dir[i] = ch.blocks[i]; }
@@ -499,8 +486,7 @@ inline auto TryAttach(Channel &ch) -> bool {
 
 } // namespace internal
 
-// 轮询等待 server 创建通道并 attach; 成功返回已映射的 Channel,
-// 超时抛 std::runtime_error
+// 轮询等待 server 建通道并 attach; 超时抛 std::runtime_error
 inline auto ClientAttach(const std::string &name, int retries = 600,
                          long sleep_ms = 100) -> Channel {
     Channel ch;
@@ -527,8 +513,8 @@ inline auto ClientAttach(const std::string &name, int retries = 600,
     throw std::runtime_error("MLP shm: attach timeout: " + ch.name);
 }
 
-// 等一个比 last 更新的 request (last 会被更新为最新序号);
-// server 已关闭或超时返回 false。首次调用传 last = 0。
+// 等一个比 last 更新的 request 并把 last 更新为最新序号 (首次传 0);
+// 对方关闭或超时返回 false
 inline auto ClientWaitRequest(Channel &ch, u32 &last, long timeout_ms = -1)
     -> bool {
     Header *h = ch.header;
@@ -551,8 +537,7 @@ inline auto ClientWaitRequest(Channel &ch, u32 &last, long timeout_ms = -1)
     }
 }
 
-// client 把结果写进 header->energy 与 Forces() 之后调用:
-// 追平序号并唤醒 server
+// 结果写进 header->energy 与 Forces() 之后调用: 追平序号并唤醒 server
 inline auto ClientRespond(Channel &ch, u32 seq) -> void {
     ch.header->response_seq.store(seq, std::memory_order_release);
     FutexWake(ch.header->response_seq, 1);

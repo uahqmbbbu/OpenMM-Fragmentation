@@ -13,10 +13,6 @@ namespace MLP {
 // 提前声明 ForceImpl的子类，用于 createImpl() 的协变返回类型
 class MLPImpl;
 
-// 继承自 OpenMM::Force 的公共接口。
-// kernel 把坐标/盒子写进共享内存, 由外部 client 完成全部计算。
-// 体系拓扑 (分片/修正所需) 以序列化 blob 形式随通道一次性下发,
-// 序列化格式见 entrance/topo_serialize.h。
 class OPENMM_EXPORT_MLP MLPForce : public OpenMM::Force {
   public:
     explicit MLPForce(std::string shm_name = "mlp0") : shm_name(shm_name) {}

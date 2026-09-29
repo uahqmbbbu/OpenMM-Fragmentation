@@ -86,6 +86,7 @@ auto ReferenceMLPKernel::execute(ContextImpl &context, bool includeForces,
         const double *f = MLPipc::Forces(channel);
         std::vector<Vec3> &forces = *data.forces;
         const std::size_t n = channel.NumAtoms();
+#pragma omp parallel for
         for (std::size_t i = 0; i < n; ++i) {
             forces[i][0] += f[3 * i + 0];
             forces[i][1] += f[3 * i + 1];

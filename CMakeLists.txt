@@ -105,6 +105,7 @@ endif()
 # ----------------------------------------------------------------------------
 # MLP 插件: 共享内存通道 Force (静态库, 直连进可执行文件)
 # ----------------------------------------------------------------------------
+find_package(OpenMP)
 file(GLOB mlpforce_source_files
     ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/platforms/reference/*.cpp)
@@ -117,6 +118,9 @@ target_include_directories(mlpforce
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(mlpforce PUBLIC
     OpenMM::OpenMM Threads::Threads rt)
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(mlpforce PUBLIC OpenMP::OpenMP_CXX)
+endif()
 
 # ----------------------------------------------------------------------------
 # 入口程序（src 下的每个 .cpp 构建一个可执行文件; client-nucleic 除外,
