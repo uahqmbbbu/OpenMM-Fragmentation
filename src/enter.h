@@ -114,61 +114,48 @@ inline auto BuildSimulationObjects(const CliOptions &opt, const InpOptions &inp)
                ext == ".rst";
     };
 
-    BuiltXmls built;
+    // -s 结构来源只需解析一次: 残基归属提取始终需要, 生成流程也以此为输入
     std::string topo_source; // 残基归属提取来源文件 (pdb 或 parm7)
     bool topo_is_amber{false};
-    if (!opt.system_xml.empty() && !opt.state_xml.empty() &&
-        !opt.integrator_xml.empty()) {
-        // 三个 XML 齐全时直接使用, 不再走生成流程
-        std::cout << "Using provided system/state/integrator XML files."
-                  << std::endl;
-        if (opt.system_files.size() == 1 && is_pdb(opt.system_files[0])) {
-            topo_source = opt.system_files[0];
-        } else if (opt.system_files.size() == 2) {
-            if (is_parm7(opt.system_files[0]) && is_rst7(opt.system_files[1])) {
-                topo_source = opt.system_files[0];
-                topo_is_amber = true;
-            } else if (is_parm7(opt.system_files[1]) &&
-                       is_rst7(opt.system_files[0])) {
-                topo_source = opt.system_files[1];
-                topo_is_amber = true;
-            }
-        }
-        if (topo_source.empty()) {
-            throw std::runtime_error(
-                "ERROR: -s expects one pdb file, or a parm7 + rst7 pair");
-        }
-    } else {
-        auto setup = BuildSetupFromInp(inp);
-        setup.platform_name = opt.platform_name;
-
-        if (opt.system_files.size() == 1 && is_pdb(opt.system_files[0])) {
-            std::cout << "Structure source: PDB " << opt.system_files[0]
-                      << std::endl;
-            built = BuildXmlsFromPDB(setup, opt.system_files[0]);
-            topo_source = opt.system_files[0];
-        } else if (opt.system_files.size() == 2) {
-            std::string parm7, rst7;
-            if (is_parm7(opt.system_files[0]) && is_rst7(opt.system_files[1])) {
-                parm7 = opt.system_files[0];
-                rst7 = opt.system_files[1];
-            } else if (is_parm7(opt.system_files[1]) &&
-                       is_rst7(opt.system_files[0])) {
-                parm7 = opt.system_files[1];
-                rst7 = opt.system_files[0];
-            } else {
-                throw std::runtime_error(
-                    "ERROR: -s expects one pdb file, or a parm7 + rst7 pair");
-            }
-            std::cout << "Structure source: Amber " << parm7 << " + " << rst7
-                      << std::endl;
-            built = BuildXmlsFromAmber(setup, parm7, rst7);
-            topo_source = parm7;
-            topo_is_amber = true;
+    std::string parm7, rst7;
+    if (opt.system_files.size() == 1 && is_pdb(opt.system_files[0])) {
+        topo_source = opt.system_files[0];
+    } else if (opt.system_files.size() == 2) {
+        if (is_parm7(opt.system_files[0]) && is_rst7(opt.system_files[1])) {
+            parm7 = opt.system_files[0];
+            rst7 = opt.system_files[1];
+        } else if (is_parm7(opt.system_files[1]) &&
+                   is_rst7(opt.system_files[0])) {
+            parm7 = opt.system_files[1];
+            rst7 = opt.system_files[0];
         } else {
             throw std::runtime_error(
                 "ERROR: -s expects one pdb file, or a parm7 + rst7 pair");
         }
+        topo_source = parm7;
+        topo_is_amber = true;
+    } else {
+        throw std::runtime_error(
+            "ERROR: -s expects one pdb file, or a parm7 + rst7 pair");
+    }
+
+    // 任一 XML 缺失时走生成流程, 齐全时直接使用
+    BuiltXmls built;
+    if (opt.system_xml.empty() || opt.state_xml.empty() ||
+        opt.integrator_xml.empty()) {
+        auto setup = BuildSetupFromInp(inp);
+        setup.platform_name = opt.platform_name;
+        if (topo_is_amber) {
+            std::cout << "Structure source: Amber " << parm7 << " + " << rst7
+                      << std::endl;
+            built = BuildXmlsFromAmber(setup, parm7, rst7);
+        } else {
+            std::cout << "Structure source: PDB " << topo_source << std::endl;
+            built = BuildXmlsFromPDB(setup, topo_source);
+        }
+    } else {
+        std::cout << "Using provided system/state/integrator XML files."
+                  << std::endl;
     }
 
     SimulationObjects objects;
