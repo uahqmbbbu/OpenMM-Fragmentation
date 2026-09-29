@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "enter.h"
+#include "entrance/topo_serialize.h"
 #include "modify/remove_force.h"
 
 auto main(int argc, char *argv[]) -> int {
@@ -23,11 +24,11 @@ auto main(int argc, char *argv[]) -> int {
     auto objects = BuildSimulationObjects(opt, inp);
     const Topology &topo = objects.topo;
 
+    // 汇报信息
     const int num_residues =
         topo.res_idx.empty()
             ? 0
             : *std::max_element(topo.res_idx.begin(), topo.res_idx.end()) + 1;
-
     std::cout << "Particles: " << objects.system->getNumParticles()
               << ", Forces: " << objects.system->getNumForces() << std::endl;
     std::cout << "Topology: " << topo.n << " atoms, " << num_residues
@@ -43,17 +44,20 @@ auto main(int argc, char *argv[]) -> int {
     std::cout << "Corresponding modification applied." << std::endl;
 
     // 加载 MLP 通道 Force: 坐标/盒子经共享内存透传给外部 client,
-    // 分片/推理/修正全部在 client 侧完成
+    // 分片/推理/修正全部在 client 侧完成; 体系拓扑序列化后随通道下发
     const std::string shm_name = inp.GetOne("shm", "mlp0");
     auto *mlp_force = new MLP::MLPForce(shm_name);
+    mlp_force->setTopoBlob(TopoSerialize(topo));
     objects.system->addForce(mlp_force);
     std::cout << "MLPForce added to System (shm name: " << shm_name << ")."
               << std::endl;
 
+    // 组建 Context, 并将初始状态应用到 Context 中
     OpenMM::Context context(*objects.system, *objects.integrator, platform);
     context.setState(*objects.init_state);
     std::cout << "Initial state applied to context." << std::endl;
 
+    // 单点&模拟
     if (opt.sp) {
         const OpenMM::State state = context.getState(OpenMM::State::Energy);
         std::cout << "Potential energy: " << state.getPotentialEnergy()

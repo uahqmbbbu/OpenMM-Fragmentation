@@ -33,8 +33,8 @@ ReferenceMLPKernel::~ReferenceMLPKernel() {
 auto ReferenceMLPKernel::initialize(const System &system, const MLPForce &force)
     -> void {
     if (channel.header != nullptr) { MLPipc::ServerDestroy(channel); }
-    channel =
-        MLPipc::ServerCreate(force.getShmName(), system.getNumParticles());
+    channel = MLPipc::ServerCreate(force.getShmName(), system.getNumParticles(),
+                                   force.getTopoBlob());
 
     if (const char *env = std::getenv("MLP_SHM_TIMEOUT_MS")) {
         timeout_ms = std::atol(env);
@@ -83,7 +83,7 @@ auto ReferenceMLPKernel::execute(ContextImpl &context, bool includeForces,
 
     if (includeForces) {
         // client 写回的是全体系力增量, 累加进 OpenMM
-        const double *f = channel.Forces();
+        const double *f = MLPipc::Forces(channel);
         std::vector<Vec3> &forces = *data.forces;
         const std::size_t n = channel.NumAtoms();
         for (std::size_t i = 0; i < n; ++i) {
