@@ -56,8 +56,8 @@ inline auto NextSlice(const std::chrono::steady_clock::time_point &deadline,
 // 等待循环公共骨架: 查 cond(当前字值) -> 睡 futex -> 重查, 分段超时;
 // cond 满足返回 true, 对端关闭或超时返回 false
 template <typename F>
-inline auto WaitOn(Header *h, std::atomic<u32> &word, long timeout_ms,
-                   F &&cond) -> bool {
+inline auto WaitOn(Header *h, std::atomic<u32> &word, long timeout_ms, F &&cond)
+    -> bool {
     const bool infinite = timeout_ms < 0;
     const auto deadline = std::chrono::steady_clock::now() +
                           std::chrono::milliseconds(infinite ? 0 : timeout_ms);

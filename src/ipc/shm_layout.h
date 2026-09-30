@@ -102,12 +102,18 @@ constexpr auto AlignUp(u64 v, u64 align) -> u64 {
     return (v + align - 1) / align * align;
 }
 
-// shm_open 要求名字以 '/' 开头且不含其他 '/'
+// shm_open 要求名字以 '/' 开头且不含其他 '/'; 这里补上前导 '/' 并拒绝
+// 空名、只有 '/' 以及仍有内部 '/' 的名字
 inline auto NormalizeName(const std::string &name) -> std::string {
     if (name.empty()) {
         throw std::runtime_error("MLP shm: channel name is empty");
     }
-    return name.front() == '/' ? name : "/" + name;
+    const std::string normalized = name.front() == '/' ? name : "/" + name;
+    if (normalized.size() == 1 ||
+        normalized.find('/', 1) != std::string::npos) {
+        throw std::runtime_error("MLP shm: invalid channel name: " + name);
+    }
+    return normalized;
 }
 
 // 通道句柄: header 指向共享内存里的协议头部 (即映射起点), blocks 是

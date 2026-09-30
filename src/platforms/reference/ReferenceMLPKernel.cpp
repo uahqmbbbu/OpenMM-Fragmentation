@@ -74,10 +74,9 @@ auto ReferenceMLPKernel::execute(ContextImpl &context, bool includeForces,
         reinterpret_cast<const double *>(data.positions->data());
     if (!MLPipc::ServerStep(channel, pos_ptr, box9, includeEnergy,
                             includeForces, timeout_ms)) {
-        throw OpenMMException("MLPForce: client response timeout on /dev/shm" +
-                              channel.name + " (request #" +
-                              std::to_string(channel.header->request_seq) +
-                              ")");
+        throw OpenMMException(
+            "MLPForce: client response timeout on /dev/shm" + channel.name +
+            " (request #" + std::to_string(channel.header->request_seq) + ")");
     }
 
     if (includeForces) {
