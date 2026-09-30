@@ -72,18 +72,17 @@ auto ReferenceMLPKernel::execute(ContextImpl &context, bool includeForces,
 
     const auto *pos_ptr =
         reinterpret_cast<const double *>(data.positions->data());
-    const MLPipc::u32 seq = MLPipc::ServerRequest(channel, pos_ptr, box9,
-                                                  includeEnergy, includeForces);
-
-    if (!MLPipc::ServerWaitResponse(channel, seq, timeout_ms)) {
+    if (!MLPipc::ServerStep(channel, pos_ptr, box9, includeEnergy,
+                            includeForces, timeout_ms)) {
         throw OpenMMException("MLPForce: client response timeout on /dev/shm" +
                               channel.name + " (request #" +
-                              std::to_string(seq) + ")");
+                              std::to_string(channel.header->request_seq) +
+                              ")");
     }
 
     if (includeForces) {
         // client 写回的是全体系力增量, 累加进 OpenMM
-        const double *f = MLPipc::Forces(channel);
+        const double *f = channel.forces;
         std::vector<Vec3> &forces = *data.forces;
         const std::size_t n = channel.NumAtoms();
 #pragma omp parallel for

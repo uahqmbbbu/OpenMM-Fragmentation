@@ -25,11 +25,10 @@ auto main(int argc, char *argv[]) -> int {
 
     MLPipc::Channel ch = MLPipc::ClientAttach(channel_name);
 
-    const auto [topo_data, topo_size] = MLPipc::TopoBlob(ch);
-    if (topo_data == nullptr) {
+    if (ch.topo == nullptr) {
         throw std::runtime_error("MLP client: channel has no TOPO block");
     }
-    const Topology topo = TopoDeserialize(topo_data, topo_size);
+    const Topology topo = TopoDeserialize(ch.topo, ch.topo_size);
     if (topo.n != static_cast<int>(ch.NumAtoms())) {
         throw std::runtime_error("MLP client: topology atom count does not "
                                  "match channel header");
@@ -41,15 +40,14 @@ auto main(int argc, char *argv[]) -> int {
               << (model_path.empty() ? ", dry run" : ", model loaded") << ")"
               << std::endl;
 
-    MLPipc::u32 last = 0;
-    while (MLPipc::ClientWaitRequest(ch, last)) {
+    while (MLPipc::ClientWaitRequest(ch)) {
         const bool want_energy = (ch.header->flags & MLPipc::kFlagEnergy) != 0;
         const bool want_forces = (ch.header->flags & MLPipc::kFlagForces) != 0;
-        const double energy =
-            runner.Compute(MLPipc::Positions(ch), ch.header->box, want_energy,
-                           want_forces, MLPipc::Forces(ch));
+
+        const double energy = runner.Compute(
+            ch.positions, ch.header->box, want_energy, want_forces, ch.forces);
         ch.header->energy = energy;
-        MLPipc::ClientRespond(ch, last);
+        MLPipc::ClientRespond(ch);
     }
 
     std::cout << "MLP client: server shutdown, exit." << std::endl;

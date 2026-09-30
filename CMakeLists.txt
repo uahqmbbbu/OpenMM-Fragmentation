@@ -164,7 +164,9 @@ if(LIBTORCH_FOUND)
     add_executable(client-nucleic
         ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic.cpp)
     target_include_directories(client-nucleic PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    # libtorch 头按 SYSTEM 包含: 第三方头的警告不进我们的编译与 clang-tidy 输出
+    target_include_directories(client-nucleic SYSTEM PRIVATE
         ${LIBTORCH_INCLUDE_DIR}
         ${LIBTORCH_INCLUDE_DIR}/torch/csrc/api/include)
     target_compile_options(client-nucleic PRIVATE
