@@ -35,9 +35,11 @@ auto main(int argc, char *argv[]) -> int {
               << " residues, " << topo.expair.size() << " exceptions"
               << std::endl;
 
-    // 去除重复的力
     const auto regions = ParseRegions(inp, num_residues);
     const auto region_atoms = RegionAtoms(regions, topo);
+    const auto necessary_atoms = TopoNecessary(objects.topo, regions);
+
+    // 去除重复的力
     RemoveBond(*objects.system, region_atoms);
     RemoveAngle(*objects.system, region_atoms);
     RemoveDihedral(*objects.system, region_atoms);

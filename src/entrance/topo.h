@@ -23,7 +23,6 @@
 // 调用方需保证 structure_file 与生成的 system 原子顺序一致 (同一来源).
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <fstream>
 #include <map>
@@ -220,7 +219,8 @@ inline auto TopoFromAmber(const std::string &parm7_file) -> Topology {
 // 非键参数: 从生成的 system 提取
 // 从 system 的 NonbondedForce 提取 charge/sigma/epsilon/exception
 // 并填充 Topology 的剩余字段.
-inline void TopoFillNonbonded(Topology &topo, const OpenMM::System &system) {
+inline auto TopoFillNonbonded(Topology &topo, const OpenMM::System &system)
+    -> void {
     if (topo.n != system.getNumParticles()) {
         throw std::runtime_error(
             "ERROR: structure file atom count does not match system");
@@ -259,6 +259,23 @@ inline void TopoFillNonbonded(Topology &topo, const OpenMM::System &system) {
         topo.expair_epsilon.push_back(epsilon);
         topo.expair_sigma.push_back(sigma);
     }
+}
+
+inline auto TopoNecessary(Topology &topo,
+                          const std::vector<std::pair<int, int>> &regions)
+    -> int {
+    for (const auto &idx : topo.index) {
+        const int res = topo.res_idx[idx];
+        bool is_necessary = false;
+        for (const auto &region : regions) {
+            if (res >= region.first && res <= region.second) {
+                is_necessary = true;
+                break;
+            }
+        }
+        if (is_necessary) { topo.necessary_n++; }
+    }
+    return topo.necessary_n;
 }
 
 #endif // ENTRANCE_TOPO_H_

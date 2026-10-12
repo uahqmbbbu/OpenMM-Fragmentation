@@ -7,6 +7,7 @@
 
 struct Topology {
     int n{0};
+    int necessary_n{0};
     std::vector<int> index;
     std::vector<int> res_idx;
     std::vector<std::string> res_name;
