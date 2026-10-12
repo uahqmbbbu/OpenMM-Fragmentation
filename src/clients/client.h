@@ -10,6 +10,8 @@
 
 // 每步计算: 输入全体系坐标/盒子, 输出能量 (kJ/mol), 力增量写进 forces
 // (kJ/mol/nm)。分片/模型输入构建/力修正组装都挂在这里。
+// 契约: forces 可能与 positions 指向同一块共享内存 (通道缓冲区复用),
+// 必须把坐标/盒子全部消费完 (拷进 tensor 等) 之后再写 forces。
 class MlpRunner {
   public:
     MlpRunner(const Topology &topo, const std::string &model_path,
@@ -25,13 +27,14 @@ class MlpRunner {
     auto Compute(const double *positions, const double *box9, bool want_energy,
                  bool want_forces, double *forces) -> double {
         const std::size_t n3 = 3 * static_cast<std::size_t>(topo_.n);
-        if (want_forces) { std::fill(forces, forces + n3, 0.0); }
         // TODO: 按 topo_.res_idx 分片 -> 构建模型输入 -> model_.forward
         //       -> 力修正与全体系组装。无模型时为调通模式: 贡献全 0。
+        // 注意先把输入消费完 (拷进 tensor), 最后才写 forces (见上方契约)。
         (void)positions;
         (void)box9;
         (void)want_energy;
         (void)has_model_;
+        if (want_forces) { std::fill(forces, forces + n3, 0.0); }
         return 0.0;
     }
 

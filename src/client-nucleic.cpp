@@ -23,16 +23,17 @@ auto main(int argc, char *argv[]) -> int {
     app.add_option("--device", device, "torch device: cpu, cuda:0, ...");
     app.parse(argc, argv);
 
-    MLPipc::Channel ch = MLPipc::ClientAttach(channel_name);
+    MLPipc::ClientChannel ch = MLPipc::ClientAttach(channel_name);
 
     if (ch.topo == nullptr) {
-        throw std::runtime_error("MLP client: channel has no TOPO block");
+        throw std::runtime_error("MLP client: channel has no topo");
     }
-    const Topology topo = TopoDeserialize(ch.topo, ch.topo_size);
-    if (topo.n != static_cast<int>(ch.NumAtoms())) {
+    const Topology topo = TopoDeserialize(ch.topo, ch.header->topo_size);
+    if (topo.n != static_cast<int>(ch.header->num_atoms)) {
         throw std::runtime_error("MLP client: topology atom count does not "
                                  "match channel header");
     }
+    ch.MarkReady(); // topo 已消费, 之后该区域被 server 覆盖
 
     MlpRunner runner(topo, model_path, device);
     std::cout << "MLP client attached: /dev/shm" << ch.name << " (" << topo.n
@@ -40,17 +41,15 @@ auto main(int argc, char *argv[]) -> int {
               << (model_path.empty() ? ", dry run" : ", model loaded") << ")"
               << std::endl;
 
-    while (MLPipc::ClientWaitRequest(ch)) {
-        const bool want_energy = (ch.header->flags & MLPipc::kFlagEnergy) != 0;
-        const bool want_forces = (ch.header->flags & MLPipc::kFlagForces) != 0;
+    while (MLPipc::ClientStep(ch, [&runner](MLPipc::ClientChannel &ch) {
+        const bool want_energy = (*ch.flags & MLPipc::kFlagEnergy) != 0;
+        const bool want_forces = (*ch.flags & MLPipc::kFlagForces) != 0;
 
-        const double energy = runner.Compute(
-            ch.positions, ch.header->box, want_energy, want_forces, ch.forces);
-        ch.header->energy = energy;
-        MLPipc::ClientRespond(ch);
-    }
+        // positions 与 forces 共用 ch.data; Compute 契约: 消费完输入再写输出
+        *ch.energy =
+            runner.Compute(ch.data, ch.box, want_energy, want_forces, ch.data);
+    })) {}
 
     std::cout << "MLP client: server shutdown, exit." << std::endl;
-    MLPipc::ClientDetach(ch);
     return 0;
 }

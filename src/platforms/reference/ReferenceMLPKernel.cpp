@@ -26,13 +26,12 @@ ReferenceMLPKernel::~ReferenceMLPKernel() {
     if (channel.header != nullptr) {
         std::cout << "MLP shm channel shutdown: /dev/shm" << channel.name
                   << std::endl;
-        MLPipc::ServerDestroy(channel);
-    }
+    } // ServerChannel 析构自动广播关闭/解映射/unlink
 }
 
 auto ReferenceMLPKernel::initialize(const System &system, const MLPForce &force)
     -> void {
-    if (channel.header != nullptr) { MLPipc::ServerDestroy(channel); }
+    channel.Destroy(); // 同名重建: 先销毁旧通道再申请, 否则析构会摘错名字
     channel = MLPipc::ServerCreate(force.getShmName(), system.getNumParticles(),
                                    force.getTopoBlob());
 
@@ -80,10 +79,10 @@ auto ReferenceMLPKernel::execute(ContextImpl &context, bool includeForces,
     }
 
     if (includeForces) {
-        // client 写回的是全体系力增量, 累加进 OpenMM
-        const double *f = channel.forces;
+        // client 写回的是全体系力增量 (与坐标共用同一块缓冲区), 累加进 OpenMM
+        const double *f = channel.data;
         std::vector<Vec3> &forces = *data.forces;
-        const std::size_t n = channel.NumAtoms();
+        const std::size_t n = channel.header->num_atoms;
 #pragma omp parallel for
         for (std::size_t i = 0; i < n; ++i) {
             forces[i][0] += f[3 * i + 0];
@@ -92,5 +91,5 @@ auto ReferenceMLPKernel::execute(ContextImpl &context, bool includeForces,
         }
     }
 
-    return includeEnergy ? channel.header->energy : 0.0;
+    return includeEnergy ? *channel.energy : 0.0;
 }
