@@ -5,8 +5,10 @@
 #include <vector>
 
 #include "enter.h"
-#include "entrance/topo_serialize.h"
 #include "modify/remove_force.h"
+#include "topology/topo_serialize.h"
+
+#include "MLPForce.h"
 
 auto main(int argc, char *argv[]) -> int {
     std::ios_base::sync_with_stdio(false);

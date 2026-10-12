@@ -1,5 +1,5 @@
-#ifndef ENTRANCE_TOPO_H_
-#define ENTRANCE_TOPO_H_
+#ifndef TOPOLOGY_TOPO_H_
+#define TOPOLOGY_TOPO_H_
 
 // 一步到位构建 Topology, 与原 frag-method-on-OpenMM 的
 // "info 文件 -> AtomInfo -> Topology" 流程等价, 但无任何中间产物:
@@ -35,7 +35,7 @@
 #include "element.h"
 #include "prmtop.h"
 #include "topology.h"
-#include "util_str.h"
+#include "util.h"
 
 #include <openmm/Force.h>
 #include <openmm/NonbondedForce.h>
@@ -278,4 +278,4 @@ inline auto TopoNecessary(Topology &topo,
     return topo.necessary_n;
 }
 
-#endif // ENTRANCE_TOPO_H_
+#endif // TOPOLOGY_TOPO_H_

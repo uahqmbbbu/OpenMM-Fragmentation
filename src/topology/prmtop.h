@@ -1,5 +1,5 @@
-#ifndef ENTRANCE_PRMTOP_H_
-#define ENTRANCE_PRMTOP_H_
+#ifndef TOPOLOGY_PRMTOP_H_
+#define TOPOLOGY_PRMTOP_H_
 
 // Amber prmtop (parm7) 文件读取工具.
 // 顺序扫描到目标 %FLAG 段, 解析 %FORMAT 的单一说明符得到字段类型与宽度,
@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-#include "util_str.h" // TrimField
+#include "util.h" // TrimField
 
 namespace prmtop {
 
@@ -143,4 +143,4 @@ inline auto ReadValues(std::ifstream &in, const Section &section,
 
 } // namespace prmtop
 
-#endif // ENTRANCE_PRMTOP_H_
+#endif // TOPOLOGY_PRMTOP_H_

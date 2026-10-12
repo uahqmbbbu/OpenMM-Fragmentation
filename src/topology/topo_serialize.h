@@ -1,5 +1,5 @@
-#ifndef ENTRANCE_TOPO_SERIALIZE_H_
-#define ENTRANCE_TOPO_SERIALIZE_H_
+#ifndef TOPOLOGY_TOPO_SERIALIZE_H_
+#define TOPOLOGY_TOPO_SERIALIZE_H_
 
 // Topology 的二进制序列化: main (OpenMM 侧) 序列化后经共享内存通道的
 // TOPO 块一次性下发, client 反序列化后直接得到分片/修正所需的全部参数。
@@ -20,7 +20,6 @@
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
-#include <utility>
 #include <vector>
 
 #include "topology.h"
@@ -158,4 +157,4 @@ inline auto TopoDeserialize(const void *data, std::size_t size) -> Topology {
 using topo_ser::TopoDeserialize;
 using topo_ser::TopoSerialize;
 
-#endif // ENTRANCE_TOPO_SERIALIZE_H_
+#endif // TOPOLOGY_TOPO_SERIALIZE_H_

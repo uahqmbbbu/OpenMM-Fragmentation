@@ -6,8 +6,8 @@
 
 #include "CLI11.hpp"
 #include "clients/client.h"
-#include "entrance/topo_serialize.h"
 #include "ipc/shm_channel.h"
+#include "topology/topo_serialize.h"
 
 auto main(int argc, char *argv[]) -> int {
     std::string channel_name{"mlp0"};

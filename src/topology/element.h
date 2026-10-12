@@ -1,5 +1,5 @@
-#ifndef ENTRANCE_ELEMENT_H_
-#define ENTRANCE_ELEMENT_H_
+#ifndef TOPOLOGY_ELEMENT_H_
+#define TOPOLOGY_ELEMENT_H_
 
 // 元素符号与类型映射工具.
 
@@ -78,4 +78,4 @@ inline auto AmberElementFromName(const std::string &atom_name) -> std::string {
     return kSingleLetterElements.count(symbol) > 0 ? symbol : "";
 }
 
-#endif // ENTRANCE_ELEMENT_H_
+#endif // TOPOLOGY_ELEMENT_H_

@@ -4,7 +4,7 @@
 
 #include <string>
 
-#include "entrance/topology.h"
+#include "topology/topology.h"
 
 #include <torch/script.h>
 

@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "entrance/topo.h"
+#include "topology/topo.h"
 
 #include <openmm/HarmonicAngleForce.h>
 #include <openmm/HarmonicBondForce.h>

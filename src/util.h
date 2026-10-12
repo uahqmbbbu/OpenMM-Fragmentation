@@ -1,7 +1,7 @@
-#ifndef ENTRANCE_UTIL_STR_H_
-#define ENTRANCE_UTIL_STR_H_
+#ifndef UTIL_H_
+#define UTIL_H_
 
-// 通用字符串小工具.
+// 通用小工具: 字符串处理与路径字符串操作.
 
 #include <algorithm>
 #include <cctype>
@@ -45,4 +45,31 @@ inline auto TrimField(const std::string &s) -> std::string {
     return begin == std::string::npos ? "" : s.substr(begin, end - begin + 1);
 }
 
-#endif // ENTRANCE_UTIL_STR_H_
+namespace path_util {
+
+inline auto DirName(const std::string &path) -> std::string {
+    const std::string::size_type pos = path.find_last_of('/');
+    if (pos == std::string::npos) { return "."; }
+    if (pos == 0) { return "/"; }
+    return path.substr(0, pos);
+}
+
+inline auto BaseName(const std::string &path) -> std::string {
+    const std::string::size_type pos = path.find_last_of('/');
+    if (pos == std::string::npos) { return path; }
+    return path.substr(pos + 1);
+}
+
+inline auto Extension(const std::string &path) -> std::string {
+    const std::string::size_type slash = path.find_last_of('/');
+    const std::string::size_type dot = path.find_last_of('.');
+    if (dot == std::string::npos ||
+        (slash != std::string::npos && dot < slash)) {
+        return "";
+    }
+    return path.substr(dot);
+}
+
+} // namespace path_util
+
+#endif // UTIL_H_

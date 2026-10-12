@@ -1,5 +1,5 @@
-#ifndef ENTRANCE_TOPOLOGY_H_
-#define ENTRANCE_TOPOLOGY_H_
+#ifndef TOPOLOGY_TOPOLOGY_H_
+#define TOPOLOGY_TOPOLOGY_H_
 
 #include <array>
 #include <string>
@@ -25,4 +25,4 @@ struct Topology {
     std::vector<std::string> chain;
 };
 
-#endif // ENTRANCE_TOPOLOGY_H_
+#endif // TOPOLOGY_TOPOLOGY_H_

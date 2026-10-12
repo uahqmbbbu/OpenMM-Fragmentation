@@ -22,7 +22,7 @@
 #include <vector>
 
 #include "inp.h"
-#include "util_path.h"
+#include "util.h"
 
 #include <Python.h>
 #include <openmm/Platform.h>
