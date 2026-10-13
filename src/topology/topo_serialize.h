@@ -26,6 +26,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -133,7 +134,7 @@ inline auto TopoSerialize(const Topology &topo) -> std::vector<char> {
     std::size_t length_name = 0;
     for (std::size_t i = 0; i < n_nec; ++i) {
         const auto len = topo.names[i].size();
-        if (len > static_cast<std::size_t>(~u32{0})) {
+        if (len > std::numeric_limits<u32>::max()) {
             throw std::runtime_error("TopoSerialize: atom name too long");
         }
         length_name += len;

@@ -39,7 +39,7 @@ auto main(int argc, char *argv[]) -> int {
 
     const auto regions = ParseRegions(inp, num_residues);
     const auto region_atoms = RegionAtoms(regions, topo);
-    const auto necessary_atoms = TopoNecessary(objects.topo, regions);
+    TopoNecessary(objects.topo, regions);
 
     // 去除重复的力
     RemoveBond(*objects.system, region_atoms);
