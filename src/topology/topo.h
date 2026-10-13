@@ -261,9 +261,12 @@ inline auto TopoFillNonbonded(Topology &topo, const OpenMM::System &system)
     }
 }
 
+// 统计 region 内原子数。这些原子必须正好是 [0, necessary_n):
+// 序列化只下发这段前缀, 中间夹了区域外原子就无法按前缀截断。
 inline auto TopoNecessary(Topology &topo,
                           const std::vector<std::pair<int, int>> &regions)
     -> int {
+    int count = 0;
     for (const auto &idx : topo.index) {
         const int res = topo.res_idx[idx];
         bool is_necessary = false;
@@ -273,8 +276,15 @@ inline auto TopoNecessary(Topology &topo,
                 break;
             }
         }
-        if (is_necessary) { topo.necessary_n++; }
+        if (!is_necessary) { continue; }
+        if (idx != count) {
+            throw std::runtime_error(
+                "TopoNecessary: necessary atoms must be the prefix "
+                "[0, necessary_n)");
+        }
+        ++count;
     }
+    topo.necessary_n = count;
     return topo.necessary_n;
 }
 

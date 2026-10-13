@@ -13,12 +13,15 @@
 //   state: 0 等 client, 1 就绪, 2 server 已关闭;
 //   request_seq:  server 每步写好输入后 +1, 唤醒 client;
 //   response_seq: client 写回结果后追平 request_seq, 唤醒 server;
-//   num_atoms = N;  topo_size = 拓扑 blob 字节数 (0 = 无)。
+//   num_atoms = N, 本通道实际传输的原子数, 即拓扑前缀 necessary_n
+//              (不是 OpenMM 全体系粒子数); topo_size = 拓扑 blob 字节数 (0 =
+//              无)。
 //
 // 自由空间 (序号乒乓保证任何时刻只有一个属主, 故可就地覆盖对方已读的):
 //   +0   u32 flags (server 写) | f64 energy (client 写), 同一 8B
 //   +8   f64 box[9] (server 写)
-//   +80  f64[3N]: server 写 positions, client 消费后就地写 forces;
+//   +80  f64[3N]: 只含这 N 个原子; server 写 positions, client 消费后就地写
+//   forces;
 //        topo 与之同起点 (TopoOffset), server 建通道时写入, client
 //        attach 时读走后该区域才被覆盖, 故 client 先反序列化再 MarkReady
 //
@@ -97,8 +100,9 @@ struct Channel {
     Header *header{nullptr}; // 共享内存中的协议头部 (即映射起点)
 };
 
-// 全量字节数: topo 每原子 32B 恒大于 posforce 的 24B, max 只为无 topo 的
-// 退化情形兜底; server 建通道时先算它, 一次 ftruncate 到位
+// 全量字节数: topo blob 与 posforce 缓冲从同一起点重叠, 映射取较大者。
+// num_atoms 就是前缀长度, posforce 为 3*num_atoms*8; 无 topo 时映射退化为
+// posforce 长度。server 建通道时先算它, 一次 ftruncate 到位
 constexpr auto TotalSize(u32 num_atoms, u64 topo_size) -> u64 {
     const u64 posforce = 3 * static_cast<u64>(num_atoms) * 8;
     return PosForceOffset + (topo_size > posforce ? topo_size : posforce);

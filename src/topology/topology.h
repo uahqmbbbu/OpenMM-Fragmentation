@@ -6,8 +6,8 @@
 #include <vector>
 
 struct Topology {
-    int n{0};
-    int necessary_n{0};
+    int n{0};           // 全体系原子数, 不因截断改变
+    int necessary_n{0}; // 前缀长度; 数组、坐标、力、通道 num_atoms 都是它
     std::vector<int> index;
     std::vector<int> res_idx;
     std::vector<std::string> res_name;

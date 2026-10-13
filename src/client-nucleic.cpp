@@ -29,15 +29,18 @@ auto main(int argc, char *argv[]) -> int {
         throw std::runtime_error("MLP client: channel has no topo");
     }
     const Topology topo = TopoDeserialize(ch.topo, ch.header->topo_size);
-    if (topo.n != static_cast<int>(ch.header->num_atoms)) {
-        throw std::runtime_error("MLP client: topology atom count does not "
-                                 "match channel header");
+    // topo.n 是全体系; 通道原子数只等于前缀 necessary_n
+    if (topo.necessary_n <= 0 || topo.necessary_n > topo.n ||
+        static_cast<MLPipc::u32>(topo.necessary_n) != ch.header->num_atoms) {
+        throw std::runtime_error(
+            "MLP client: necessary_n does not match channel atom count");
     }
     ch.MarkReady(); // topo 已消费, 之后该区域被 server 覆盖
 
     MlpRunner runner(topo, model_path, device);
-    std::cout << "MLP client attached: /dev/shm" << ch.name << " (" << topo.n
-              << " atoms, " << topo.expair.size() << " exceptions"
+    std::cout << "MLP client attached: /dev/shm" << ch.name << " ("
+              << topo.necessary_n << "/" << topo.n << " atoms, "
+              << topo.expair.size() << " exceptions"
               << (model_path.empty() ? ", dry run" : ", model loaded") << ")"
               << std::endl;
 
