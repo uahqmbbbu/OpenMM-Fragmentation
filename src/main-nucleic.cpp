@@ -48,10 +48,10 @@ auto main(int argc, char *argv[]) -> int {
     std::cout << "Corresponding modification applied." << std::endl;
 
     // 加载 MLP 通道 Force: 坐标/盒子经共享内存透传给外部 client,
-    // 分片/推理/修正全部在 client 侧完成; 体系拓扑与 regions 序列化后随通道下发
+    // 分片/推理/修正全部在 client 侧完成.
     const std::string shm_name = inp.GetOne("shm", "mlp0");
     auto *mlp_force = new MLP::MLPForce(shm_name);
-    mlp_force->setTopoBlob(TopoSerialize(topo, regions));
+    mlp_force->setTopoBlob(TopoSerialize(topo));
     objects.system->addForce(mlp_force);
     std::cout << "MLPForce added to System (shm name: " << shm_name << ")."
               << std::endl;

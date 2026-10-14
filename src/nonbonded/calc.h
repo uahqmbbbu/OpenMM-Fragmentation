@@ -19,10 +19,13 @@
 // E_vdw  = lj3/r^12 - lj4/r^6
 // lj3 = 4 ε σ^12, lj4 = 4 ε σ^6, lj1 = 48 ε σ^12, lj2 = 24 ε σ^6
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 
 namespace nonbonded {
 
@@ -131,6 +134,21 @@ enum class NonbondedMethod : std::uint8_t {
     PME = 4,
     LJPME = 5
 };
+
+inline auto ParseNonbondedMethod(std::string name) -> NonbondedMethod {
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    if (name == "nocutoff") { return NonbondedMethod::NoCutoff; }
+    if (name == "cutoffnonperiodic") {
+        return NonbondedMethod::CutoffNonPeriodic;
+    }
+    if (name == "cutoffperiodic") { return NonbondedMethod::CutoffPeriodic; }
+    if (name == "ewald") { return NonbondedMethod::Ewald; }
+    if (name == "pme") { return NonbondedMethod::PME; }
+    if (name == "ljpme") { return NonbondedMethod::LJPME; }
+    throw std::runtime_error("ParseNonbondedMethod: unknown method: " + name);
+}
 
 inline auto SelectPairFunction(NonbondedMethod method) -> PairFunction {
     switch (method) {

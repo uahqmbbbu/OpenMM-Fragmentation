@@ -1,70 +1,111 @@
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 
-#include <torch/script.h>
+#include "entrance/inp.h"
+#include "ipc/shm_client.h"
+#include "nonbonded/matrix.h"
+#include "topology/topo_serialize.h"
+
+#include "fragcalculator/nucleic.h"
+#include "fragment/nucleic.h"
 
 #include "CLI11.hpp"
-#include "clients/client.h"
-#include "fragment/nucleic.h"
-#include "ipc/shm_client.h"
-#include "topology/topo_serialize.h"
 
 auto main(int argc, char *argv[]) -> int {
     std::string channel_name{"mlp0"};
+    std::string input_file;
     std::string model_path;
     std::string device{"cpu"};
+    std::string precision{"fp32"};
+    int batch_size{8};
 
     CLI::App app{"MLP client: attach to the OpenMM shm channel and run "
                  "fragment inference"};
+    app.add_option("-i,--input", input_file,
+                   "inp file, the same one passed to main-nucleic")
+        ->required();
     app.add_option("-c,--channel", channel_name,
                    "shm channel name (inp 'shm', default mlp0)");
     app.add_option("-m,--model", model_path,
-                   "TorchScript model file (omit for dry run)");
+                   "TorchScript MACE model (omit for dry run)")
+        ->required();
     app.add_option("--device", device, "torch device: cpu, cuda:0, ...");
+    app.add_option("--precision", precision, "MACE dtype: fp32 or fp64");
+    app.add_option(
+        "--batch", batch_size,
+        "structures per MACE forward (neighbor matrix is per batch)");
     app.parse(argc, argv);
 
+    // 建立通道
     MLPipc::ClientChannel ch = MLPipc::ClientAttach(channel_name);
 
+    // 获取Topology
     if (ch.topo == nullptr) {
         throw std::runtime_error("MLP client: channel has no topo");
     }
-    auto decoded = TopoDeserialize(ch.topo, ch.header->topo_size);
+    const Topology topo = TopoDeserialize(ch.topo, ch.header->topo_size);
     // topo.n 是全体系; 通道原子数只等于前缀 necessary_n
-    if (decoded.topo.necessary_n <= 0 ||
-        decoded.topo.necessary_n > decoded.topo.n ||
-        static_cast<MLPipc::u32>(decoded.topo.necessary_n) !=
-            ch.header->num_atoms) {
+    if (topo.necessary_n <= 0 || topo.necessary_n > topo.n ||
+        static_cast<MLPipc::u32>(topo.necessary_n) != ch.header->num_atoms) {
         throw std::runtime_error(
             "MLP client: necessary_n does not match channel atom count");
     }
 
+    // 获取非键设定
+    const InpOptions inp = ParseInpFile(input_file);
+    const std::string nonbonded_name =
+        ToLower(inp.GetOne("nonbonded", "nocutoff"));
+    const auto method = nonbonded::ParseNonbondedMethod(nonbonded_name);
+    double cutoff = inp.GetDouble("cutoff", 0);
+    if (method != nonbonded::NonbondedMethod::NoCutoff && cutoff < 0.00001) {
+        throw std::runtime_error(
+            "MLP client: cutoff is required when nonbonded = " +
+            nonbonded_name);
+    }
+
+    // 得到非键参数
+    const auto nonbonded_mat = nonbonded::BuildNonbondedMatrix(topo);
+
+    // 获取regions
+    const int num_residues =
+        topo.res_idx.empty()
+            ? 0
+            : *std::max_element(topo.res_idx.begin(), topo.res_idx.end()) + 1;
+    auto regions = ParseRegions(inp, num_residues);
+
     // 通过 Topology 与 regions 构建 Fragment。
-    // Fragment自己持有一份内部的Topology和regions
-    // Initialize 会改 fragment自己的原子名副本 (O3' -> OP3)
-    // 此处完成分块，得到一连串FragUnit
-    NucleicFragment fragment(decoded.topo, decoded.regions);
+    NucleicFragment fragment(topo, regions);
     fragment.Initialize();
 
-    // topo 已消费, 标记预备，准备计算
+    NucleicCalculator calc(fragment, nonbonded_mat, method, cutoff, model_path,
+                           device, precision, batch_size);
+
+    // 所有准备工作完毕，标记预备
     ch.MarkReady();
 
-    MlpRunner runner(fragment, model_path, device);
     std::cout << "MLP client attached: /dev/shm" << ch.name << " ("
               << fragment.topo.necessary_n << "/" << fragment.topo.n
               << " atoms, " << fragment.regions.size() << " regions, "
-              << fragment.frags.size() << " fragments, "
-              << fragment.topo.expair.size() << " exceptions"
-              << (model_path.empty() ? ", dry run" : ", model loaded") << ")"
+              << fragment.frags.size() << " fragments, " << calc.deduct.i.size()
+              << " deduct pairs, " << calc.input.z.size() << " model atoms"
+              << (calc.has_model() ? ", model loaded" : ", dry run") << ")"
               << std::endl;
+    if (calc.has_model()) {
+        std::cout << "MACE r_max " << calc.r_max() << " A, " << precision
+                  << ", batch " << batch_size << ", device " << device
+                  << ", nonbonded " << nonbonded_name << ", cutoff " << cutoff
+                  << " nm" << std::endl;
+    }
 
-    while (MLPipc::ClientStep(ch, [&runner](MLPipc::ClientChannel &ch) {
+    while (MLPipc::ClientStep(ch, [&calc](MLPipc::ClientChannel &ch) {
         const bool want_energy = (*ch.flags & MLPipc::kFlagEnergy) != 0;
         const bool want_forces = (*ch.flags & MLPipc::kFlagForces) != 0;
 
         // positions 与 forces 共用 ch.data; Compute 契约: 消费完输入再写输出
         *ch.energy =
-            runner.Compute(ch.data, ch.box, want_energy, want_forces, ch.data);
+            calc.Compute(ch.data, ch.box, want_energy, want_forces, ch.data);
     })) {}
 
     std::cout << "MLP client: server shutdown, exit." << std::endl;

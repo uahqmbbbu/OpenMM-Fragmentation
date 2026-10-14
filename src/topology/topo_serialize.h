@@ -9,9 +9,9 @@
 // exception 只含前缀 [0, necessary_n)。通道头 num_atoms 等于 necessary_n,
 // 坐标和力也只传这一段, 不另记一份原子数。
 //
-// 布局 (本机字节序; 同机 IPC, 无跨端序需求), version = 4:
+// 布局 (本机字节序; 同机 IPC, 无跨端序需求), version = 3:
 //   u32 magic   = "MLPT" (0x4D4C5054)
-//   u32 version = 4
+//   u32 version = 3
 //   u32 n               全体系原子数
 //   u32 necessary_n     前缀长度
 //   u32 E               保留的 exception 数
@@ -20,8 +20,6 @@
 //   f64 charge[necessary_n] | f64 sigma[necessary_n] | f64 epsilon[necessary_n]
 //   E x { i32 p1, i32 p2, f64 charge_prod, f64 epsilon, f64 sigma }
 //   necessary_n x { u32 len, char bytes[len] }  // names, 无结尾 NUL
-//   u32 R
-//   R x { i32 begin, i32 end }  // 0-based 残基闭区间, 与 ParseRegions 一致
 //
 // 不序列化: index (反序列化时按 0..necessary_n-1 重建), res_name, chain,
 // 以及下标 >= necessary_n 的原子与碰到它们的 exception。
@@ -30,7 +28,6 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
-#include <utility>
 #include <vector>
 
 #include "topology.h"
@@ -40,7 +37,7 @@ namespace topo_ser {
 using u32 = uint32_t;
 
 constexpr u32 kMagic = 0x4D4C5054; // "MLPT"
-constexpr u32 kVersion = 4;
+constexpr u32 kVersion = 3;
 constexpr std::size_t kHeaderSize =
     24; // magic/version/n/necessary_n/E/reserved
 
@@ -50,12 +47,6 @@ constexpr std::size_t kExceptionSize = 2 * sizeof(int32_t) + 3 * sizeof(double);
 struct TopoCounts {
     int n{0};
     int necessary_n{0};
-};
-
-// 反序列化结果。regions 是 0-based 残基闭区间。
-struct TopoData {
-    Topology topo;
-    std::vector<std::pair<int, int>> regions;
 };
 
 // 只读 24B 头, 后面的数组不动。通道坐标/力用 necessary_n。
@@ -97,13 +88,10 @@ inline auto TopoSerializedCounts(const void *data, std::size_t size)
 }
 
 // name_bytes 只计字符, 不含每条名字前面的 u32 长度。n 这里是前缀长度。
-// 区间个数那个 u32 总是计入; num_regions 只计后面的 (begin, end) 对。
 inline auto SerializedSize(std::size_t nec, std::size_t num_exceptions,
-                           std::size_t name_bytes, std::size_t num_regions)
-    -> std::size_t {
+                           std::size_t name_bytes) -> std::size_t {
     return kHeaderSize + 2 * sizeof(int32_t) * nec + 3 * sizeof(double) * nec +
-           kExceptionSize * num_exceptions + sizeof(u32) * nec + name_bytes +
-           sizeof(u32) + 2 * sizeof(int32_t) * num_regions;
+           kExceptionSize * num_exceptions + sizeof(u32) * nec + name_bytes;
 }
 
 // 写入顺序 (nec = necessary_n, 前缀外的 exception 已丢掉):
@@ -112,17 +100,13 @@ inline auto SerializedSize(std::size_t nec, std::size_t num_exceptions,
 //        f64 charge[nec] | sigma[nec] | epsilon[nec]
 //        E x { i32 p1, p2, f64 charge_prod, epsilon, sigma }
 //        nec x { u32 len, char bytes[len] }   // 无结尾 NUL
-//        u32 R | R x { i32 begin, i32 end }
-inline auto TopoSerialize(const Topology &topo,
-                          const std::vector<std::pair<int, int>> &regions)
-    -> std::vector<char> {
+inline auto TopoSerialize(const Topology &topo) -> std::vector<char> {
 
     const auto n = static_cast<std::size_t>(topo.n);
     const int nec_i = topo.necessary_n;
     const auto n_nec = static_cast<std::size_t>(nec_i);
     const std::size_t num_exceptions = topo.expair.size();
 
-    // 防御性代码
     if (topo.n <= 0 || nec_i <= 0 || static_cast<std::size_t>(nec_i) > n) {
         throw std::runtime_error("TopoSerialize: atom count out of range");
     }
@@ -136,22 +120,6 @@ inline auto TopoSerialize(const Topology &topo,
         topo.expair_sigma.size() != num_exceptions) {
         throw std::runtime_error(
             "TopoSerialize: inconsistent exception arrays");
-    }
-    if (regions.empty()) {
-        throw std::runtime_error("TopoSerialize: no regions");
-    }
-    if (regions.size() > std::numeric_limits<u32>::max()) {
-        throw std::runtime_error("TopoSerialize: too many regions");
-    }
-    int max_res = topo.res_idx.front();
-    for (int res : topo.res_idx) {
-        if (res > max_res) { max_res = res; }
-    }
-    for (const auto &region : regions) {
-        if (region.first < 0 || region.second < region.first ||
-            region.second > max_res) {
-            throw std::runtime_error("TopoSerialize: region out of range");
-        }
     }
 
     auto in_prefix = [nec_i](int p1, int p2) {
@@ -172,8 +140,7 @@ inline auto TopoSerialize(const Topology &topo,
         length_name += len;
     }
 
-    std::vector<char> buf(
-        SerializedSize(n_nec, nexpair_kept, length_name, regions.size()));
+    std::vector<char> buf(SerializedSize(n_nec, nexpair_kept, length_name));
     char *cur = buf.data();
     auto put = [&](const void *src, std::size_t len) {
         std::memcpy(cur, src, len);
@@ -212,14 +179,6 @@ inline auto TopoSerialize(const Topology &topo,
         put_u32(static_cast<u32>(name.size()));
         if (!name.empty()) { put(name.data(), name.size()); }
     }
-
-    put_u32(static_cast<u32>(regions.size()));
-    for (const auto &region : regions) {
-        const int32_t res_begin = region.first;
-        const int32_t res_end = region.second;
-        put(&res_begin, sizeof(res_begin));
-        put(&res_end, sizeof(res_end));
-    }
     return buf;
 }
 
@@ -230,8 +189,7 @@ inline auto TopoSerialize(const Topology &topo,
 //        f64 charge[nec] | sigma[nec] | epsilon[nec]
 //        E x { i32 p1, p2, f64 charge_prod, epsilon, sigma }
 //        nec x { u32 len, char bytes[len] }
-//        u32 R | R x { i32 begin, i32 end }
-inline auto TopoDeserialize(const void *data, std::size_t size) -> TopoData {
+inline auto TopoDeserialize(const void *data, std::size_t size) -> Topology {
     if (size < kHeaderSize) {
         throw std::runtime_error("TopoDeserialize: buffer too small");
     }
@@ -252,7 +210,6 @@ inline auto TopoDeserialize(const void *data, std::size_t size) -> TopoData {
         return v;
     };
 
-    // 校验性代码
     if (take_u32() != kMagic) {
         throw std::runtime_error("TopoDeserialize: bad magic");
     }
@@ -269,13 +226,12 @@ inline auto TopoDeserialize(const void *data, std::size_t size) -> TopoData {
         nec > full) {
         throw std::runtime_error("TopoDeserialize: atom count out of range");
     }
-    // 名字字符数此时未知; 先保证定长段 (含每条名字的 u32 长度和区间个数) 放得下
-    if (size < SerializedSize(nec, num_exceptions, 0, 0)) {
+    // 名字字符数此时未知; 先保证定长段 (含每条名字的 u32 长度) 放得下
+    if (size < SerializedSize(nec, num_exceptions, 0)) {
         throw std::runtime_error("TopoDeserialize: truncated buffer");
     }
 
-    TopoData decoded;
-    Topology &topo = decoded.topo;
+    Topology topo;
     topo.n = static_cast<int>(full);
     topo.necessary_n = static_cast<int>(nec);
     topo.index.reserve(nec);
@@ -317,41 +273,15 @@ inline auto TopoDeserialize(const void *data, std::size_t size) -> TopoData {
         topo.names[i].resize(len);
         if (len > 0) { take(topo.names[i].data(), len); }
     }
-
-    int max_res = topo.res_idx.front();
-    for (int res : topo.res_idx) {
-        if (res > max_res) { max_res = res; }
-    }
-    const u32 num_regions = take_u32();
-    if (num_regions == 0) {
-        throw std::runtime_error("TopoDeserialize: no regions");
-    }
-    if (static_cast<std::size_t>(num_regions) >
-        static_cast<std::size_t>(end - cur) / (2 * sizeof(int32_t))) {
-        throw std::runtime_error("TopoDeserialize: truncated buffer");
-    }
-
-    decoded.regions.reserve(num_regions);
-    for (u32 i = 0; i < num_regions; ++i) {
-        int32_t res_begin = 0;
-        int32_t res_end = 0;
-        take(&res_begin, sizeof(res_begin));
-        take(&res_end, sizeof(res_end));
-        if (res_begin < 0 || res_end < res_begin || res_end > max_res) {
-            throw std::runtime_error("TopoDeserialize: region out of range");
-        }
-        decoded.regions.emplace_back(res_begin, res_end);
-    }
     if (cur != end) {
         throw std::runtime_error("TopoDeserialize: size mismatch");
     }
-    return decoded;
+    return topo;
 }
 
 } // namespace topo_ser
 
 using topo_ser::TopoCounts;
-using topo_ser::TopoData;
 using topo_ser::TopoDeserialize;
 using topo_ser::TopoSerialize;
 using topo_ser::TopoSerializedCounts;
