@@ -31,7 +31,7 @@ class NucleicFragment : public Fragment {
             // 主体: 残基三联体 {ii-1, ii, ii+1}
             for (int ii = res_begin + 1; ii <= res_end - 1; ++ii) {
                 FragUnit frag{
-                    FragmentType::CHAIN_MAIN, 1, static_cast<int>(r), {}, {}};
+                    FragmentType::CHAIN_MAIN, static_cast<int>(r), {}, {}};
                 AppendResidue(frag, ii - 1);
                 AppendResidue(frag, ii);
                 AppendResidue(frag, ii + 1);
@@ -50,11 +50,8 @@ class NucleicFragment : public Fragment {
 
             // concap: 残基二联体 {ii, ii+1}
             for (int ii = res_begin + 1; ii <= res_end - 2; ++ii) {
-                FragUnit frag{FragmentType::CHAIN_OVERLAP,
-                              -1,
-                              static_cast<int>(r),
-                              {},
-                              {}};
+                FragUnit frag{
+                    FragmentType::CHAIN_OVERLAP, static_cast<int>(r), {}, {}};
                 AppendResidue(frag, ii);
                 AppendResidue(frag, ii + 1);
                 frag.addh.push_back({FindAtomInNames(ii, "OP3"),

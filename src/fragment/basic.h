@@ -30,7 +30,6 @@ struct GhostH {
 
 struct FragUnit {
     FragmentType type;
-    int sign; // +1 主体 / -1 重叠扣除
     int region;
     std::vector<int> atoms; // 实原子全局索引
     std::vector<GhostH> addh;

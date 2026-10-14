@@ -8,7 +8,7 @@
 #include "nonbonded/matrix.h"
 #include "topology/topo_serialize.h"
 
-#include "fragcalculator/nucleic.h"
+#include "fragcalculator/nucleic_calc.h"
 #include "fragment/nucleic.h"
 
 #include "CLI11.hpp"
