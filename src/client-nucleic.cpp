@@ -6,7 +6,8 @@
 
 #include "CLI11.hpp"
 #include "clients/client.h"
-#include "ipc/shm_channel.h"
+#include "fragment/nucleic.h"
+#include "ipc/shm_client.h"
 #include "topology/topo_serialize.h"
 
 auto main(int argc, char *argv[]) -> int {
@@ -28,19 +29,32 @@ auto main(int argc, char *argv[]) -> int {
     if (ch.topo == nullptr) {
         throw std::runtime_error("MLP client: channel has no topo");
     }
-    const Topology topo = TopoDeserialize(ch.topo, ch.header->topo_size);
+    auto decoded = TopoDeserialize(ch.topo, ch.header->topo_size);
     // topo.n 是全体系; 通道原子数只等于前缀 necessary_n
-    if (topo.necessary_n <= 0 || topo.necessary_n > topo.n ||
-        static_cast<MLPipc::u32>(topo.necessary_n) != ch.header->num_atoms) {
+    if (decoded.topo.necessary_n <= 0 ||
+        decoded.topo.necessary_n > decoded.topo.n ||
+        static_cast<MLPipc::u32>(decoded.topo.necessary_n) !=
+            ch.header->num_atoms) {
         throw std::runtime_error(
             "MLP client: necessary_n does not match channel atom count");
     }
-    ch.MarkReady(); // topo 已消费, 之后该区域被 server 覆盖
 
-    MlpRunner runner(topo, model_path, device);
+    // 通过 Topology 与 regions 构建 Fragment。
+    // Fragment自己持有一份内部的Topology和regions
+    // Initialize 会改 fragment自己的原子名副本 (O3' -> OP3)
+    // 此处完成分块，得到一连串FragUnit
+    NucleicFragment fragment(decoded.topo, decoded.regions);
+    fragment.Initialize();
+
+    // topo 已消费, 标记预备，准备计算
+    ch.MarkReady();
+
+    MlpRunner runner(fragment, model_path, device);
     std::cout << "MLP client attached: /dev/shm" << ch.name << " ("
-              << topo.necessary_n << "/" << topo.n << " atoms, "
-              << topo.expair.size() << " exceptions"
+              << fragment.topo.necessary_n << "/" << fragment.topo.n
+              << " atoms, " << fragment.regions.size() << " regions, "
+              << fragment.frags.size() << " fragments, "
+              << fragment.topo.expair.size() << " exceptions"
               << (model_path.empty() ? ", dry run" : ", model loaded") << ")"
               << std::endl;
 
