@@ -76,6 +76,12 @@ inline auto ComputeVdwl(double rpow, double lj1, double lj2, double lj3,
 // 第二分量是 fpair, F_i = fpair * r_ij. cutsq 只在截断版本里使用.
 using PairFunction = std::array<double, 2> (*)(double, double, double, double,
                                                double, double, double);
+// 输出为epair + 需乘上对应方向分量的fpair，示例
+//    const auto [epair, fpair] = PairFunction(...)
+//    const double fxi = fpair * dx;
+//    const double fyi = fpair * dy;
+//    const double fzi = fpair * dz;
+//    const std::vector<double> forces_ = {fxi, fyi, fzi, -fxi, -fyi, -fzi};
 
 // 无截断: 全 1/r 库仑 + 全 vdw. rsq 不得为 0.
 inline auto ComputePairAll(double rsq, double /*cutsq*/, double qq, double lj1,
