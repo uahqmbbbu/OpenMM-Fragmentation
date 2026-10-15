@@ -32,7 +32,7 @@ class NucleicCalculator {
 
     [[nodiscard]] auto has_model() const -> bool { return model != nullptr; }
     [[nodiscard]] auto r_max() const -> double {
-        return model == nullptr ? 0.0 : model->r_max();
+        return model == nullptr ? 0.0 : model->r_max;
     }
 
     auto Compute(const double *positions, const double *box9, bool want_energy,
@@ -77,6 +77,8 @@ inline NucleicCalculator::NucleicCalculator(
     if (!model_path.empty()) {
         model = std::make_unique<MaceInferencer>(model_path, device, precision,
                                                  batch_size);
+        // 结构组成不再变, 让推理服务按这份输入建缓存与缓冲
+        model->Prepare(maceinput);
     }
 }
 

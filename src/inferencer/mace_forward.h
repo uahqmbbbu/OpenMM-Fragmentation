@@ -1,0 +1,121 @@
+#pragma once
+#ifndef INFERENCER_MACE_FORWARD_H_
+#define INFERENCER_MACE_FORWARD_H_
+
+// MaceInferencer 的每步前向: 校验组成, 覆盖坐标, 重算边与假晶胞, 前向.
+// 本文件只被 mace.h 包含, 依赖 mace.h 已包含的头.
+
+inline auto MaceInferencer::Forward(const MaceInput &input) -> MaceOutput {
+    CheckInput(input);
+    if (!prepared || input.ptr != ptr_cache || input.z != z_cache) {
+        throw std::runtime_error(
+            "MaceInferencer: input layout differs from Prepare; "
+            "call Prepare again if the structure composition changed");
+    }
+
+    MaceOutput out;
+    if (chunks.empty()) { return out; }
+    out.energy.reserve(ptr_cache.size() - 1);
+    out.forces.reserve(input.positions.size());
+    for (auto &chunk : chunks) { RunChunk(chunk, input, out); }
+    return out;
+}
+
+inline auto MaceInferencer::RunChunk(MaceChunk &chunk, const MaceInput &input,
+                                     MaceOutput &out) -> void {
+    // 坐标进自有缓冲, nm -> Å 在 host 侧完成, 再一次拷贝上 device.
+    // 不动调用方的 MaceInput.
+    std::memcpy(chunk.pinned_pos.data_ptr<double>(),
+                input.positions.data() + 3 * chunk.atom_begin,
+                static_cast<std::size_t>(chunk.atoms) * 3 * sizeof(double));
+    chunk.pinned_pos.mul_(unit::NANOMETER2ANGSTROM);
+    chunk.positions.copy_(chunk.pinned_pos, /*non_blocking=*/true);
+
+    std::int64_t nedge;
+    {
+        // 边和假晶胞只用坐标的值, 不能把 N×N 距离卷进 autograd
+        torch::NoGradGuard guard;
+
+        // shifts 保持 0: 假晶胞足够大, 不做周期像.
+        auto diff = chunk.positions.unsqueeze(1) - chunk.positions.unsqueeze(0);
+        auto rsq = (diff * diff).sum(-1);
+        auto mask = (rsq < r_max_sq) & chunk.sys_mask;
+        auto indices = mask.nonzero();
+        nedge = indices.size(0);
+
+        if (nedge > chunk.edge_cap) {
+            chunk.edge_cap = nedge + nedge / 4 + 64;
+            chunk.edge_index =
+                torch::empty({2, chunk.edge_cap}, chunk.batch.options());
+            chunk.shifts =
+                torch::zeros({chunk.edge_cap, 3}, chunk.positions.options());
+            chunk.unit_shifts =
+                torch::zeros({chunk.edge_cap, 3}, chunk.positions.options());
+        }
+        chunk.edge_index.narrow(1, 0, nedge).copy_(indices.t());
+
+        auto max_coord = chunk.positions.abs().max();
+        auto cell_size = (max_coord + 1.0) * (5.0 * r_max);
+        const auto nchunk = chunk.cell.size(0);
+        chunk.cell.copy_((chunk.eye3 * cell_size)
+                             .unsqueeze(0)
+                             .expand({nchunk, 3, 3}));
+    }
+    // scripted MACE 在 forward 里对 positions 求力, 叶子必须带 grad.
+    // detach 出别名再挂 grad, 之后对 positions 的就地写不影响 autograd.
+    torch::Tensor positions = chunk.positions.detach();
+    positions.requires_grad_(true);
+
+    c10::Dict<std::string, torch::Tensor> data;
+    data.insert("ptr", chunk.ptr);
+    data.insert("batch", chunk.batch);
+    data.insert("positions", positions);
+    data.insert("cell", chunk.cell);
+    data.insert("node_attrs", chunk.node_attrs);
+    data.insert("edge_index", chunk.edge_index.narrow(1, 0, nedge));
+    data.insert("shifts", chunk.shifts.narrow(0, 0, nedge));
+    data.insert("unit_shifts", chunk.unit_shifts.narrow(0, 0, nedge));
+
+    const auto outputs = model.forward({data}).toGenericDict();
+    torch::Tensor energy_t;
+    torch::Tensor forces_t;
+    try {
+        energy_t = outputs.at("energy").toTensor();
+        forces_t = outputs.at("forces").toTensor();
+    } catch (const std::exception &) {
+        throw std::runtime_error(
+            "MaceInferencer: model output must contain energy and forces");
+    }
+
+    auto energy =
+        energy_t.detach().to(torch::kCPU, torch::kFloat64).contiguous();
+    auto forces =
+        forces_t.detach().to(torch::kCPU, torch::kFloat64).contiguous();
+    const auto nchunk = chunk.cell.size(0);
+    if (energy.numel() != nchunk) {
+        throw std::runtime_error("MaceInferencer: energy count " +
+                                 std::to_string(energy.numel()) +
+                                 " != structures " + std::to_string(nchunk));
+    }
+    if (forces.dim() == 2 && forces.size(-1) != 3) {
+        throw std::runtime_error(
+            "MaceInferencer: forces must be shaped [n, 3]");
+    }
+    if (forces.numel() != chunk.atoms * 3) {
+        throw std::runtime_error("MaceInferencer: force count " +
+                                 std::to_string(forces.numel()) +
+                                 " != 3 * atoms " +
+                                 std::to_string(chunk.atoms * 3));
+    }
+    energy = energy.reshape({-1});
+    forces = forces.reshape({-1});
+    energy.mul_(unit::EV2KJ);
+    forces.mul_(unit::EV_ANGSTROM2KJ_NANOMETER);
+
+    const auto *e = energy.data_ptr<double>();
+    const auto *f = forces.data_ptr<double>();
+    out.energy.insert(out.energy.end(), e, e + nchunk);
+    out.forces.insert(out.forces.end(), f, f + chunk.atoms * 3);
+}
+
+#endif // INFERENCER_MACE_FORWARD_H_
