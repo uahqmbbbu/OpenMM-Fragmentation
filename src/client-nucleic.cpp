@@ -89,7 +89,7 @@ auto main(int argc, char *argv[]) -> int {
               << fragment.topo.necessary_n << "/" << fragment.topo.n
               << " atoms, " << fragment.regions.size() << " regions, "
               << fragment.frags.size() << " fragments, " << calc.deduct.i.size()
-              << " deduct pairs, " << calc.input.z.size() << " model atoms"
+              << " deduct pairs, " << calc.maceinput.z.size() << " model atoms"
               << (calc.has_model() ? ", model loaded" : ", dry run") << ")"
               << std::endl;
     if (calc.has_model()) {
@@ -103,9 +103,9 @@ auto main(int argc, char *argv[]) -> int {
         const bool want_energy = (*ch.flags & MLPipc::kFlagEnergy) != 0;
         const bool want_forces = (*ch.flags & MLPipc::kFlagForces) != 0;
 
-        // positions 与 forces 共用 ch.data; Compute 契约: 消费完输入再写输出
-        *ch.energy =
-            calc.Compute(ch.data, ch.box, want_energy, want_forces, ch.data);
+        // positions 与 forces 共用 ch.data; Compute 先读完坐标再写 energy/forces
+        calc.Compute(ch.data, ch.box, want_energy, want_forces, ch.energy,
+                     ch.data);
     })) {}
 
     std::cout << "MLP client: server shutdown, exit." << std::endl;
