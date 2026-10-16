@@ -1,5 +1,7 @@
 #pragma once
 
+#include "unit.h"
+
 // MaceInferencer 的每步前向: 校验组成, 覆盖坐标, 重算边与假晶胞, 前向.
 // 本文件只被 mace.h 包含, 依赖 mace.h 已包含的头.
 
@@ -32,7 +34,7 @@ inline auto MaceInferencer::RunChunk(MaceChunk &chunk, const ModelInput &input,
     std::int64_t nedge;
     {
         // 边和假晶胞只用坐标的值, 不能把 N×N 距离卷进 autograd
-        torch::NoGradGuard guard;
+        const torch::NoGradGuard guard;
 
         // shifts 保持 0: 假晶胞足够大, 不做周期像.
         auto diff = chunk.positions.unsqueeze(1) - chunk.positions.unsqueeze(0);
@@ -61,10 +63,10 @@ inline auto MaceInferencer::RunChunk(MaceChunk &chunk, const ModelInput &input,
     }
     // scripted MACE 在 forward 里对 positions 求力, 叶子必须带 grad.
     // detach 出别名再挂 grad, 之后对 positions 的就地写不影响 autograd.
-    torch::Tensor positions = chunk.positions.detach();
+    const torch::Tensor positions = chunk.positions.detach();
     positions.requires_grad_(true);
 
-    c10::Dict<std::string, torch::Tensor> data;
+    const c10::Dict<std::string, torch::Tensor> data;
     data.insert("ptr", chunk.ptr);
     data.insert("batch", chunk.batch);
     data.insert("positions", positions);

@@ -57,7 +57,7 @@ auto main(int argc, char *argv[]) -> int {
     const std::string nonbonded_name =
         ToLower(inp.GetOne("nonbonded", "nocutoff"));
     const auto method = nonbonded::ParseNonbondedMethod(nonbonded_name);
-    double cutoff = inp.GetDouble("cutoff", 0);
+    const double cutoff = inp.GetDouble("cutoff", 0);
     if (method != nonbonded::NonbondedMethod::NoCutoff && cutoff < 0.00001) {
         throw std::runtime_error(
             "MLP client: cutoff is required when nonbonded = " +

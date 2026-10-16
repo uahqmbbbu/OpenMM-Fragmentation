@@ -20,8 +20,6 @@
 
 #include <torch/script.h>
 
-#include "infer/infer.h"
-
 // 一个前向 chunk 的不变量与复用缓冲. 由 MaceInferencer::Prepare 建立,
 // 之后每步 Forward 复用. 本文件只被 mace.h 包含, 依赖 mace.h 已包含的头.
 //
@@ -60,7 +58,7 @@ class MaceInferencer : public Inferencer {
 
   private:
     auto CheckInput(const ModelInput &input) const -> void;
-    
+
     [[nodiscard]] auto BuildChunk(const ModelInput &input, std::int64_t begin,
                                   std::int64_t end) -> MaceChunk;
     auto RunChunk(MaceChunk &chunk, const ModelInput &input, ModelOutput &out)
@@ -128,7 +126,7 @@ inline MaceInferencer::MaceInferencer(const std::string &model_path,
     }
 
     if (r_attr.isTensor()) {
-        const auto t = r_attr.toTensor();
+        const auto &t = r_attr.toTensor();
         if (t.numel() != 1) {
             throw std::runtime_error("MaceInferencer: r_max must be a scalar");
         }
@@ -201,6 +199,5 @@ inline auto MaceInferencer::CheckInput(const ModelInput &input) const -> void {
     }
 }
 
-#include "infer/mace_prepare.h"
 #include "infer/mace_forward.h"
-
+#include "infer/mace_prepare.h"

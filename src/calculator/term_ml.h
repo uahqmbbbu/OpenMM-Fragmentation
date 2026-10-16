@@ -24,7 +24,7 @@ class MlFragTerm : public EnergyTerm {
     auto Eval(const double *positions, bool want_forces, double *acc)
         -> double override {
 
-            // 更新缓存中的坐标并推理
+        // 更新缓存中的坐标并推理
         builder->Update(positions);
         const ModelOutput out = inferencer->Forward(builder->input);
 
@@ -57,7 +57,8 @@ class MlFragTerm : public EnergyTerm {
                 const double ux = dx * rinv;
                 const double uy = dy * rinv;
                 const double uz = dz * rinv;
-                const double *fh = f + 3 * cap.local;
+                const double *fh =
+                    f + 3 * static_cast<std::ptrdiff_t>(cap.local);
                 const double fx = factor * fh[0];
                 const double fy = factor * fh[1];
                 const double fz = factor * fh[2];
@@ -82,4 +83,3 @@ class MlFragTerm : public EnergyTerm {
     std::unique_ptr<ModelInputBuilder> builder;
     std::unique_ptr<Inferencer> inferencer;
 };
-

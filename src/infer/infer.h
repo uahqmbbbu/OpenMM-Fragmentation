@@ -26,7 +26,7 @@ class Inferencer {
     double r_max{0.0}; // Å, 来自模型属性
 };
 
-enum class ModelKind { MACE, MACE_LES };
+enum class ModelKind : std::uint8_t { MACE, MACE_LES };
 
 inline auto ParseModelKind(const std::string &name) -> ModelKind {
     std::string key = name;
@@ -72,4 +72,3 @@ inline auto MakeInputBuilder(ModelKind kind)
     }
     throw std::runtime_error("unreachable model kind");
 }
-
