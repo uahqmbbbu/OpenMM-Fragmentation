@@ -1,6 +1,4 @@
 #pragma once
-#ifndef FRAGMENT_BASIC_H
-#define FRAGMENT_BASIC_H
 
 #include <algorithm>
 #include <array>
@@ -122,4 +120,3 @@ inline auto Fragment::AppendResidue(FragUnit &unit, const int residue) -> void {
     const auto &atoms = res2atom[residue];
     unit.atoms.insert(unit.atoms.end(), atoms.begin(), atoms.end());
 };
-#endif

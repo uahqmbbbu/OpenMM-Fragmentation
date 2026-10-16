@@ -1,6 +1,4 @@
 #pragma once
-#ifndef INFERENCER_MACE_PREPARE_H_
-#define INFERENCER_MACE_PREPARE_H_
 
 // MaceInferencer 的准备阶段: 切 chunk, 建每块的不变量与缓冲.
 // 本文件只被 mace.h 包含, 依赖 mace.h 已包含的头.
@@ -85,4 +83,3 @@ inline auto MaceInferencer::BuildChunk(const ModelInput &input,
     return chunk;
 }
 
-#endif // INFERENCER_MACE_PREPARE_H_

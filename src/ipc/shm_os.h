@@ -1,6 +1,4 @@
 #pragma once
-#ifndef MLP_IPC_SHM_OS_H_
-#define MLP_IPC_SHM_OS_H_
 
 // 共享内存的 OS 原语层: 申请 / 映射 / 释放, 不含任何协议逻辑。
 
@@ -71,4 +69,3 @@ inline auto UnmapHandle(Channel &ch) -> void {
 
 } // namespace MLPipc::internal
 
-#endif // MLP_IPC_SHM_OS_H_

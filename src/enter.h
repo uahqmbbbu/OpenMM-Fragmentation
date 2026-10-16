@@ -1,6 +1,4 @@
 #pragma once
-#ifndef ENTER_H_
-#define ENTER_H_
 
 #include <memory>
 
@@ -174,4 +172,3 @@ inline auto BuildSimulationObjects(const CliOptions &opt, const InpOptions &inp)
     return objects;
 }
 
-#endif // ENTER_H_

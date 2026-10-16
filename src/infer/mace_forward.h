@@ -1,6 +1,4 @@
 #pragma once
-#ifndef INFERENCER_MACE_FORWARD_H_
-#define INFERENCER_MACE_FORWARD_H_
 
 // MaceInferencer 的每步前向: 校验组成, 覆盖坐标, 重算边与假晶胞, 前向.
 // 本文件只被 mace.h 包含, 依赖 mace.h 已包含的头.
@@ -118,4 +116,3 @@ inline auto MaceInferencer::RunChunk(MaceChunk &chunk, const ModelInput &input,
     out.forces.insert(out.forces.end(), f, f + chunk.atoms * 3);
 }
 
-#endif // INFERENCER_MACE_FORWARD_H_

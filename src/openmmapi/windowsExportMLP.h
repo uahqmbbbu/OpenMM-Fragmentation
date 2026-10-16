@@ -1,6 +1,4 @@
 #pragma once
-#ifndef OPENMM_WINDOWSEXPORTMLP_H_
-#define OPENMM_WINDOWSEXPORTMLP_H_
 
 #ifdef _MSC_VER
 // We don't want to hear about how sprintf is "unsafe".
@@ -19,4 +17,3 @@
 #define OPENMM_EXPORT_MLP // Linux, Mac
 #endif
 
-#endif

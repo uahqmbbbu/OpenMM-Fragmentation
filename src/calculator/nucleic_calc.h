@@ -1,6 +1,4 @@
 #pragma once
-#ifndef FRAGCALCULATOR_NUCLEIC_H_
-#define FRAGCALCULATOR_NUCLEIC_H_
 
 // 核酸 EE-GMFCC 的一步计算: 只做接线与组合. 各能量项彼此独立 (term.h),
 // Compute 清零 acc 后逐项 Eval 求和, 再把结果写进共享内存.
@@ -90,4 +88,3 @@ inline auto NucleicCalculator::Compute(const double *positions,
     std::copy(acc.begin(), acc.end(), forces);
 }
 
-#endif // FRAGCALCULATOR_NUCLEIC_H_

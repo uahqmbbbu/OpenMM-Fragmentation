@@ -1,6 +1,4 @@
 #pragma once
-#ifndef FRAGMENT_NUCLEIC_H
-#define FRAGMENT_NUCLEIC_H
 
 #include <map>
 #include <string>
@@ -101,4 +99,3 @@ class NucleicFragment : public Fragment {
     }
 };
 
-#endif

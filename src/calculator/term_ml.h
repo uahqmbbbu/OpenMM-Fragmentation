@@ -1,6 +1,4 @@
 #pragma once
-#ifndef FRAGCALCULATOR_ML_TERM_H_
-#define FRAGCALCULATOR_ML_TERM_H_
 
 // 模型碎片项: 每步覆盖模型坐标, 取回模型能量和力, 折碎片符号并做帽氢
 // 链式回传, 带符号累加. 输入构建器与推理服务由工厂按模型种类配套产出,
@@ -85,4 +83,3 @@ class MlFragTerm : public EnergyTerm {
     std::unique_ptr<Inferencer> inferencer;
 };
 
-#endif // FRAGCALCULATOR_ML_TERM_H_

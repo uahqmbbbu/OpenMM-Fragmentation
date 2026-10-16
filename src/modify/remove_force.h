@@ -1,6 +1,4 @@
-#ifndef MODIFY_REMOVE_FORCE_H_
-#define MODIFY_REMOVE_FORCE_H_
-
+#pragma once
 // 区域力移除工具. 坐标约定: 内部统一 0-based (TopoFromPDB/TopoFromAmber 与
 // OpenMM 粒子/残基编号一致), 面向用户的 inp 文件为 1-based, 换算在
 // ParseRegions 入口完成.
@@ -105,4 +103,3 @@ inline auto RemoveDihedral(OpenMM::System &init_system,
     }
 }
 
-#endif // MODIFY_REMOVE_FORCE_H_

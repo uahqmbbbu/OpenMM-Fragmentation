@@ -1,6 +1,4 @@
 #pragma once
-#ifndef MLP_IPC_SHM_FUTEX_H_
-#define MLP_IPC_SHM_FUTEX_H_
 
 // futex 等待/唤醒原语与分段超时工具, server / client 两侧共用。
 
@@ -78,4 +76,3 @@ inline auto WaitOn(Header *h, std::atomic<u32> &word, long timeout_ms, F &&cond)
 
 } // namespace MLPipc
 
-#endif // MLP_IPC_SHM_FUTEX_H_

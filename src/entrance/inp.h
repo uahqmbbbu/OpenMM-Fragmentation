@@ -1,6 +1,4 @@
-#ifndef ENTRANCE_INP_H_
-#define ENTRANCE_INP_H_
-
+#pragma once
 // exp.inp 风格的选项文件解析:
 //   首行整体作为注解行跳过, 以 '#' 开头的行视为注释;
 //   逗号和换行分隔不同选项, 分号分隔同一选项内的多个取值, 空格全部忽略.
@@ -147,4 +145,3 @@ inline auto ParseRegions(const InpOptions &ini, int num_residues)
     return regions;
 }
 
-#endif // ENTRANCE_INP_H_

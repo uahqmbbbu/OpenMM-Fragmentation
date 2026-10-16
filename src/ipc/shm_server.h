@@ -1,6 +1,4 @@
 #pragma once
-#ifndef MLP_IPC_SHM_SERVER_H_
-#define MLP_IPC_SHM_SERVER_H_
 
 // server 侧 (OpenMM kernel 使用): 建通道、每步一次请求-响应往返、关闭。
 // server 写 flags / box / positions (posforce 缓冲区) 与 topo,
@@ -173,4 +171,3 @@ inline auto ServerStep(ServerChannel &ch, const double *positions,
 
 } // namespace MLPipc
 
-#endif // MLP_IPC_SHM_SERVER_H_

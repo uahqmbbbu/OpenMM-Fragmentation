@@ -1,6 +1,4 @@
 #pragma once
-#ifndef INFERENCER_MACE_H_
-#define INFERENCER_MACE_H_
 
 // scripted MACE 基础模型. 前向与旧 client 一致, 只是不再从 socket 收坐标:
 //   输入 dict: ptr, batch, positions, cell, node_attrs,
@@ -206,4 +204,3 @@ inline auto MaceInferencer::CheckInput(const ModelInput &input) const -> void {
 #include "infer/mace_prepare.h"
 #include "infer/mace_forward.h"
 
-#endif // INFERENCER_MACE_H_

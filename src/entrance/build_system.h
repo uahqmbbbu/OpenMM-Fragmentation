@@ -1,6 +1,4 @@
-#ifndef ENTRANCE_BUILD_SYSTEM_H_
-#define ENTRANCE_BUILD_SYSTEM_H_
-
+#pragma once
 // 从结构文件 + inp 选项生成 OpenMM 的 system / integrator / state
 // (以 XML 字符串返回, 由调用方反序列化为对象), 逻辑与
 // frag-method-on-OpenMM/script/prepare.py 保持一致.
@@ -354,4 +352,3 @@ inline auto BuildXmlsFromAmber(const BuildSetup &setup,
                           {{"parm7", parm7_file}, {"rst7", rst7_file}});
 }
 
-#endif // ENTRANCE_BUILD_SYSTEM_H_

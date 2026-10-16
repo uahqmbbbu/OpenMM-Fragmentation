@@ -1,6 +1,4 @@
-#ifndef TOPOLOGY_TOPO_H_
-#define TOPOLOGY_TOPO_H_
-
+#pragma once
 // 一步到位构建 Topology, 与原 frag-method-on-OpenMM 的
 // "info 文件 -> AtomInfo -> Topology" 流程等价, 但无任何中间产物:
 //   - TopoFromPDB / TopoFromAmber: 直接从结构文件提取残基归属
@@ -288,4 +286,3 @@ inline auto TopoNecessary(Topology &topo,
     return topo.necessary_n;
 }
 
-#endif // TOPOLOGY_TOPO_H_

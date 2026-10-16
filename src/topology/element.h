@@ -1,6 +1,4 @@
-#ifndef TOPOLOGY_ELEMENT_H_
-#define TOPOLOGY_ELEMENT_H_
-
+#pragma once
 // 元素符号与类型映射工具.
 
 #include <algorithm>
@@ -100,4 +98,3 @@ inline auto AmberElementFromName(const std::string &atom_name) -> std::string {
     return kSingleLetterElements.count(symbol) > 0 ? symbol : "";
 }
 
-#endif // TOPOLOGY_ELEMENT_H_

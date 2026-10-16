@@ -1,6 +1,4 @@
 #pragma once
-#ifndef FRAGCALCULATOR_DEDUCT_TERM_H_
-#define FRAGCALCULATOR_DEDUCT_TERM_H_
 
 // 经典扣除项: 分块组合里净计数不为 0 的实原子对 (由 Fragment 产出),
 // 从模型结果里扣掉, 故 Eval 返回负的能量、累加负的力.
@@ -93,4 +91,3 @@ class DeductTerm : public EnergyTerm {
     double cutsq{0.0};
 };
 
-#endif // FRAGCALCULATOR_DEDUCT_TERM_H_

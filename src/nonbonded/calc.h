@@ -1,6 +1,4 @@
-#ifndef NONBONDED_CALC_H_
-#define NONBONDED_CALC_H_
-
+#pragma once
 // 非键对势. 不读 Topology, 系数由调用方传入, 或事先用 matrix.h 填好.
 //
 // Power 是输入的次数, 传入的量是 r^Power (r 的单位是 nm):
@@ -167,4 +165,3 @@ inline auto SelectPairFunction(NonbondedMethod method) -> PairFunction {
 
 } // namespace nonbonded
 
-#endif // NONBONDED_CALC_H_

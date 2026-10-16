@@ -1,6 +1,4 @@
 #pragma once
-#ifndef OPENMM_MLPIMPL_H_
-#define OPENMM_MLPIMPL_H_
 
 #include "MLPForce.h"
 #include "MLPKernel.h"
@@ -39,4 +37,3 @@ class OPENMM_EXPORT_MLP MLPImpl : public OpenMM::ForceImpl {
 };
 } // namespace MLP
 
-#endif // OPENMM_MLPIMPL_H_

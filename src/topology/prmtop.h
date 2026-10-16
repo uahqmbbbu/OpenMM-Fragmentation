@@ -1,6 +1,4 @@
-#ifndef TOPOLOGY_PRMTOP_H_
-#define TOPOLOGY_PRMTOP_H_
-
+#pragma once
 // Amber prmtop (parm7) 文件读取工具.
 // 顺序扫描到目标 %FLAG 段, 解析 %FORMAT 的单一说明符得到字段类型与宽度,
 // 之后所有段统一按定宽切分读取 (数字 I/E/F/D 与字符串 a 同一通路),
@@ -143,4 +141,3 @@ inline auto ReadValues(std::ifstream &in, const Section &section,
 
 } // namespace prmtop
 
-#endif // TOPOLOGY_PRMTOP_H_

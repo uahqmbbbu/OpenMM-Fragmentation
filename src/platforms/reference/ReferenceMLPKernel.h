@@ -1,6 +1,4 @@
 #pragma once
-#ifndef OPENMM_REFERENCE_MLPKERNEL_H_
-#define OPENMM_REFERENCE_MLPKERNEL_H_
 
 #include "MLPForce.h"
 #include "MLPKernel.h"
@@ -32,4 +30,3 @@ class ReferenceMLPKernel : public MLPKernel {
 };
 } // namespace MLP
 
-#endif // OPENMM_REFERENCE_MLPKERNEL_H_

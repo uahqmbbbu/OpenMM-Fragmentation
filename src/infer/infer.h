@@ -1,6 +1,4 @@
 #pragma once
-#ifndef INFERENCER_INFERENCER_H_
-#define INFERENCER_INFERENCER_H_
 
 // 推理服务基类与模型种类分派. 组成 (ptr, z, net_charge) 全程不变,
 // 每步只有坐标变: Prepare 按输入建缓存与缓冲, Forward 只接受组成相同
@@ -75,4 +73,3 @@ inline auto MakeInputBuilder(ModelKind kind)
     throw std::runtime_error("unreachable model kind");
 }
 
-#endif // INFERENCER_INFERENCER_H_

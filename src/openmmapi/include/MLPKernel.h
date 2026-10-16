@@ -1,6 +1,4 @@
-#ifndef OPENMM_MLPKERNEL_H_
-#define OPENMM_MLPKERNEL_H_
-
+#pragma once
 #include "MLPForce.h"
 
 #include <openmm/KernelImpl.h>
@@ -26,4 +24,3 @@ class MLPKernel : public OpenMM::KernelImpl {
 };
 } // namespace MLP
 
-#endif // OPENMM_MLPKERNEL_H_

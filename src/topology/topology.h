@@ -1,6 +1,4 @@
-#ifndef TOPOLOGY_TOPOLOGY_H_
-#define TOPOLOGY_TOPOLOGY_H_
-
+#pragma once
 #include <array>
 #include <string>
 #include <vector>
@@ -25,4 +23,3 @@ struct Topology {
     std::vector<std::string> chain;
 };
 
-#endif // TOPOLOGY_TOPOLOGY_H_

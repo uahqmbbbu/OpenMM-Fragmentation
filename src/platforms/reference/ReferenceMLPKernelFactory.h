@@ -1,6 +1,4 @@
 #pragma once
-#ifndef OPENMM_REFERENCE_MLPKERNEL_FACTORY_H_
-#define OPENMM_REFERENCE_MLPKERNEL_FACTORY_H_
 
 #include <openmm/KernelFactory.h>
 #include <openmm/KernelImpl.h>
@@ -14,4 +12,3 @@ class ReferenceMLPKernelFactory : public KernelFactory {
 };
 } // namespace OpenMM
 
-#endif

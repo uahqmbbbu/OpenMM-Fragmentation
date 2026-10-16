@@ -1,6 +1,4 @@
-#ifndef MLP_FORCE_H_
-#define MLP_FORCE_H_
-
+#pragma once
 #include <string>
 #include <utility>
 #include <vector>
@@ -43,4 +41,3 @@ class OPENMM_EXPORT_MLP MLPForce : public OpenMM::Force {
 };
 } // namespace MLP
 
-#endif // MLP_FORCE_H_

@@ -1,6 +1,4 @@
 #pragma once
-#ifndef MLP_IPC_SHM_CLIENT_H_
-#define MLP_IPC_SHM_CLIENT_H_
 
 // client 侧: attach 到 server 已建好的通道, 消费 topo, 等请求、写回结果。
 // client 读 flags / box / positions (posforce 缓冲区) 与 topo,
@@ -174,4 +172,3 @@ inline auto ClientStep(ClientChannel &ch, F &&compute, long timeout_ms = -1)
 
 } // namespace MLPipc
 
-#endif // MLP_IPC_SHM_CLIENT_H_

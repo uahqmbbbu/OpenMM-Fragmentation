@@ -1,6 +1,4 @@
-#ifndef ENTRANCE_XML_READ_H_
-#define ENTRANCE_XML_READ_H_
-
+#pragma once
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -79,4 +77,3 @@ inline void ApplyStateFromXML(const std::string &state_file,
               << std::endl;
 }
 
-#endif // ENTRANCE_XML_READ_H_

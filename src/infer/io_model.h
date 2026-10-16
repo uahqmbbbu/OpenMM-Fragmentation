@@ -1,6 +1,4 @@
 #pragma once
-#ifndef INFERENCER_MODEL_IO_H_
-#define INFERENCER_MODEL_IO_H_
 
 // 模型推理的输入输出, 与具体模型无关.
 //   ptr[0] = 0, ptr[k+1] = ptr[k] + 第 k 个结构的原子数 (含帽氢)
@@ -28,4 +26,3 @@ struct ModelOutput {
     std::vector<double> forces;
 };
 
-#endif // INFERENCER_MODEL_IO_H_

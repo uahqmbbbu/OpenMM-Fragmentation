@@ -1,6 +1,4 @@
-#ifndef NONBONDED_MATRIX_H_
-#define NONBONDED_MATRIX_H_
-
+#pragma once
 // 由 Topology 填充非键系数矩阵. 对势本身在 calc.h.
 // 矩阵维度为 necessary_n. main 侧 charge/sigma/epsilon 长度是 n,
 // client 反序列化后这三段正好是前缀, 两种布局都能填.
@@ -141,4 +139,3 @@ inline auto BuildNonbondedMatrix(const Topology &topo) -> NonbondedMatrix {
 
 } // namespace nonbonded
 
-#endif // NONBONDED_MATRIX_H_

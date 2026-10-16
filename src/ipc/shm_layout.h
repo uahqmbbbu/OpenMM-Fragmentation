@@ -1,6 +1,4 @@
 #pragma once
-#ifndef MLP_IPC_SHM_LAYOUT_H_
-#define MLP_IPC_SHM_LAYOUT_H_
 
 // MLPForce (OpenMM 侧, server) 与外部 client 的共享内存通道协议 v3。
 //
@@ -124,4 +122,3 @@ inline auto NormalizeName(const std::string &name) -> std::string {
 
 } // namespace MLPipc
 
-#endif // MLP_IPC_SHM_LAYOUT_H_

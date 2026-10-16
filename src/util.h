@@ -1,6 +1,4 @@
-#ifndef UTIL_H_
-#define UTIL_H_
-
+#pragma once
 // 通用小工具: 字符串处理、路径字符串操作与交错坐标读取.
 
 #include <algorithm>
@@ -80,4 +78,3 @@ inline auto Extension(const std::string &path) -> std::string {
 
 } // namespace path_util
 
-#endif // UTIL_H_

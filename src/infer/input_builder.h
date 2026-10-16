@@ -1,6 +1,4 @@
 #pragma once
-#ifndef INFERENCER_INPUT_BUILDER_H_
-#define INFERENCER_INPUT_BUILDER_H_
 
 // 模型输入构建基类. 只与模型有关, 吃通用 Fragment: 按自己的规则把碎片
 // 翻译成 ModelInput, 构造时写好组成 (ptr/z/net_charge) 与帽氢锚点,
@@ -71,4 +69,3 @@ class ModelInputBuilder {
     std::vector<ModelFrag> mfrags;
 };
 
-#endif // INFERENCER_INPUT_BUILDER_H_

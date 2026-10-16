@@ -1,6 +1,4 @@
 #pragma once
-#ifndef INFERENCER_MACE_INPUT_H_
-#define INFERENCER_MACE_INPUT_H_
 
 // MACE 系模型的输入构建: 一个碎片一个结构, 实原子按碎片顺序, 帽氢跟在
 // 本碎片实原子之后. net_charge 取碎片内实原子的电荷之和.
@@ -75,4 +73,3 @@ class MaceInputBuilder : public ModelInputBuilder {
     }
 };
 
-#endif // INFERENCER_MACE_INPUT_H_

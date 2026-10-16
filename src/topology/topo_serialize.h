@@ -1,6 +1,4 @@
-#ifndef TOPOLOGY_TOPO_SERIALIZE_H_
-#define TOPOLOGY_TOPO_SERIALIZE_H_
-
+#pragma once
 // Topology 的二进制序列化: main (OpenMM 侧) 序列化后经共享内存通道的
 // TOPO 块一次性下发, client 反序列化后直接得到分片/修正所需的参数。
 // 本头不依赖 OpenMM, 两端共用同一份格式代码。通道只把它当不透明 blob。
@@ -286,4 +284,3 @@ using topo_ser::TopoDeserialize;
 using topo_ser::TopoSerialize;
 using topo_ser::TopoSerializedCounts;
 
-#endif // TOPOLOGY_TOPO_SERIALIZE_H_
