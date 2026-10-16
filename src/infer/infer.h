@@ -27,6 +27,10 @@ class Inferencer {
 };
 
 enum class ModelKind : std::uint8_t { MACE, MACE_LES };
+#include "infer/mace_infer.h"
+#include "infer/mace_input_builder.h"
+#include "infer/mace_les_infer.h"
+#include "infer/mace_les_input_builder.h"
 
 inline auto ParseModelKind(const std::string &name) -> ModelKind {
     std::string key = name;
@@ -43,10 +47,6 @@ inline auto ParseModelKind(const std::string &name) -> ModelKind {
     throw std::runtime_error("unknown model kind: " + name);
 }
 
-// 具体实现在各自的头里, 放在本文件末尾包含, 免得循环依赖.
-#include "infer/mace_infer.h"
-#include "infer/mace_input_builder.h"
-
 inline auto MakeInferencer(ModelKind kind, const std::string &model_path,
                            const std::string &device,
                            const std::string &precision, int batch_size)
@@ -56,7 +56,8 @@ inline auto MakeInferencer(ModelKind kind, const std::string &model_path,
         return std::make_unique<MaceInferencer>(model_path, device, precision,
                                                 batch_size);
     case ModelKind::MACE_LES:
-        throw std::runtime_error("MACE-LES inferencer is not implemented yet");
+        return std::make_unique<MaceLesInferencer>(model_path, device,
+                                                   precision, batch_size);
     }
     throw std::runtime_error("unreachable model kind");
 }
@@ -67,8 +68,7 @@ inline auto MakeInputBuilder(ModelKind kind)
     case ModelKind::MACE:
         return std::make_unique<MaceInputBuilder>();
     case ModelKind::MACE_LES:
-        throw std::runtime_error(
-            "MACE-LES input builder is not implemented yet");
+        return std::make_unique<MaceLesInputBuilder>();
     }
     throw std::runtime_error("unreachable model kind");
 }

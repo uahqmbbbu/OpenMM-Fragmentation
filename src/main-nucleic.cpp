@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "enter.h"
+#include "md/md.h"
 #include "modify/remove_force.h"
 #include "topology/topo_serialize.h"
 
@@ -56,16 +57,30 @@ auto main(int argc, char *argv[]) -> int {
     std::cout << "MLPForce added to System (shm name: " << shm_name << ")."
               << std::endl;
 
+    // 力组必须在 Context 创建前设好, 单点分项能量按组读取.
+    md::AssignForceGroups(*objects.system, *mlp_force);
+    std::cout << "Force groups set." << std::endl;
+
     // 组建 Context, 并将初始状态应用到 Context 中
     OpenMM::Context context(*objects.system, *objects.integrator, platform);
     context.setState(*objects.init_state);
     std::cout << "Initial state applied to context." << std::endl;
 
-    // 单点&模拟
+    md::RunOptions run;
+    run.steps = inp.GetInt("steps", 0);
+    run.interval = inp.GetInt("interval", 1);
+    run.minimize = inp.GetInt("minimize", 0) != 0;
+    run.minimize_tolerance = inp.GetDouble("minimize_tol", 10.0);
+    run.minimize_max_iterations = inp.GetInt("minimize_steps", 0);
+    run.traj = opt.traj_file;
+    run.format = md::FormatFromTraj(opt.traj_file);
+    run.pbc = objects.system->usesPeriodicBoundaryConditions();
+    run.restart = opt.restart_file;
+
     if (opt.sp) {
-        const OpenMM::State state = context.getState(OpenMM::State::Energy);
-        std::cout << "Potential energy: " << state.getPotentialEnergy()
-                  << " kJ/mol" << std::endl;
+        md::SinglePoint(context, run, topo.type);
+    } else {
+        md::Dynamics(objects.integrator.get(), context, run, topo.type);
     }
 
     return 0;

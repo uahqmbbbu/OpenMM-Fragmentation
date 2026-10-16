@@ -23,6 +23,7 @@ struct CliOptions {
     std::string input_file;
     std::vector<std::string> system_files;
     std::string traj_file;
+    std::string restart_file{"restart.xml"};
     std::string integrator_xml;
     std::string state_xml;
     std::string system_xml;
@@ -46,6 +47,9 @@ inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
                    "Structure files: one pdb/pdbx/cif, or a parm7 + rst7 pair")
         ->required();
     app.add_option("-t", opt.traj_file, "Trajectory file")->required();
+    app.add_option("-r,--restart", opt.restart_file,
+                   "Restart state XML, rewritten every interval")
+        ->capture_default_str();
 
     app.add_option("--integ", opt.integrator_xml, "Integrator XML file");
     app.add_option("--state", opt.state_xml, "State XML file");
@@ -171,4 +175,3 @@ inline auto BuildSimulationObjects(const CliOptions &opt, const InpOptions &inp)
     TopoFillNonbonded(objects.topo, *objects.system);
     return objects;
 }
-

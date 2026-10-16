@@ -30,7 +30,7 @@ auto main(int argc, char *argv[]) -> int {
     app.add_option("-c,--channel", channel_name,
                    "shm channel name (inp 'shm', default mlp0)");
     app.add_option("-m,--model", model_path, "TorchScript model")->required();
-    app.add_option("--model-kind", model_kind, "model kind: mace");
+    app.add_option("--model-kind", model_kind, "model kind: mace or mace-les");
     app.add_option("--device", device, "torch device: cpu, cuda:0, ...");
     app.add_option("--precision", precision, "model dtype: fp32 or fp64");
     app.add_option("--batch", batch_size,
