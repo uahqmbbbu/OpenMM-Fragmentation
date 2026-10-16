@@ -8,7 +8,7 @@
 #include "nonbonded/matrix.h"
 #include "topology/topo_serialize.h"
 
-#include "fragcalculator/nucleic_calc.h"
+#include "calculator/nucleic_calc.h"
 #include "fragment/nucleic.h"
 
 #include "CLI11.hpp"
@@ -17,6 +17,7 @@ auto main(int argc, char *argv[]) -> int {
     std::string channel_name{"mlp0"};
     std::string input_file;
     std::string model_path;
+    std::string model_kind{"mace"};
     std::string device{"cpu"};
     std::string precision{"fp32"};
     int batch_size{8};
@@ -28,14 +29,12 @@ auto main(int argc, char *argv[]) -> int {
         ->required();
     app.add_option("-c,--channel", channel_name,
                    "shm channel name (inp 'shm', default mlp0)");
-    app.add_option("-m,--model", model_path,
-                   "TorchScript MACE model (omit for dry run)")
-        ->required();
+    app.add_option("-m,--model", model_path, "TorchScript model")->required();
+    app.add_option("--model-kind", model_kind, "model kind: mace");
     app.add_option("--device", device, "torch device: cpu, cuda:0, ...");
-    app.add_option("--precision", precision, "MACE dtype: fp32 or fp64");
-    app.add_option(
-        "--batch", batch_size,
-        "structures per MACE forward (neighbor matrix is per batch)");
+    app.add_option("--precision", precision, "model dtype: fp32 or fp64");
+    app.add_option("--batch", batch_size,
+                   "structures per forward (neighbor matrix is per batch)");
     app.parse(argc, argv);
 
     // 建立通道
@@ -79,8 +78,9 @@ auto main(int argc, char *argv[]) -> int {
     NucleicFragment fragment(topo, regions);
     fragment.Initialize();
 
-    NucleicCalculator calc(fragment, nonbonded_mat, method, cutoff, model_path,
-                           device, precision, batch_size);
+    const ModelKind kind = ParseModelKind(model_kind);
+    NucleicCalculator calc(fragment, nonbonded_mat, method, cutoff, kind,
+                           model_path, device, precision, batch_size);
 
     // 所有准备工作完毕，标记预备
     ch.MarkReady();
@@ -88,22 +88,20 @@ auto main(int argc, char *argv[]) -> int {
     std::cout << "MLP client attached: /dev/shm" << ch.name << " ("
               << fragment.topo.necessary_n << "/" << fragment.topo.n
               << " atoms, " << fragment.regions.size() << " regions, "
-              << fragment.frags.size() << " fragments, " << calc.deduct.i.size()
-              << " deduct pairs, " << calc.maceinput.z.size() << " model atoms"
-              << (calc.has_model() ? ", model loaded" : ", dry run") << ")"
+              << fragment.frags.size() << " fragments, " << calc.deduct_pairs()
+              << " deduct pairs, " << calc.model_atoms() << " model atoms)"
               << std::endl;
-    if (calc.has_model()) {
-        std::cout << "MACE r_max " << calc.r_max() << " A, " << precision
-                  << ", batch " << batch_size << ", device " << device
-                  << ", nonbonded " << nonbonded_name << ", cutoff " << cutoff
-                  << " nm" << std::endl;
-    }
+    std::cout << "model " << model_kind << ", r_max " << calc.r_max() << " A, "
+              << precision << ", batch " << batch_size << ", device " << device
+              << ", nonbonded " << nonbonded_name << ", cutoff " << cutoff
+              << " nm" << std::endl;
 
     while (MLPipc::ClientStep(ch, [&calc](MLPipc::ClientChannel &ch) {
         const bool want_energy = (*ch.flags & MLPipc::kFlagEnergy) != 0;
         const bool want_forces = (*ch.flags & MLPipc::kFlagForces) != 0;
 
-        // positions 与 forces 共用 ch.data; Compute 先读完坐标再写 energy/forces
+        // positions 与 forces 共用 ch.data; Compute 先读完坐标再写
+        // energy/forces
         calc.Compute(ch.data, ch.box, want_energy, want_forces, ch.energy,
                      ch.data);
     })) {}

@@ -46,6 +46,9 @@ class Fragment {
     auto Initialize() -> void;
     virtual auto PreFrag() -> void = 0;
     virtual auto AdjustAtomResidue(int, int &) -> void {}
+    virtual auto BuildDeductPairs() -> void = 0;
+    // 要扣掉的经典原子对: 分块组合里净计数不为 0 的实原子对.
+    // 由子类按自己的分块规则填, 越界与否交给使用方核对.
 
     [[nodiscard]] auto FindAtomInNames(const int residue,
                                        const std::string &name) const -> int;
@@ -63,6 +66,7 @@ class Fragment {
     int num_residues = 0;
     std::vector<std::vector<int>> res2atom; // 残基 -> 原子全局索引
     std::vector<FragUnit> frags;
+    std::vector<int> deduct_i, deduct_j; // 要扣的原子对, i < j, 全局序号
 
     static constexpr double OHLength = 0.098; // OP3-H, nm
     static constexpr double CHLength = 0.109; // C3'-H, nm
@@ -82,6 +86,7 @@ inline auto Fragment::Initialize() -> void {
     }
 
     PreFrag();
+    BuildDeductPairs();
 }
 
 inline auto Fragment::FindAtomInNames(const int residue,

@@ -18,37 +18,54 @@
 #include <cctype>
 #include <cstdint>
 #include <cstring>
-#include <stdexcept>
 #include <string>
-#include <vector>
 
 #include <torch/script.h>
 
-#include "inferencer/mace_chunk.h"
-#include "inferencer/mace_io.h"
-#include "unit.h"
+#include "infer/infer.h"
 
-class MaceInferencer {
+// 一个前向 chunk 的不变量与复用缓冲. 由 MaceInferencer::Prepare 建立,
+// 之后每步 Forward 复用. 本文件只被 mace.h 包含, 依赖 mace.h 已包含的头.
+//
+// 边缓冲首次前向时按实际边数分配, 之后不够才扩容; shifts / unit_shifts
+// 恒零, 只在分配时清零一次.
+struct MaceChunk {
+    std::int64_t atom_begin{0}; // 在 MaceInput 里的起始原子
+    std::int64_t atoms{0};
+    std::int64_t edge_cap{0};
+
+    torch::Tensor pinned_pos; // CPU (pinned) f64 [atoms, 3]
+    torch::Tensor positions;  // device, 推理 dtype, [atoms, 3]
+    torch::Tensor cell;       // device, [chunk 结构数, 3, 3]
+    torch::Tensor ptr;        // device, i64
+    torch::Tensor batch;      // device, i64
+    torch::Tensor node_attrs; // device, one-hot
+    torch::Tensor sys_mask;   // device, bool [atoms, atoms]: 同体系且非对角
+    torch::Tensor eye3;       // device, 3x3 单位阵, 算 cell 用
+
+    torch::Tensor edge_index;  // device, i64 [2, edge_cap]
+    torch::Tensor shifts;      // device, [edge_cap, 3]
+    torch::Tensor unit_shifts; // device, [edge_cap, 3]
+};
+
+class MaceInferencer : public Inferencer {
   public:
-    MaceInferencer(const std::string &model_path, const std::string &device_name,
-                   const std::string &precision, int batch_size);
+    MaceInferencer(const std::string &model_path,
+                   const std::string &device_name, const std::string &precision,
+                   int batch_size);
     MaceInferencer(const MaceInferencer &) = delete;
     auto operator=(const MaceInferencer &) -> MaceInferencer & = delete;
 
-    // 正式循环前调用一次: 按 input 的组成建 chunk 缓存与缓冲.
-    // 重复调用会推倒重建.
-    auto Prepare(const MaceInput &input) -> void;
+    auto Prepare(const ModelInput &input) -> void override;
 
-    // input 的 ptr/z 必须与 Prepare 时一致, 只允许 positions 变化.
-    [[nodiscard]] auto Forward(const MaceInput &input) -> MaceOutput;
-
-    double r_max{0.0}; // Å, 来自模型属性
+    [[nodiscard]] auto Forward(const ModelInput &input) -> ModelOutput override;
 
   private:
-    auto CheckInput(const MaceInput &input) const -> void;
-    [[nodiscard]] auto BuildChunk(const MaceInput &input, std::int64_t begin,
+    auto CheckInput(const ModelInput &input) const -> void;
+    
+    [[nodiscard]] auto BuildChunk(const ModelInput &input, std::int64_t begin,
                                   std::int64_t end) -> MaceChunk;
-    auto RunChunk(MaceChunk &chunk, const MaceInput &input, MaceOutput &out)
+    auto RunChunk(MaceChunk &chunk, const ModelInput &input, ModelOutput &out)
         -> void;
 
     torch::jit::script::Module model;
@@ -167,7 +184,7 @@ inline MaceInferencer::MaceInferencer(const std::string &model_path,
     z_map_device = cpu_map.to(device);
 }
 
-inline auto MaceInferencer::CheckInput(const MaceInput &input) const -> void {
+inline auto MaceInferencer::CheckInput(const ModelInput &input) const -> void {
     if (input.ptr.empty() || input.ptr.front() != 0) {
         throw std::runtime_error("MaceInferencer: ptr must start at 0");
     }
@@ -186,7 +203,7 @@ inline auto MaceInferencer::CheckInput(const MaceInput &input) const -> void {
     }
 }
 
-#include "inferencer/mace_prepare.h"
-#include "inferencer/mace_forward.h"
+#include "infer/mace_prepare.h"
+#include "infer/mace_forward.h"
 
 #endif // INFERENCER_MACE_H_

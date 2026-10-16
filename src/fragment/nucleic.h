@@ -2,6 +2,7 @@
 #ifndef FRAGMENT_NUCLEIC_H
 #define FRAGMENT_NUCLEIC_H
 
+#include <map>
 #include <string>
 
 #include "fragment/basic.h"
@@ -62,6 +63,40 @@ class NucleicFragment : public Fragment {
                                      CHLength});
                 frags.push_back(std::move(frag));
             }
+        }
+    }
+
+    // 每个碎片里的实原子两两成对, 按碎片符号 (+1 主体 / -1 重叠) 累加.
+    // 三联体减相邻二联体后, 净计数正好为 1 的对是残基内部与相隔 1、2
+    // 个残基的对, 这些要从经典非键里扣掉; 更远的对净计数为 0.
+    auto BuildDeductPairs() -> void override {
+        std::map<std::pair<int, int>, int> cover;
+
+        for (const auto &frag : frags) {
+            const auto &atoms = frag.atoms;
+            const int sign = frag.type == FragmentType::CHAIN_OVERLAP ? -1 : 1;
+
+            for (std::size_t a = 0; a + 1 < atoms.size(); ++a) {
+                for (std::size_t b = a + 1; b < atoms.size(); ++b) {
+                    if (atoms[a] == atoms[b]) { continue; }
+                    const auto [ls, hs] = std::minmax(atoms[a], atoms[b]);
+                    cover[{ls, hs}] += sign;
+                }
+            }
+        }
+
+        deduct_i.clear();
+        deduct_j.clear();
+        for (const auto &[ij, count] : cover) {
+            if (count == 0) { continue; }
+            if (count > 1) {
+                throw std::runtime_error(
+                    "NucleicFragment: invalid interaction pair " +
+                    std::to_string(ij.first) + ", " +
+                    std::to_string(ij.second));
+            }
+            deduct_i.push_back(ij.first);
+            deduct_j.push_back(ij.second);
         }
     }
 };

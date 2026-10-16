@@ -1,13 +1,21 @@
 #ifndef UTIL_H_
 #define UTIL_H_
 
-// 通用小工具: 字符串处理与路径字符串操作.
+// 通用小工具: 字符串处理、路径字符串操作与交错坐标读取.
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cstddef>
 #include <sstream>
 #include <string>
 #include <vector>
+
+// 从交错的 xyz 数组里读一个原子的坐标.
+inline auto Ptr2Vec3(const double *pos, int atom_idx) -> std::array<double, 3> {
+    const auto base = 3 * static_cast<std::size_t>(atom_idx);
+    return {pos[base], pos[base + 1], pos[base + 2]};
+}
 
 inline auto ToLower(std::string s) -> std::string {
     std::transform(s.begin(), s.end(), s.begin(),

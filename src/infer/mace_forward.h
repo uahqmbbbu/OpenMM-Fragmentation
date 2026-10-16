@@ -5,7 +5,7 @@
 // MaceInferencer 的每步前向: 校验组成, 覆盖坐标, 重算边与假晶胞, 前向.
 // 本文件只被 mace.h 包含, 依赖 mace.h 已包含的头.
 
-inline auto MaceInferencer::Forward(const MaceInput &input) -> MaceOutput {
+inline auto MaceInferencer::Forward(const ModelInput &input) -> ModelOutput {
     CheckInput(input);
     if (!prepared || input.ptr != ptr_cache || input.z != z_cache) {
         throw std::runtime_error(
@@ -13,7 +13,7 @@ inline auto MaceInferencer::Forward(const MaceInput &input) -> MaceOutput {
             "call Prepare again if the structure composition changed");
     }
 
-    MaceOutput out;
+    ModelOutput out;
     if (chunks.empty()) { return out; }
     out.energy.reserve(ptr_cache.size() - 1);
     out.forces.reserve(input.positions.size());
@@ -21,10 +21,10 @@ inline auto MaceInferencer::Forward(const MaceInput &input) -> MaceOutput {
     return out;
 }
 
-inline auto MaceInferencer::RunChunk(MaceChunk &chunk, const MaceInput &input,
-                                     MaceOutput &out) -> void {
+inline auto MaceInferencer::RunChunk(MaceChunk &chunk, const ModelInput &input,
+                                     ModelOutput &out) -> void {
     // 坐标进自有缓冲, nm -> Å 在 host 侧完成, 再一次拷贝上 device.
-    // 不动调用方的 MaceInput.
+    // 不动调用方的 ModelInput.
     std::memcpy(chunk.pinned_pos.data_ptr<double>(),
                 input.positions.data() + 3 * chunk.atom_begin,
                 static_cast<std::size_t>(chunk.atoms) * 3 * sizeof(double));

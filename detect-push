@@ -1,0 +1,2 @@
+#! /usr/bin/bash
+git log --date=short --pretty=format:"%ad" --numstat | awk 'NF==1 {day=$1} NF==3 {add[day]+=$1; del[day]+=$2} END {for (d in add) printf "%s  +%d  -%d\n", d, add[d], del[d]}' | sort

@@ -5,7 +5,7 @@
 // MaceInferencer 的准备阶段: 切 chunk, 建每块的不变量与缓冲.
 // 本文件只被 mace.h 包含, 依赖 mace.h 已包含的头.
 
-inline auto MaceInferencer::Prepare(const MaceInput &input) -> void {
+inline auto MaceInferencer::Prepare(const ModelInput &input) -> void {
     CheckInput(input);
     chunks.clear();
     const auto nstruct = static_cast<std::int64_t>(input.ptr.size()) - 1;
@@ -18,7 +18,7 @@ inline auto MaceInferencer::Prepare(const MaceInput &input) -> void {
     prepared = true;
 }
 
-inline auto MaceInferencer::BuildChunk(const MaceInput &input,
+inline auto MaceInferencer::BuildChunk(const ModelInput &input,
                                        std::int64_t begin, std::int64_t end)
     -> MaceChunk {
     MaceChunk chunk;
