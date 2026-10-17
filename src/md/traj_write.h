@@ -2,7 +2,6 @@
 
 #include <iomanip>
 
-#include "traj.h"
 #include "unit.h"
 
 #include <openmm/State.h>
