@@ -17,9 +17,9 @@ openmm \
 cmake \
 -c conda-forge -c nvidia/label/cuda-12.1.0
 
-pip install torch==2.4.1 torchvision==0.19.1 torchaudio==2.4.1 --index-url https://download.pytorch.org/whl/cu121
+pip install --upgrade torch==2.5.1 --index-url https://download.pytorch.org/whl/cu121
 # 主要用pip安装torch
-# conda install pytorch==2.4.1 torchvision==0.19.1 torchaudio==2.4.1 pytorch-cuda=12.1 -c pytorch -c nvidia
+# conda install pytorch==2.5.1 pytorch-cuda=12.1 -c pytorch -c nvidia
 
 主程序内嵌这个环境里的 CPython，调用 openmm.app 从结构文件建体系，所以 OpenMM、Python 开发头文件必须来自同一个 conda 环境。client 只链 libtorch，不链 OpenMM。
 
