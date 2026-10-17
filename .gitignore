@@ -3,3 +3,5 @@ build/*
 release/*
 COMMIT_MSG
 compile_commands.json
+exist-env
+test/*

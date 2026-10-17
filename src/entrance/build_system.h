@@ -23,7 +23,6 @@
 #include "util.h"
 
 #include <Python.h>
-#include <openmm/Platform.h>
 
 // 生成所需的设置: 运行平台, Python home, 以及 inp 中的模拟选项/力场列表.
 struct BuildSetup {
@@ -119,7 +118,8 @@ def _finish(system, CONFIG, positions):
     platform = Platform.getPlatformByName(CONFIG["platform"])
     context = Context(system, integrator, platform)
     context.setPositions(positions)
-    state = context.getState(positions=True, velocities=True, forces=True)
+    state = context.getState(getPositions=True, getVelocities=True,
+                             getForces=True)
     state_xml = XmlSerializer.serialize(state)
     return {"system": system_xml,
             "integrator": integrator_xml,
@@ -163,9 +163,14 @@ def build_amber_main(CONFIG):
 inline auto FindPythonHome(const std::string &override_home) -> std::string {
     if (!override_home.empty()) { return override_home; }
     // libOpenMM.so 位于 conda 环境的 lib/ 下, 其上一级即环境前缀.
+    // 主程序里的 &Platform::getNumPlatforms 是 PLT 桩, dladdr 会落到可执行文件
+    // 自身; 先 dlsym 拿到已加载库里的真实地址.
+    void *sym = dlsym(RTLD_DEFAULT, "OpenMM_Platform_getNumPlatforms");
+    if (sym == nullptr) {
+        sym = dlsym(RTLD_DEFAULT, "_ZN6OpenMM8Platform15getNumPlatformsEv");
+    }
     Dl_info info;
-    void *anchor = reinterpret_cast<void *>(&OpenMM::Platform::getNumPlatforms);
-    if (dladdr(anchor, &info) != 0 && info.dli_fname != nullptr) {
+    if (sym != nullptr && dladdr(sym, &info) != 0 && info.dli_fname != nullptr) {
         const std::string lib_dir = path_util::DirName(info.dli_fname);
         if (path_util::BaseName(lib_dir) == "lib") {
             return path_util::DirName(lib_dir);

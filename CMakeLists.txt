@@ -152,6 +152,7 @@ foreach(main_src ${entrance_source_files})
         DISABLE_PRECOMPILE_HEADERS ON)
     target_compile_options(${main_target} PRIVATE ${EXTRA_COMPILE_FLAGS})
     target_link_options(${main_target} PRIVATE ${EXTRA_COMPILE_FLAGS})
+    install(TARGETS ${main_target} DESTINATION release)
 endforeach(main_src)
 
 # ----------------------------------------------------------------------------
@@ -161,6 +162,11 @@ endforeach(main_src)
 # 由上面的探针给出, 与 libtorch 的构建取值保持一致
 # ----------------------------------------------------------------------------
 if(LIBTORCH_FOUND)
+    # 配置时若 CPATH 带了 libtorch, 它会被记进编译器的隐式头路径,
+    # 生成阶段就会丢掉 -isystem, 换一个没设 CPATH 的 shell 再编就找不到 torch/script.h
+    list(REMOVE_ITEM CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES
+        "${LIBTORCH_INCLUDE_DIR}"
+        "${LIBTORCH_INCLUDE_DIR}/torch/csrc/api/include")
     add_executable(client-nucleic
         ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic.cpp)
     target_include_directories(client-nucleic PRIVATE
@@ -191,6 +197,7 @@ if(LIBTORCH_FOUND)
         BUILD_RPATH "${LIBTORCH_LIB_DIR}"
         INSTALL_RPATH "${LIBTORCH_LIB_DIR}"
         DISABLE_PRECOMPILE_HEADERS ON)
+    install(TARGETS client-nucleic DESTINATION release)
 else()
     message(STATUS
         "libtorch not found: skipping client-nucleic "
