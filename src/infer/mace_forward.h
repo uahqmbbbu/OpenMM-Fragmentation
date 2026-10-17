@@ -3,7 +3,6 @@
 #include "unit.h"
 
 // MaceInferencer 的每步前向: 校验组成, 覆盖坐标, 重算边与假晶胞, 前向.
-// 本文件只被 mace.h 包含, 依赖 mace.h 已包含的头.
 
 inline auto MaceInferencer::Forward(const ModelInput &input) -> ModelOutput {
     CheckInput(input);
@@ -76,35 +75,14 @@ inline auto MaceInferencer::RunChunk(MaceChunk &chunk, const ModelInput &input,
     data.insert("unit_shifts", chunk.unit_shifts.narrow(0, 0, nedge));
 
     const auto outputs = model.forward({data}).toGenericDict();
-    torch::Tensor energy_t;
-    torch::Tensor forces_t;
-    try {
-        energy_t = outputs.at("energy").toTensor();
-        forces_t = outputs.at("forces").toTensor();
-    } catch (const std::exception &) {
-        throw std::runtime_error(
-            "MaceInferencer: model output must contain energy and forces");
-    }
+    torch::Tensor energy_t = outputs.at("energy").toTensor();
+    torch::Tensor forces_t = outputs.at("forces").toTensor();
 
     auto energy =
         energy_t.detach().to(torch::kCPU, torch::kFloat64).contiguous();
     auto forces =
         forces_t.detach().to(torch::kCPU, torch::kFloat64).contiguous();
     const auto nchunk = chunk.cell.size(0);
-    if (energy.numel() != nchunk) {
-        throw std::runtime_error("MaceInferencer: energy count " +
-                                 std::to_string(energy.numel()) +
-                                 " != structures " + std::to_string(nchunk));
-    }
-    if (forces.dim() == 2 && forces.size(-1) != 3) {
-        throw std::runtime_error(
-            "MaceInferencer: forces must be shaped [n, 3]");
-    }
-    if (forces.numel() != chunk.atoms * 3) {
-        throw std::runtime_error(
-            "MaceInferencer: force count " + std::to_string(forces.numel()) +
-            " != 3 * atoms " + std::to_string(chunk.atoms * 3));
-    }
     energy = energy.reshape({-1});
     forces = forces.reshape({-1});
     energy.mul_(unit::EV2KJ);

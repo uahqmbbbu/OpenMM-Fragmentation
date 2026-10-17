@@ -88,35 +88,14 @@ inline auto MaceLesInferencer::RunChunk(MaceLesChunk &chunk,
     args.emplace_back(false); // compute_bec
 
     const auto outputs = model.forward(args).toGenericDict();
-    torch::Tensor energy_t;
-    torch::Tensor forces_t;
-    try {
-        energy_t = outputs.at("energy").toTensor();
-        forces_t = outputs.at("forces").toTensor();
-    } catch (const std::exception &) {
-        throw std::runtime_error(
-            "MaceLesInferencer: model output must contain energy and forces");
-    }
+    torch::Tensor energy_t = outputs.at("energy").toTensor();
+    torch::Tensor forces_t = outputs.at("forces").toTensor();
 
     auto energy =
         energy_t.detach().to(torch::kCPU, torch::kFloat64).contiguous();
     auto forces =
         forces_t.detach().to(torch::kCPU, torch::kFloat64).contiguous();
     const auto nchunk = chunk.ptr.size(0) - 1;
-    if (energy.numel() != nchunk) {
-        throw std::runtime_error("MaceLesInferencer: energy count " +
-                                 std::to_string(energy.numel()) +
-                                 " != structures " + std::to_string(nchunk));
-    }
-    if (forces.dim() == 2 && forces.size(-1) != 3) {
-        throw std::runtime_error(
-            "MaceLesInferencer: forces must be shaped [n, 3]");
-    }
-    if (forces.numel() != chunk.atoms * 3) {
-        throw std::runtime_error(
-            "MaceLesInferencer: force count " + std::to_string(forces.numel()) +
-            " != 3 * atoms " + std::to_string(chunk.atoms * 3));
-    }
     energy = energy.reshape({-1});
     forces = forces.reshape({-1});
     energy.mul_(unit::EV2KJ);
