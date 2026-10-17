@@ -102,4 +102,3 @@ inline auto RemoveDihedral(OpenMM::System &init_system,
         }
     }
 }
-

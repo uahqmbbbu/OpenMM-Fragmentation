@@ -16,4 +16,3 @@
 #else
 #define OPENMM_EXPORT_MLP // Linux, Mac
 #endif
-

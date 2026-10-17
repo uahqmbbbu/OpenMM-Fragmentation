@@ -23,8 +23,8 @@ inline auto MaceLesInferencer::Forward(const ModelInput &input) -> ModelOutput {
 }
 
 inline auto MaceLesInferencer::RunChunk(MaceLesChunk &chunk,
-                                       const ModelInput &input,
-                                       ModelOutput &out) -> void {
+                                        const ModelInput &input,
+                                        ModelOutput &out) -> void {
     // 坐标进自有缓冲, nm -> Å 在 host 侧完成, 再一次拷贝上 device.
     // 不动调用方的 ModelInput.
     std::memcpy(chunk.pinned_pos.data_ptr<double>(),
@@ -113,10 +113,9 @@ inline auto MaceLesInferencer::RunChunk(MaceLesChunk &chunk,
             "MaceLesInferencer: forces must be shaped [n, 3]");
     }
     if (forces.numel() != chunk.atoms * 3) {
-        throw std::runtime_error("MaceLesInferencer: force count " +
-                                 std::to_string(forces.numel()) +
-                                 " != 3 * atoms " +
-                                 std::to_string(chunk.atoms * 3));
+        throw std::runtime_error(
+            "MaceLesInferencer: force count " + std::to_string(forces.numel()) +
+            " != 3 * atoms " + std::to_string(chunk.atoms * 3));
     }
     energy = energy.reshape({-1});
     forces = forces.reshape({-1});

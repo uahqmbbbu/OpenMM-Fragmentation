@@ -164,4 +164,3 @@ inline auto SelectPairFunction(NonbondedMethod method) -> PairFunction {
 }
 
 } // namespace nonbonded
-

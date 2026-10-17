@@ -22,4 +22,3 @@ struct Topology {
     std::vector<std::string> names;
     std::vector<std::string> chain;
 };
-

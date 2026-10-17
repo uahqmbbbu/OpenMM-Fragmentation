@@ -1,0 +1,121 @@
+1. 环境
+conda install \
+python=3.10 \
+gxx_linux-64=12 \
+gcc_linux-64=12 \
+cuda-version=12.1 \
+cuda-nvcc=12.1 \
+cuda-cudart-dev=12.1 \
+cuda-libraries-dev=12.1 \
+cuda-cccl=12.1 \
+libcublas-dev=12.1 \
+libcurand-dev \
+libcusolver-dev \
+libcusparse-dev=12.1 \
+libcufft-dev \
+openmm \
+cmake \
+-c conda-forge -c nvidia/label/cuda-12.1.0
+
+pip install torch==2.4.1 torchvision==0.19.1 torchaudio==2.4.1 --index-url https://download.pytorch.org/whl/cu121
+# 主要用pip安装torch
+# conda install pytorch==2.4.1 torchvision==0.19.1 torchaudio==2.4.1 pytorch-cuda=12.1 -c pytorch -c nvidia
+
+主程序内嵌这个环境里的 CPython，调用 openmm.app 从结构文件建体系，所以 OpenMM、Python 开发头文件必须来自同一个 conda 环境。client 只链 libtorch，不链 OpenMM。
+
+2. 编译
+先激活上面的环境，再设编译脚本要读的变量。路径按本机改。
+libtorch 的查找顺序是 -DLIBTORCH_ROOT、环境变量 LIBTORCH_ROOT、TORCH_HOME，最后才是当前 conda 里 pip 安装的 torch。compile.sh 把 TORCH_HOME 传给 LIBTORCH_ROOT。找不到 libtorch 时仍会编出 main-nucleic，但跳过 client，计算无法跑起来。
+CMake 会用 nm 看 libtorch 的 _GLIBCXX_USE_CXX11_ABI（pip/conda 的 torch 经常是 0，官方 cxx11 压缩包是 1），client 跟这个取值编译。判错了会在链接期出现 std::string 符号冲突，可在 cmake 时加 -DLIBTORCH_CXX11_ABI=0 或 1。不要把 pip 的 torch 和另一份 cxx11 libtorch 混着用。
+
+3. 运行
+每次计算是两个进程，读同一份 inp，通道名必须一致。先起主程序，它建好 /dev/shm/<名字> 后，在第一次要能量或力时等 client（默认 300 秒，可用环境变量 MLP_SHM_TIMEOUT_MS 改，单位毫秒）。client 侧最多等约 60 秒。
+
+conda activate <上面的环境>
+export TORCH_HOME=$CONDA_PREFIX/lib/python3.10/site-packages/torch
+export LD_LIBRARY_PATH=$TORCH_HOME/lib:$CONDA_PREFIX/lib:$LD_LIBRARY_PATH
+export OPENMM_PLUGIN_DIR=$CONDA_PREFIX/lib/plugins
+
+# 单点。-p 不要改：MLP 的 kernel 只注册在 Reference 平台上。
+# GPU 用在 client 的 --device，不在主程序的 -p。
+main-nucleic --sp -i input.inp -s struct.pdb -t single-point.extxyz > log 2>&1 &
+sleep 5
+client-nucleic -i input.inp -c mlp0 -m model.pt \
+    --model-kind mace --device cuda:0 --precision fp64 --batch 8 > log.client 2>&1
+
+# 动力学。轨迹后缀决定格式：.dcd / .xyz / .extxyz。
+# -r 是每隔 interval 步覆盖写出的 restart state，默认 restart.xml。
+main-nucleic --md -i input.inp -s struct.pdb -t traj.dcd -r restart.xml > log 2>&1 &
+sleep 5
+client-nucleic -i input.inp -m model.pt --device cuda:0 --precision fp32 > log.client 2>&1
+
+主程序退出后通道关闭，client 跟着退出。同一台机器上并行多个任务时，inp 里的 shm 必须各不相同，否则会抢 /dev/shm 里的同名对象。
+主程序参数：
+    --sp 或 --md          二选一。--md 要求 inp 里 steps > 0
+    -i                    inp 文件
+    -s                    一个 pdb/pdbx/cif，或一对 parm7 + rst7（顺序不限）
+                          Amber 拓扑后缀可以是 .parm7/.prmtop/.top/.parm
+                          坐标后缀可以是 .rst7/.inpcrd/.crd/.rst
+    -t                    轨迹。单点写一帧；动力学每个 interval 写一帧
+    -p                    OpenMM 平台，默认 Reference。MLP 只在这个平台上有 kernel
+    -r, --restart         动力学的 restart XML，默认 restart.xml
+    --system --state --integ
+                          已有的 OpenMM XML。三个都给就不再内嵌 Python 生成；
+                          只给 --state 时，用它做初始状态，体系和积分器仍按
+                          结构文件和 inp 现生成。续跑时把上一轮的 restart.xml
+                          传给 --state 即可
+
+client 参数：
+    -i, --input           与主程序同一份 inp（读 regions、nonbonded、cutoff、shm）
+    -m, --model           TorchScript 模型，必须带属性 r_max（Å）和 atomic_numbers
+    -c, --channel         共享内存名，默认 mlp0，要和 inp 的 shm 一致
+    --model-kind          mace（默认）或 mace-les（也可写 mace_les、maceles）
+    --device              cpu、cuda:0 等
+    --precision           fp32 或 fp64（float32、float64 也可以）
+    --batch               一次前向里放几个碎片，默认 8
+
+模型文件是 MACE 或 MACE-LES。碎片按孤立分子处理，不做周期像；mace-les 的 pbc 标志全为 false，长程静电走实空间求和。
+
+4. 输入文件
+
+格式见 script/exp.inp。首行整行是注解，不解析。# 开头的行是注释。逗号和换行分隔不同选项，分号分隔同一选项里的多个值，空格和制表符全部丢掉，所以值里面不要有空格。键不区分大小写。
+
+ff = opc3.xml;amber19/DNA.OL21.xml;amber14/RNA.OL3.xml,
+pbc = 0, boxsize = 8.0,
+nonbonded = nocutoff, cutoff = 0.8,
+shakeH = 0, minimize = 0,
+dt = 0.001, steps = 1000000, interval = 1000,
+temperature = 300, friction = 1.0, pressure = 0,
+regions = 1,
+region1 = 1;17,
+shm = mlp0
+
+ff            OpenMM 力场 XML，分号分隔。文件名相对 openmm 的 app/data，
+              conda 下一般在
+              $CONDA_PREFIX/lib/python3.10/site-packages/openmm/app/data
+              从 PDB 建体系时必填。从 Amber parm7 建体系时力场已经在拓扑里，
+              但解析仍会检查 ff 这个键在不在
+pbc           1 开周期边界，0 关。pdc 是同一个键的别名；两个都写时以 pdc 为准
+boxsize       纳米。仅当 pbc = 1 且结构文件里没有盒子时使用，默认 8.0
+nonbonded     nocutoff、cutoffnonperiodic、cutoffperiodic、ewald、pme、ljpme
+              大小写不敏感。后四个需要 pbc = 1
+cutoff        纳米。nonbonded 不是 nocutoff 时必填，主程序和 client 都读它
+shakeH        1 对含氢键做 SHAKE（HBonds），0 关闭
+dt            皮秒。Langevin 步长，必填
+temperature   开尔文，必填
+friction      皮秒^-1，必填
+pressure      bar。0 表示不加 MonteCarloBarostat，默认 0
+minimize      1 则在动力学前做能量最小化，默认 0。单点不用
+minimize_tol  最小化力收敛阈值，kJ/mol/nm，默认 10
+minimize_steps  最小化最大迭代次数，0 表示不限制，默认 0
+steps         动力学步数。--md 时必须大于 0
+interval      输出间隔，默认 1，必须为正
+regions       region 个数
+regionN       第 N 段的起止残基，1-based，闭区间，按拓扑里的残基顺序
+              （不是 PDB 的残基序号）。一条连续核酸链写一个 region，
+              至少 3 个残基，否则形不成三联体碎片
+shm           共享内存名，默认 mlp0。只允许一段名字，不能再带 /
+
+region 内原子全部落在同一项里的键、角、二面角，力常数会被置 0，改由 client 的分片能量承担。region 外保持原经典力场。client 再扣掉碎片已经覆盖的近程经典非键，避免和 MLP 重复计数。
+
+日志里的能量是 Hartree。单点还会按力组分项打印：MLP、键角二面角、非键、CMMotionRemover。

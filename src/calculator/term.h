@@ -21,4 +21,3 @@ inline auto AddVec3(double *acc, int atom, double x, double y, double z)
     acc[base + 1] += y;
     acc[base + 2] += z;
 }
-

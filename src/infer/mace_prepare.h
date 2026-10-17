@@ -74,12 +74,10 @@ inline auto MaceInferencer::BuildChunk(const ModelInput &input,
 
     // CPU-only 的 libtorch 不支持 pinned memory, 退回普通页内存
     const bool pin = device.is_cuda();
-    chunk.pinned_pos =
-        torch::empty({natoms, 3}, torch::TensorOptions()
-                                      .device(torch::kCPU)
-                                      .dtype(torch::kFloat64)
-                                      .pinned_memory(pin));
+    chunk.pinned_pos = torch::empty({natoms, 3}, torch::TensorOptions()
+                                                     .device(torch::kCPU)
+                                                     .dtype(torch::kFloat64)
+                                                     .pinned_memory(pin));
     chunk.positions = torch::empty({natoms, 3}, float_opt);
     return chunk;
 }
-

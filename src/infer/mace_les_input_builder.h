@@ -14,8 +14,8 @@ class MaceLesInputBuilder : public ModelInputBuilder {
   public:
     auto Build(const Fragment &fragment, int num_atoms) -> void override {
         if (static_cast<int>(fragment.topo.type.size()) < num_atoms) {
-            throw std::runtime_error(
-                "MaceLesInputBuilder: atomic numbers are shorter than the prefix");
+            throw std::runtime_error("MaceLesInputBuilder: atomic numbers are "
+                                     "shorter than the prefix");
         }
 
         input.ptr.clear();
@@ -49,13 +49,15 @@ class MaceLesInputBuilder : public ModelInputBuilder {
             double charge = 0.0;
             int local = 0;
             for (const int atom : frag.atoms) {
-                input.z.push_back(fragment.topo.type[static_cast<std::size_t>(atom)]);
+                input.z.push_back(
+                    fragment.topo.type[static_cast<std::size_t>(atom)]);
                 charge += fragment.topo.charge[static_cast<std::size_t>(atom)];
                 ++local;
             }
             for (const auto &h : frag.addh) {
                 for (const int con : h.con) {
-                    mfrag.caps.push_back(ModelCapH{h.root, con, h.blength, local});
+                    mfrag.caps.push_back(
+                        ModelCapH{h.root, con, h.blength, local});
                     input.z.push_back(1);
                     ++local;
                 }

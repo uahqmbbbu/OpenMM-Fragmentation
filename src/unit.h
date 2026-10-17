@@ -42,4 +42,3 @@ constexpr double EV_ANGSTROM2KCAL_ANGSTROM = EV2KCAL;
 
 constexpr double KJ_NANOMETER2EV_ANGSTROM = 1 / EV_ANGSTROM2KJ_NANOMETER;
 } // namespace unit
-

@@ -98,4 +98,3 @@ class NucleicFragment : public Fragment {
         }
     }
 };
-

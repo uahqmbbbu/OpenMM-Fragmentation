@@ -87,4 +87,3 @@ inline auto NucleicCalculator::Compute(const double *positions,
     if (!want_forces) { return; }
     std::copy(acc.begin(), acc.end(), forces);
 }
-

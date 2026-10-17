@@ -90,4 +90,3 @@ class DeductTerm : public EnergyTerm {
     nonbonded::PairFunction pair_fn{nullptr};
     double cutsq{0.0};
 };
-

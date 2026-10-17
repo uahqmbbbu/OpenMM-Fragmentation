@@ -75,4 +75,3 @@ inline auto WaitOn(Header *h, std::atomic<u32> &word, long timeout_ms, F &&cond)
 } // namespace internal
 
 } // namespace MLPipc
-

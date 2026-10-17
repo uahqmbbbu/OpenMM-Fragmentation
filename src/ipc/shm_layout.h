@@ -121,4 +121,3 @@ inline auto NormalizeName(const std::string &name) -> std::string {
 }
 
 } // namespace MLPipc
-

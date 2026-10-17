@@ -285,4 +285,3 @@ inline auto TopoNecessary(Topology &topo,
     topo.necessary_n = count;
     return topo.necessary_n;
 }
-

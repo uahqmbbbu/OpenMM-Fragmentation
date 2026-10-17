@@ -77,4 +77,3 @@ inline auto Extension(const std::string &path) -> std::string {
 }
 
 } // namespace path_util
-

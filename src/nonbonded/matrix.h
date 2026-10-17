@@ -138,4 +138,3 @@ inline auto BuildNonbondedMatrix(const Topology &topo) -> NonbondedMatrix {
 }
 
 } // namespace nonbonded
-

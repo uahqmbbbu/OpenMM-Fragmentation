@@ -1,7 +1,7 @@
 #pragma once
 // 单点与动力学循环. 从 frag-method-on-OpenMM/md 的 md.h 搬来,
-// 配置不再走 INI: 轨迹路径/格式、步数、间隔、最小化、restart 由调用方填 RunOptions.
-// 力组与旧入口一致, 供单点分项能量:
+// 配置不再走 INI: 轨迹路径/格式、步数、间隔、最小化、restart 由调用方填
+// RunOptions. 力组与旧入口一致, 供单点分项能量:
 //   1 MLP, 2 bond/angle/dihedral, 3 nonbonded, 4 CMMotionRemover.
 
 #include "md/reporter.h"
@@ -147,7 +147,8 @@ inline auto Dynamics(OpenMM::Integrator *integrator, OpenMM::Context &context,
         const auto begin = std::chrono::high_resolution_clock::now();
         integrator->step(nstep);
         const auto end = std::chrono::high_resolution_clock::now();
-        const double seconds = std::chrono::duration<double>(end - begin).count();
+        const double seconds =
+            std::chrono::duration<double>(end - begin).count();
 
         const OpenMM::State state = context.getState(
             OpenMM::State::Energy | OpenMM::State::Positions |

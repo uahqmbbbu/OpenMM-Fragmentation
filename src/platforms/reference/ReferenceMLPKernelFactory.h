@@ -11,4 +11,3 @@ class ReferenceMLPKernelFactory : public KernelFactory {
                           ContextImpl &context) const -> KernelImpl * override;
 };
 } // namespace OpenMM
-

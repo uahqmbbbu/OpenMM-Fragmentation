@@ -68,4 +68,3 @@ inline auto UnmapHandle(Channel &ch) -> void {
 }
 
 } // namespace MLPipc::internal
-

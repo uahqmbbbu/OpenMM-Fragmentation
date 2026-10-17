@@ -23,4 +23,3 @@ class MLPKernel : public OpenMM::KernelImpl {
                          bool includeEnergy, int groups) -> double = 0;
 };
 } // namespace MLP
-

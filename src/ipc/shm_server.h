@@ -170,4 +170,3 @@ inline auto ServerStep(ServerChannel &ch, const double *positions,
 }
 
 } // namespace MLPipc
-

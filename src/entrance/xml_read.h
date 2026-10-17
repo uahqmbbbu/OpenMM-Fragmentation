@@ -76,4 +76,3 @@ inline void ApplyStateFromXML(const std::string &state_file,
     std::cout << "Read Python setup initial state and apply to context."
               << std::endl;
 }
-

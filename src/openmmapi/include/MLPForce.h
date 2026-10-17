@@ -40,4 +40,3 @@ class OPENMM_EXPORT_MLP MLPForce : public OpenMM::Force {
     std::vector<char> topo_blob;
 };
 } // namespace MLP
-

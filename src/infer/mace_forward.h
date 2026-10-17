@@ -57,9 +57,8 @@ inline auto MaceInferencer::RunChunk(MaceChunk &chunk, const ModelInput &input,
         auto max_coord = chunk.positions.abs().max();
         auto cell_size = (max_coord + 1.0) * (5.0 * r_max);
         const auto nchunk = chunk.cell.size(0);
-        chunk.cell.copy_((chunk.eye3 * cell_size)
-                             .unsqueeze(0)
-                             .expand({nchunk, 3, 3}));
+        chunk.cell.copy_(
+            (chunk.eye3 * cell_size).unsqueeze(0).expand({nchunk, 3, 3}));
     }
     // scripted MACE 在 forward 里对 positions 求力, 叶子必须带 grad.
     // detach 出别名再挂 grad, 之后对 positions 的就地写不影响 autograd.
@@ -102,10 +101,9 @@ inline auto MaceInferencer::RunChunk(MaceChunk &chunk, const ModelInput &input,
             "MaceInferencer: forces must be shaped [n, 3]");
     }
     if (forces.numel() != chunk.atoms * 3) {
-        throw std::runtime_error("MaceInferencer: force count " +
-                                 std::to_string(forces.numel()) +
-                                 " != 3 * atoms " +
-                                 std::to_string(chunk.atoms * 3));
+        throw std::runtime_error(
+            "MaceInferencer: force count " + std::to_string(forces.numel()) +
+            " != 3 * atoms " + std::to_string(chunk.atoms * 3));
     }
     energy = energy.reshape({-1});
     forces = forces.reshape({-1});
@@ -117,4 +115,3 @@ inline auto MaceInferencer::RunChunk(MaceChunk &chunk, const ModelInput &input,
     out.energy.insert(out.energy.end(), e, e + nchunk);
     out.forces.insert(out.forces.end(), f, f + chunk.atoms * 3);
 }
-

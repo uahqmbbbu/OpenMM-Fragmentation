@@ -170,7 +170,8 @@ inline auto FindPythonHome(const std::string &override_home) -> std::string {
         sym = dlsym(RTLD_DEFAULT, "_ZN6OpenMM8Platform15getNumPlatformsEv");
     }
     Dl_info info;
-    if (sym != nullptr && dladdr(sym, &info) != 0 && info.dli_fname != nullptr) {
+    if (sym != nullptr && dladdr(sym, &info) != 0 &&
+        info.dli_fname != nullptr) {
         const std::string lib_dir = path_util::DirName(info.dli_fname);
         if (path_util::BaseName(lib_dir) == "lib") {
             return path_util::DirName(lib_dir);
@@ -356,4 +357,3 @@ inline auto BuildXmlsFromAmber(const BuildSetup &setup,
     return RunDriverEntry(setup, "build_amber_main",
                           {{"parm7", parm7_file}, {"rst7", rst7_file}});
 }
-

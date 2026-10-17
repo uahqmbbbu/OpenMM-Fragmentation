@@ -25,4 +25,3 @@ struct ModelOutput {
     std::vector<double> energy;
     std::vector<double> forces;
 };
-

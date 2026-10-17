@@ -29,4 +29,3 @@ class ReferenceMLPKernel : public MLPKernel {
     bool periodic_{false}; // initialize 时记下, execute 不再问 System
 };
 } // namespace MLP
-

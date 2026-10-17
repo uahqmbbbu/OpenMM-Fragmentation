@@ -140,4 +140,3 @@ inline auto ReadValues(std::ifstream &in, const Section &section,
 }
 
 } // namespace prmtop
-

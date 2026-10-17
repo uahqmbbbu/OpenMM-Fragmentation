@@ -97,4 +97,3 @@ inline auto AmberElementFromName(const std::string &atom_name) -> std::string {
                std::toupper(static_cast<unsigned char>(atom_name[first]))));
     return kSingleLetterElements.count(symbol) > 0 ? symbol : "";
 }
-

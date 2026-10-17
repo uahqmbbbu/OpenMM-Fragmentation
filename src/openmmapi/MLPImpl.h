@@ -36,4 +36,3 @@ class OPENMM_EXPORT_MLP MLPImpl : public OpenMM::ForceImpl {
     OpenMM::Kernel kernel; // 由 Platform 创建的 Kernel 实例
 };
 } // namespace MLP
-

@@ -17,7 +17,7 @@ inline auto MaceLesInferencer::Prepare(const ModelInput &input) -> void {
 }
 
 inline auto MaceLesInferencer::BuildChunk(const ModelInput &input,
-                                         std::int64_t begin, std::int64_t end)
+                                          std::int64_t begin, std::int64_t end)
     -> MaceLesChunk {
     MaceLesChunk chunk;
     const std::int64_t nchunk = end - begin;
@@ -25,8 +25,7 @@ inline auto MaceLesInferencer::BuildChunk(const ModelInput &input,
     const std::int64_t natoms =
         input.ptr[static_cast<std::size_t>(end)] - atom0;
     if (nchunk <= 0 || natoms <= 0) {
-        throw std::runtime_error(
-            "MaceLesInferencer: empty structure in batch");
+        throw std::runtime_error("MaceLesInferencer: empty structure in batch");
     }
     chunk.atom_begin = atom0;
     chunk.atoms = natoms;
@@ -82,11 +81,10 @@ inline auto MaceLesInferencer::BuildChunk(const ModelInput &input,
 
     // CPU-only 的 libtorch 不支持 pinned memory, 退回普通页内存
     const bool pin = device.is_cuda();
-    chunk.pinned_pos =
-        torch::empty({natoms, 3}, torch::TensorOptions()
-                                      .device(torch::kCPU)
-                                      .dtype(torch::kFloat64)
-                                      .pinned_memory(pin));
+    chunk.pinned_pos = torch::empty({natoms, 3}, torch::TensorOptions()
+                                                     .device(torch::kCPU)
+                                                     .dtype(torch::kFloat64)
+                                                     .pinned_memory(pin));
     chunk.positions = torch::empty({natoms, 3}, float_opt);
     return chunk;
 }

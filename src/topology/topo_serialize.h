@@ -283,4 +283,3 @@ using topo_ser::TopoCounts;
 using topo_ser::TopoDeserialize;
 using topo_ser::TopoSerialize;
 using topo_ser::TopoSerializedCounts;
-

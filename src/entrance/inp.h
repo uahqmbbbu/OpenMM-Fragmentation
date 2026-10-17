@@ -144,4 +144,3 @@ inline auto ParseRegions(const InpOptions &ini, int num_residues)
 
     return regions;
 }
-

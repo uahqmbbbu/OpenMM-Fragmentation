@@ -68,4 +68,3 @@ class ModelInputBuilder {
     ModelInput input;
     std::vector<ModelFrag> mfrags;
 };
-
