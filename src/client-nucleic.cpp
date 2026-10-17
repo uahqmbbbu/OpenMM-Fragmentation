@@ -14,7 +14,6 @@
 #include "CLI11.hpp"
 
 auto main(int argc, char *argv[]) -> int {
-    std::string channel_name{"mlp0"};
     std::string input_file;
     std::string model_path;
     std::string model_kind{"mace"};
@@ -27,8 +26,6 @@ auto main(int argc, char *argv[]) -> int {
     app.add_option("-i,--input", input_file,
                    "inp file, the same one passed to main-nucleic")
         ->required();
-    app.add_option("-c,--channel", channel_name,
-                   "shm channel name (inp 'shm', default mlp0)");
     app.add_option("-m,--model", model_path, "TorchScript model")->required();
     app.add_option("--model-kind", model_kind, "model kind: mace or mace-les");
     app.add_option("--device", device, "torch device: cpu, cuda:0, ...");
@@ -36,6 +33,10 @@ auto main(int argc, char *argv[]) -> int {
     app.add_option("--batch", batch_size,
                    "structures per forward (neighbor matrix is per batch)");
     app.parse(argc, argv);
+
+    // 通道名与 main 同一来源: inp 的 shm, 缺省 mlp0
+    const InpOptions inp = ParseInpFile(input_file);
+    const std::string channel_name = inp.GetOne("shm", "mlp0");
 
     // 建立通道
     MLPipc::ClientChannel ch = MLPipc::ClientAttach(channel_name);
@@ -53,7 +54,6 @@ auto main(int argc, char *argv[]) -> int {
     }
 
     // 获取非键设定
-    const InpOptions inp = ParseInpFile(input_file);
     const std::string nonbonded_name =
         ToLower(inp.GetOne("nonbonded", "nocutoff"));
     const auto method = nonbonded::ParseNonbondedMethod(nonbonded_name);
