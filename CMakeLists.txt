@@ -1,8 +1,20 @@
 # ----------------------------------------------------------------------------
-# CMake版本和项目定义
+# OpenMM-Fragmentation: main 与 client 两个独立目标共用一个工程,
+# 由 BUILD_MAIN / BUILD_CLIENT 开关控制, 依赖查找相互隔离 ——
+# 只配 main 时不需要 libtorch 环境, 只配 client 时不需要 OpenMM/Python。
+#
+#   cmake -S . -B build-main   -D BUILD_CLIENT=OFF   # 只编 main
+#   cmake -S . -B build-client -D BUILD_MAIN=OFF     # 只编 client
+#   cmake -S . -B build                               # 两个都编
 # ----------------------------------------------------------------------------
 cmake_minimum_required(VERSION 3.12)
 project(OpenMMMLP LANGUAGES CXX)
+
+option(BUILD_MAIN "Build main-nucleic (OpenMM + embedded Python)" ON)
+option(BUILD_CLIENT "Build client-nucleic (libtorch only)" ON)
+if(NOT BUILD_MAIN AND NOT BUILD_CLIENT)
+    message(FATAL_ERROR "nothing to build: BUILD_MAIN and BUILD_CLIENT are both OFF")
+endif()
 
 # 设置C++标准
 set(CMAKE_CXX_STANDARD 17)
@@ -14,154 +26,186 @@ if(APPLE)
     set (EXTRA_COMPILE_FLAGS "-msse2 -stdlib=libc++")
 endif(APPLE)
 
-# ----------------------------------------------------------------------------
-# 找库
-# ----------------------------------------------------------------------------
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-find_package(OpenMM REQUIRED)
-
-# main-nucleic 通过内嵌 CPython 调用 openmm.app 生成 XML, 需要 Python 开发库
-set(Python3_FIND_STRATEGY LOCATION)
-if(NOT Python3_ROOT_DIR AND DEFINED ENV{CONDA_PREFIX})
-    set(Python3_ROOT_DIR "$ENV{CONDA_PREFIX}" CACHE PATH
-        "Hint for finding the conda env Python")
-endif()
-find_package(Python3 COMPONENTS Development QUIET)
 find_package(Threads REQUIRED)
 
-# libtorch 只给 client-nucleic 用 (client 不链 OpenMM, 规避 C++ ABI 冲突)。
-# 定位优先级: -DLIBTORCH_ROOT=... > 环境变量 LIBTORCH_ROOT / TORCH_HOME
-# (沿用旧项目 compile.sh 的约定) > conda 环境里 pip 安装的 torch
-# (与 FindOpenMM 的 CONDA_PREFIX 约定一致, 激活环境即可构建)。
-# 找不到则跳过 client, 不影响 main 的构建。
-# 不用 find_package(Torch): libtorch 2.4 的 Caffe2Config 会
-# enable_language(CUDA), 在 cmake >= 3.27 + 新版 gcc 下无法通过;
-# client 只链接库、不编译任何 CUDA 代码, 手动定位头文件与库即可。
-set(LIBTORCH_ROOT "" CACHE PATH "Path to a libtorch distribution")
-if(NOT LIBTORCH_ROOT AND DEFINED ENV{LIBTORCH_ROOT})
-    set(LIBTORCH_ROOT "$ENV{LIBTORCH_ROOT}")
-endif()
-if(NOT LIBTORCH_ROOT AND DEFINED ENV{TORCH_HOME})
-    set(LIBTORCH_ROOT "$ENV{TORCH_HOME}")
-endif()
-if(NOT LIBTORCH_ROOT AND DEFINED ENV{CONDA_PREFIX})
-    file(GLOB _conda_torch_dirs
-        "$ENV{CONDA_PREFIX}/lib/python3*/site-packages/torch")
-    foreach(_dir ${_conda_torch_dirs})
-        if(EXISTS "${_dir}/include/torch/script.h")
-            set(LIBTORCH_ROOT "${_dir}")
-            break()
-        endif()
-    endforeach()
-endif()
-find_path(LIBTORCH_INCLUDE_DIR torch/script.h
-    HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES include)
-find_library(LIBTORCH_LIBRARY torch
-    HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES lib)
-find_library(LIBTORCH_CPU_LIBRARY torch_cpu
-    HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES lib)
-find_library(LIBC10_LIBRARY c10
-    HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES lib)
-# CUDA 版 libtorch 的可选组件; CPU-only 发行包没有这两个库, 不影响使用
-find_library(LIBTORCH_CUDA_LIBRARY torch_cuda
-    HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES lib)
-find_library(LIBC10_CUDA_LIBRARY c10_cuda
-    HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES lib)
-if(LIBTORCH_INCLUDE_DIR AND LIBTORCH_LIBRARY AND LIBTORCH_CPU_LIBRARY AND
-   LIBC10_LIBRARY)
-    set(LIBTORCH_FOUND TRUE)
-    get_filename_component(LIBTORCH_LIB_DIR "${LIBTORCH_LIBRARY}" DIRECTORY)
-endif()
+# ----------------------------------------------------------------------------
+# main-nucleic: OpenMM 主程序 + MLP 插件 (mlpforce 静态库)
+# ----------------------------------------------------------------------------
+if(BUILD_MAIN)
+    list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+    find_package(OpenMM REQUIRED)
 
-# 探测该 libtorch 的 _GLIBCXX_USE_CXX11_ABI 构建取值: 官方压缩包有
-# cxx11 (=1) / pre-cxx11 (=0) 两种, pip/conda 的 torch 常为 0; client 与
-# 之不一致会出现 std::string 符号冲突。判据: cxx11 ABI 下导出符号的
-# 修饰名含 __cxx11。自动探测, 可 -DLIBTORCH_CXX11_ABI=0/1 手动覆盖。
-set(LIBTORCH_CXX11_ABI "" CACHE STRING
-    "_GLIBCXX_USE_CXX11_ABI of libtorch (auto-detected if empty)")
-if(LIBTORCH_FOUND AND NOT LIBTORCH_CXX11_ABI)
-    find_program(NM_EXECUTABLE nm)
-    if(NM_EXECUTABLE)
-        execute_process(
-            COMMAND ${NM_EXECUTABLE} -D --defined-only
-                    "${LIBTORCH_CPU_LIBRARY}"
-            COMMAND grep -qm1 __cxx11
-            RESULT_VARIABLE _cxx11_grep_result)
-        if(_cxx11_grep_result EQUAL 0)
-            set(LIBTORCH_CXX11_ABI 1)
-        else()
-            set(LIBTORCH_CXX11_ABI 0)
-        endif()
-    else()
-        set(LIBTORCH_CXX11_ABI 1)
-        message(STATUS "nm not found: assuming _GLIBCXX_USE_CXX11_ABI=1 "
-            "(override with -DLIBTORCH_CXX11_ABI=0)")
+    # main-nucleic 通过内嵌 CPython 调用 openmm.app 生成 XML, 需要 Python 开发库
+    set(Python3_FIND_STRATEGY LOCATION)
+    if(NOT Python3_ROOT_DIR AND DEFINED ENV{CONDA_PREFIX})
+        set(Python3_ROOT_DIR "$ENV{CONDA_PREFIX}" CACHE PATH
+            "Hint for finding the conda env Python")
     endif()
-    set(LIBTORCH_CXX11_ABI "${LIBTORCH_CXX11_ABI}" CACHE STRING "" FORCE)
-    message(STATUS "libtorch: ${LIBTORCH_ROOT} "
-        "(_GLIBCXX_USE_CXX11_ABI=${LIBTORCH_CXX11_ABI})")
-endif()
+    find_package(Python3 COMPONENTS Development REQUIRED)
 
-# ----------------------------------------------------------------------------
-# MLP 插件: 共享内存通道 Force (静态库, 直连进可执行文件)
-# ----------------------------------------------------------------------------
-find_package(OpenMP)
-file(GLOB mlpforce_source_files
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/*.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/platforms/reference/*.cpp)
-add_library(mlpforce STATIC ${mlpforce_source_files})
-target_include_directories(mlpforce
-    PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(mlpforce PUBLIC
-    OpenMM::OpenMM Threads::Threads rt)
-if(OpenMP_CXX_FOUND)
-    target_link_libraries(mlpforce PUBLIC OpenMP::OpenMP_CXX)
-endif()
+    # MLP 插件: 共享内存通道 Force (静态库, 直连进可执行文件)
+    find_package(OpenMP)
+    file(GLOB mlpforce_source_files
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/*.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/platforms/reference/*.cpp)
+    add_library(mlpforce STATIC ${mlpforce_source_files})
+    target_include_directories(mlpforce
+        PUBLIC
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(mlpforce PUBLIC
+        OpenMM::OpenMM Threads::Threads rt)
+    if(OpenMP_CXX_FOUND)
+        target_link_libraries(mlpforce PUBLIC OpenMP::OpenMP_CXX)
+    endif()
 
-# ----------------------------------------------------------------------------
-# 入口程序（src 下的每个 .cpp 构建一个可执行文件; client-nucleic 除外,
-# 它只链 libtorch, 在文件末尾单独处理）
-# ----------------------------------------------------------------------------
-set(entrance_dir ${CMAKE_CURRENT_SOURCE_DIR}/src)
-file(GLOB entrance_source_files ${entrance_dir}/*.cpp)
-list(REMOVE_ITEM entrance_source_files
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic.cpp)
+    # 入口程序: src 下除 client-nucleic 外的每个 .cpp 构建一个可执行文件
+    file(GLOB entrance_source_files ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
+    list(REMOVE_ITEM entrance_source_files
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic.cpp)
 
-foreach(main_src ${entrance_source_files})
-    get_filename_component(main_target ${main_src} NAME_WE)
-    add_executable(${main_target} ${main_src})
-    target_include_directories(${main_target} PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(${main_target} PRIVATE
-        OpenMM::OpenMM mlpforce)
-    if(main_target STREQUAL "main-nucleic")
-        if(NOT Python3_Development_FOUND)
-            message(FATAL_ERROR
-                "main-nucleic requires Python3 development files, "
-                "please activate the conda env before running cmake")
-        endif()
+    foreach(main_src ${entrance_source_files})
+        get_filename_component(main_target ${main_src} NAME_WE)
+        add_executable(${main_target} ${main_src})
+        target_include_directories(${main_target} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src)
         target_link_libraries(${main_target} PRIVATE
-            Python3::Python Threads::Threads ${CMAKE_DL_LIBS})
-    endif()
-    set_target_properties(${main_target} PROPERTIES
-        INSTALL_RPATH "$ORIGIN"
-        DISABLE_PRECOMPILE_HEADERS ON)
-    target_compile_options(${main_target} PRIVATE ${EXTRA_COMPILE_FLAGS})
-    target_link_options(${main_target} PRIVATE ${EXTRA_COMPILE_FLAGS})
-    install(TARGETS ${main_target} DESTINATION release)
-endforeach(main_src)
+            OpenMM::OpenMM mlpforce)
+        if(main_target STREQUAL "main-nucleic")
+            target_link_libraries(${main_target} PRIVATE
+                Python3::Python Threads::Threads ${CMAKE_DL_LIBS})
+        endif()
+        set_target_properties(${main_target} PROPERTIES
+            INSTALL_RPATH "$ORIGIN"
+            DISABLE_PRECOMPILE_HEADERS ON)
+        target_compile_options(${main_target} PRIVATE ${EXTRA_COMPILE_FLAGS})
+        target_link_options(${main_target} PRIVATE ${EXTRA_COMPILE_FLAGS})
+        install(TARGETS ${main_target} DESTINATION release)
+    endforeach(main_src)
+endif()
 
 # ----------------------------------------------------------------------------
 # client-nucleic: 独立进程的推理 client, 只链 libtorch + 系统库,
 # 刻意不链 OpenMM/mlpforce —— 跨进程边界只交换共享内存里的 POD 数据,
-# 两边 C++ ABI 不同也无所谓。client 自身编译用的 _GLIBCXX_USE_CXX11_ABI
-# 由上面的探针给出, 与 libtorch 的构建取值保持一致
+# 两边 C++ ABI 不同也无所谓
 # ----------------------------------------------------------------------------
-if(LIBTORCH_FOUND)
+if(BUILD_CLIENT)
+    # 定位 libtorch。优先级: -DLIBTORCH_ROOT=... > 环境变量 LIBTORCH_ROOT /
+    # TORCH_HOME (沿用旧项目 compile.sh 的约定) > conda 环境里 pip 安装的 torch。
+    # 找不到直接报错 —— 不想编 client 就 -DBUILD_CLIENT=OFF, 不做静默跳过。
+    # 不用 find_package(Torch): libtorch 2.4 的 Caffe2Config 会
+    # enable_language(CUDA), 在 cmake >= 3.27 + 新版 gcc 下无法通过;
+    # client 只链接库、不编译任何 CUDA 代码, 手动定位头文件与库即可。
+    set(LIBTORCH_ROOT "" CACHE PATH "Path to a libtorch distribution")
+    if(NOT LIBTORCH_ROOT AND DEFINED ENV{LIBTORCH_ROOT})
+        set(LIBTORCH_ROOT "$ENV{LIBTORCH_ROOT}")
+    endif()
+    if(NOT LIBTORCH_ROOT AND DEFINED ENV{TORCH_HOME})
+        set(LIBTORCH_ROOT "$ENV{TORCH_HOME}")
+    endif()
+    if(NOT LIBTORCH_ROOT AND DEFINED ENV{CONDA_PREFIX})
+        file(GLOB _conda_torch_dirs
+            "$ENV{CONDA_PREFIX}/lib/python3*/site-packages/torch")
+        foreach(_dir ${_conda_torch_dirs})
+            if(EXISTS "${_dir}/include/torch/script.h")
+                set(LIBTORCH_ROOT "${_dir}")
+                break()
+            endif()
+        endforeach()
+    endif()
+    find_path(LIBTORCH_INCLUDE_DIR torch/script.h
+        HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES include)
+    find_library(LIBTORCH_LIBRARY torch
+        HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES lib)
+    find_library(LIBTORCH_CPU_LIBRARY torch_cpu
+        HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES lib)
+    find_library(LIBC10_LIBRARY c10
+        HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES lib)
+    # CUDA 版 libtorch 的可选组件; CPU-only 发行包没有这两个库, 不影响使用
+    find_library(LIBTORCH_CUDA_LIBRARY torch_cuda
+        HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES lib)
+    find_library(LIBC10_CUDA_LIBRARY c10_cuda
+        HINTS "${LIBTORCH_ROOT}" PATH_SUFFIXES lib)
+    if(NOT (LIBTORCH_INCLUDE_DIR AND LIBTORCH_LIBRARY AND
+            LIBTORCH_CPU_LIBRARY AND LIBC10_LIBRARY))
+        message(FATAL_ERROR
+            "libtorch not found: pass -DLIBTORCH_ROOT=/path/to/libtorch "
+            "or set LIBTORCH_ROOT / TORCH_HOME")
+    endif()
+    get_filename_component(LIBTORCH_LIB_DIR "${LIBTORCH_LIBRARY}" DIRECTORY)
+
+    # 探测该 libtorch 的 _GLIBCXX_USE_CXX11_ABI 构建取值: 官方压缩包有
+    # cxx11 (=1) / pre-cxx11 (=0) 两种, pip/conda 的 torch 常为 0; client 与
+    # 之不一致会在链接时报一堆 std::__cxx11 符号 undefined。
+    # 可 -DLIBTORCH_CXX11_ABI=0/1 手动覆盖。
+    set(LIBTORCH_CXX11_ABI "" CACHE STRING
+        "_GLIBCXX_USE_CXX11_ABI of libtorch (auto-detected if empty)")
+
+    # 换过 libtorch 后, 上次自动探测的结果作废, 重新探测
+    # (用户显式 -D 指定的值与自动探测结果不同时, 尊重用户值)
+    if(DEFINED _LIBTORCH_ABI_PROBE_LIB AND
+       NOT _LIBTORCH_ABI_PROBE_LIB STREQUAL LIBTORCH_CPU_LIBRARY AND
+       LIBTORCH_CXX11_ABI STREQUAL _LIBTORCH_CXX11_ABI_AUTO)
+        set(LIBTORCH_CXX11_ABI "")
+    endif()
+
+    if(LIBTORCH_CXX11_ABI STREQUAL "")
+        set(_abi "")
+        # 判据一: pip/conda 的 torch 包, 直接问 python, 是最权威的答案
+        get_filename_component(_torch_parent "${LIBTORCH_ROOT}" DIRECTORY)
+        if(EXISTS "${LIBTORCH_ROOT}/version.py")
+            find_program(_python_exe NAMES python python3
+                HINTS "$ENV{CONDA_PREFIX}/bin")
+            if(_python_exe)
+                execute_process(
+                    COMMAND ${_python_exe} -c
+                        "import sys; sys.path.insert(0, '${_torch_parent}'); import torch; print(int(torch._C._GLIBCXX_USE_CXX11_ABI))"
+                    OUTPUT_VARIABLE _py_abi
+                    RESULT_VARIABLE _py_abi_result
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET TIMEOUT 120)
+                if(_py_abi_result EQUAL 0 AND _py_abi MATCHES "^[01]$")
+                    set(_abi ${_py_abi})
+                endif()
+            endif()
+        endif()
+        # 判据二: nm 检查判别符号 c10::ivalue::ConstantString::create(std::string)。
+        # 新 ABI 下修饰名带 __cxx11, 旧 ABI 下缩写为 Ss, 二者必居其一。
+        # (不能只看全库有没有 __cxx11 符号: 旧 ABI 的 torch 内嵌的第三方
+        # 静态库可能漏出个别 __cxx11 符号, 会误判)
+        if(_abi STREQUAL "")
+            find_program(NM_EXECUTABLE nm)
+            if(NM_EXECUTABLE)
+                execute_process(
+                    COMMAND ${NM_EXECUTABLE} -D --defined-only
+                            "${LIBTORCH_CPU_LIBRARY}"
+                    COMMAND grep -m1 -E "ConstantString6createE(NSt7__cxx11|Ss)"
+                    OUTPUT_VARIABLE _abi_symbol
+                    RESULT_VARIABLE _grep_result
+                    ERROR_QUIET)
+                if(_grep_result EQUAL 0)
+                    if(_abi_symbol MATCHES "__cxx11")
+                        set(_abi 1)
+                    else()
+                        set(_abi 0)
+                    endif()
+                endif()
+            endif()
+        endif()
+        if(_abi STREQUAL "")
+            set(_abi 1)
+            message(STATUS "libtorch ABI probe failed: assuming "
+                "_GLIBCXX_USE_CXX11_ABI=1 (override with -DLIBTORCH_CXX11_ABI=0)")
+        endif()
+        set(LIBTORCH_CXX11_ABI "${_abi}" CACHE STRING "" FORCE)
+        set(_LIBTORCH_CXX11_ABI_AUTO "${_abi}" CACHE INTERNAL "")
+        set(_LIBTORCH_ABI_PROBE_LIB "${LIBTORCH_CPU_LIBRARY}" CACHE INTERNAL "")
+    endif()
+    message(STATUS "libtorch: ${LIBTORCH_ROOT} "
+        "(_GLIBCXX_USE_CXX11_ABI=${LIBTORCH_CXX11_ABI})")
+
     # 配置时若 CPATH 带了 libtorch, 它会被记进编译器的隐式头路径,
     # 生成阶段就会丢掉 -isystem, 换一个没设 CPATH 的 shell 再编就找不到 torch/script.h
     list(REMOVE_ITEM CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES
@@ -198,8 +242,4 @@ if(LIBTORCH_FOUND)
         INSTALL_RPATH "${LIBTORCH_LIB_DIR}"
         DISABLE_PRECOMPILE_HEADERS ON)
     install(TARGETS client-nucleic DESTINATION release)
-else()
-    message(STATUS
-        "libtorch not found: skipping client-nucleic "
-        "(use -DLIBTORCH_ROOT=/path/to/libtorch to enable)")
 endif()

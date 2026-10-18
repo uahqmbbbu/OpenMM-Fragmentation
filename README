@@ -1,32 +1,32 @@
 1. 环境
 conda install \
 python=3.10 \
-gxx_linux-64=12 \
-gcc_linux-64=12 \
-cuda-version=12.1 \
-cuda-nvcc=12.1 \
-cuda-cudart-dev=12.1 \
-cuda-libraries-dev=12.1 \
-cuda-cccl=12.1 \
-libcublas-dev=12.1 \
-libcurand-dev \
-libcusolver-dev \
-libcusparse-dev=12.1 \
-libcufft-dev \
-openmm \
-cmake \
+gxx_linux-64=12 gcc_linux-64=12 \
+cuda-version=12.1 cuda-nvcc=12.1 cuda-cudart-dev=12.1 cuda-libraries-dev=12.1 cuda-cccl=12.1 libcublas-dev=12.1 libcurand-dev libcusolver-dev libcusparse-dev libcufft-dev \
+openmm cmake \
 -c conda-forge -c nvidia/label/cuda-12.1.0
 
-pip install --upgrade torch==2.5.1 --index-url https://download.pytorch.org/whl/cu121
+pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cu121
 # 主要用pip安装torch
-# conda install pytorch==2.5.1 pytorch-cuda=12.1 -c pytorch -c nvidia
+# conda install pytorch==2.4.1 pytorch-cuda=12.1 -c pytorch -c nvidia
 
 主程序内嵌这个环境里的 CPython，调用 openmm.app 从结构文件建体系，所以 OpenMM、Python 开发头文件必须来自同一个 conda 环境。client 只链 libtorch，不链 OpenMM。
 
 2. 编译
-先激活上面的环境，再设编译脚本要读的变量。路径按本机改。
-libtorch 的查找顺序是 -DLIBTORCH_ROOT、环境变量 LIBTORCH_ROOT、TORCH_HOME，最后才是当前 conda 里 pip 安装的 torch。compile.sh 把 TORCH_HOME 传给 LIBTORCH_ROOT。找不到 libtorch 时仍会编出 main-nucleic，但跳过 client，计算无法跑起来。
-CMake 会用 nm 看 libtorch 的 _GLIBCXX_USE_CXX11_ABI（pip/conda 的 torch 经常是 0，官方 cxx11 压缩包是 1），client 跟这个取值编译。判错了会在链接期出现 std::string 符号冲突，可在 cmake 时加 -DLIBTORCH_CXX11_ABI=0 或 1。不要把 pip 的 torch 和另一份 cxx11 libtorch 混着用。
+main 和 client 是同一个 CMake 工程（根目录 CMakeLists.txt）里由 BUILD_MAIN /
+BUILD_CLIENT 开关隔离的两个目标：配 main 不需要 libtorch 环境，
+配 client 不需要 OpenMM/Python 环境，产物都装到 release/。
+入口是同一个脚本，用参数选择编哪个：
+
+./compile.sh main     # 只编 main：OpenMM + 内嵌 Python，构建目录 build-main/
+                      # 需要 CONDA_PREFIX（含 openmm 与 python 开发文件）、CC、CXX
+./compile.sh client   # 只编 client：只链 libtorch，构建目录 build-client/
+                      # 不需要 OpenMM 环境，编译器可以与 main 不同
+./compile.sh all      # 两个都编（默认）
+
+client 的 libtorch 查找顺序是 -DLIBTORCH_ROOT、环境变量 LIBTORCH_ROOT、TORCH_HOME，
+最后才是当前 conda 里 pip 安装的 torch；脚本把 TORCH_HOME 传给 LIBTORCH_ROOT。
+找不到 libtorch 会直接报错。
 
 3. 运行
 参考 script/exp.inp 书写输入文件。
