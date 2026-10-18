@@ -19,7 +19,6 @@ auto main(int argc, char *argv[]) -> int {
     const auto opt = ParseCLI(argc, argv);
     const InpOptions inp = ParseInpFile(opt.input_file);
 
-    std::cout << "------- OpenMM Environment Check -------" << std::endl;
     OpenMM::Platform &platform = SetupPlatform(opt.platform_name);
     std::cout << "\n" << std::flush;
 
