@@ -20,6 +20,7 @@ struct CliOptions {
     bool sp{false};
     bool md{false};
     std::string platform_name{"Reference"};
+    int threads{4};
     std::string input_file;
     std::vector<std::string> system_files;
     std::string traj_file;
@@ -42,6 +43,10 @@ inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
     mode_group->require_option(1);
 
     app.add_option("-p", opt.platform_name, "Running platform");
+    app.add_option(
+           "-j,--threads", opt.threads,
+           "Thread count for the CPU platform, <= 0 means OpenMM default")
+        ->capture_default_str();
     app.add_option("-i", opt.input_file, "Input file")->required();
     app.add_option("-s", opt.system_files,
                    "Structure files: one pdb/pdbx/cif, or a parm7 + rst7 pair")
@@ -62,7 +67,7 @@ inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
     return opt;
 }
 
-inline auto SetupPlatform(const std::string &platform_name)
+inline auto SetupPlatform(const std::string &platform_name, int threads)
     -> OpenMM::Platform & {
     std::cout << "------- OpenMM Environment Check -------" << std::endl;
     OpenMM::Platform::loadPluginsFromDirectory(
@@ -80,8 +85,8 @@ inline auto SetupPlatform(const std::string &platform_name)
 
     OpenMM::Platform &platform =
         OpenMM::Platform::getPlatformByName(platform_name);
-    if (platform.getName() == "CPU") {
-        platform.setPropertyDefaultValue("Threads", "4");
+    if (platform.getName() == "CPU" && threads > 0) {
+        platform.setPropertyDefaultValue("Threads", std::to_string(threads));
     }
     registerReferenceMLPKernelFactories();
     std::cout << "Using forced Platform \"" << platform.getName() << "\""

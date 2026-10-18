@@ -19,7 +19,7 @@ auto main(int argc, char *argv[]) -> int {
     const auto opt = ParseCLI(argc, argv);
     const InpOptions inp = ParseInpFile(opt.input_file);
 
-    OpenMM::Platform &platform = SetupPlatform(opt.platform_name);
+    OpenMM::Platform &platform = SetupPlatform(opt.platform_name, opt.threads);
     std::cout << "\n" << std::flush;
 
     std::cout << "-------  OpenMM System Built Up  -------" << std::endl;

@@ -13,8 +13,10 @@ ROOT=$(cd "$(dirname "$0")/.."; pwd)
 MAIN="${MAIN:-$ROOT/release/main-nucleic}"
 CLIENT="${CLIENT:-$ROOT/release/client-nucleic}"
 
-# ---- 按算例修改 ----
 MODE=--md                     # --md 或 --sp；--md 要求 inp 里 steps > 0
+PLAT=CPU                      # main 的 OpenMM 平台：CPU 上其他力走多线程，MLP 力走 Reference kernel
+THREADS=8                     # CPU 平台线程数，与 SLURM 的 --cpus-per-task 对齐；<=0 用 OpenMM 默认
+
 INPUT=input.inp
 STRUCT=(struct.pdb)          # 一个结构文件，或 (mol.parm7 mol.rst7)
 TRAJ=traj.dcd                 # .dcd / .xyz / .extxyz
@@ -35,7 +37,7 @@ echo "workdir: $(pwd)"
 echo "main:    $MAIN"
 echo "client:  $CLIENT"
 
-"$MAIN" "$MODE" -i "$INPUT" -s "${STRUCT[@]}" -t "$TRAJ" -r "$RESTART" > log 2>&1 &
+"$MAIN" "$MODE" -p "$PLAT" -j "$THREADS" -i "$INPUT" -s "${STRUCT[@]}" -t "$TRAJ" -r "$RESTART" > log 2>&1 &
 main_pid=$!
 sleep 5
 if ! kill -0 "$main_pid" 2>/dev/null; then
