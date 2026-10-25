@@ -188,7 +188,10 @@ inline auto FindPythonHome(const std::string &override_home) -> std::string {
 // 只允许构造一次本类.
 class EmbeddedPython {
   public:
-    explicit EmbeddedPython(const std::string &home) {
+    // extra_source: 附加的驱动脚本 (如 TinkerFiles 入口), 在 kDriverSource
+    // 之后执行, 函数同样进入 __main__ 命名空间供 Call 调用.
+    explicit EmbeddedPython(const std::string &home,
+                            const char *extra_source = nullptr) {
         PyConfig config;
         PyConfig_InitPythonConfig(&config);
         const std::wstring wide_home(home.begin(), home.end());
@@ -219,6 +222,15 @@ class EmbeddedPython {
         if (!exec_result) {
             PyErr_Print();
             throw std::runtime_error("ERROR: failed to load embedded driver");
+        }
+        if (extra_source != nullptr) {
+            const PyObj extra_result(PyRun_String(extra_source, Py_file_input,
+                                                  main_dict_, main_dict_));
+            if (!extra_result) {
+                PyErr_Print();
+                throw std::runtime_error(
+                    "ERROR: failed to load extra embedded driver");
+            }
         }
     }
 

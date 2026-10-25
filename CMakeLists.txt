@@ -73,7 +73,11 @@ if(BUILD_MAIN)
             ${CMAKE_CURRENT_SOURCE_DIR}/src)
         target_link_libraries(${main_target} PRIVATE
             OpenMM::OpenMM mlpforce)
-        if(main_target STREQUAL "main-nucleic")
+        # AMOEBA 力场的 Force 类定义与序列化代理在插件库里
+        if(TARGET OpenMM::OpenMMAmoeba)
+            target_link_libraries(${main_target} PRIVATE OpenMM::OpenMMAmoeba)
+        endif()
+        if(main_target MATCHES "^main-")
             target_link_libraries(${main_target} PRIVATE
                 Python3::Python Threads::Threads ${CMAKE_DL_LIBS})
         endif()

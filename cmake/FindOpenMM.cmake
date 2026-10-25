@@ -46,5 +46,16 @@ if(OpenMM_FOUND)
         INTERFACE_INCLUDE_DIRECTORIES "${OpenMM_INCLUDE_DIRS}"
     )
 
+    # AMOEBA/Drude 插件库: Force 类定义与 XML 序列化代理在
+    # libOpenMMAmoeba / libOpenMMDrude 里, 用到时链对应 target
+    foreach(_plugin Amoeba Drude)
+        if(OpenMM${_plugin}_LIBRARY)
+            add_library(OpenMM::OpenMM${_plugin} UNKNOWN IMPORTED)
+            set_target_properties(OpenMM::OpenMM${_plugin} PROPERTIES
+                IMPORTED_LOCATION "${OpenMM${_plugin}_LIBRARY}"
+                INTERFACE_LINK_LIBRARIES OpenMM::OpenMM)
+        endif()
+    endforeach()
+
     message(STATUS "Found OpenMM: ${OpenMM_LIBRARY} (Version ${OpenMM_VERSION})")
 endif()
