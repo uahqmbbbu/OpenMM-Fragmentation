@@ -1,8 +1,8 @@
 #! /usr/bin/bash
 # 编译入口。main 与 client 是同一个 CMake 工程里由开关隔离的两个目标:
-# 配 main 不需要 libtorch 环境, 配 client 不需要 OpenMM/Python 环境。
+# 配 main 只需要 OpenMM C++ 环境, 配 client 不需要 OpenMM/Python 环境。
 # 用法:
-#   ./compile.sh main     只编 main-nucleic  (OpenMM + 内嵌 Python)
+#   ./compile.sh main     只编 main-nucleic  (XML-only OpenMM)
 #   ./compile.sh client   只编 client-nucleic (只链 libtorch)
 #   ./compile.sh all      两个都编 (默认)
 
@@ -26,7 +26,7 @@ fi
 
 build_main() {
     printf "Before compile main, please check listed env available:
-CONDA_PREFIX (with openmm + python dev files)
+CONDA_PREFIX (with OpenMM C++ headers and libraries)
 CC
 CXX\n"
 
@@ -42,8 +42,7 @@ CXX\n"
         -D CMAKE_C_COMPILER=$CC \
         -D CMAKE_CXX_COMPILER=$CXX \
         -D CMAKE_BUILD_TYPE=Release \
-        -D CMAKE_CXX_FLAGS_RELEASE="-O2 -march=native -fopenmp" \
-        -D Python3_ROOT_DIR=$CONDA_PREFIX
+        -D CMAKE_CXX_FLAGS_RELEASE="-O2 -march=native -fopenmp"
     make -j
     make install
     cd ..

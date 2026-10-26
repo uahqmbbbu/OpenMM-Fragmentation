@@ -10,7 +10,7 @@
 cmake_minimum_required(VERSION 3.12)
 project(OpenMMMLP LANGUAGES CXX)
 
-option(BUILD_MAIN "Build main-nucleic (OpenMM + embedded Python)" ON)
+option(BUILD_MAIN "Build main-nucleic (XML-only OpenMM)" ON)
 option(BUILD_CLIENT "Build client-nucleic (libtorch only)" ON)
 if(NOT BUILD_MAIN AND NOT BUILD_CLIENT)
     message(FATAL_ERROR "nothing to build: BUILD_MAIN and BUILD_CLIENT are both OFF")
@@ -29,65 +29,27 @@ endif(APPLE)
 find_package(Threads REQUIRED)
 
 # ----------------------------------------------------------------------------
-# main-nucleic: OpenMM 主程序 + MLP 插件 (mlpforce 静态库)
+# main-nucleic: XML-only OpenMM 主程序
 # ----------------------------------------------------------------------------
 if(BUILD_MAIN)
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
     find_package(OpenMM REQUIRED)
 
-    # main-nucleic 通过内嵌 CPython 调用 openmm.app 生成 XML, 需要 Python 开发库
-    set(Python3_FIND_STRATEGY LOCATION)
-    if(NOT Python3_ROOT_DIR AND DEFINED ENV{CONDA_PREFIX})
-        set(Python3_ROOT_DIR "$ENV{CONDA_PREFIX}" CACHE PATH
-            "Hint for finding the conda env Python")
+    add_executable(main-nucleic ${CMAKE_CURRENT_SOURCE_DIR}/src/main-nucleic.cpp)
+    target_include_directories(main-nucleic PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(main-nucleic PRIVATE
+        OpenMM::OpenMM Threads::Threads ${CMAKE_DL_LIBS})
+    if(TARGET OpenMM::OpenMMAmoeba)
+        target_link_libraries(main-nucleic PRIVATE OpenMM::OpenMMAmoeba)
+        target_compile_definitions(main-nucleic PRIVATE OPENMM_HAS_AMOEBA)
     endif()
-    find_package(Python3 COMPONENTS Development REQUIRED)
-
-    # MLP 插件: 共享内存通道 Force (静态库, 直连进可执行文件)
-    find_package(OpenMP)
-    file(GLOB mlpforce_source_files
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/*.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/platforms/reference/*.cpp)
-    add_library(mlpforce STATIC ${mlpforce_source_files})
-    target_include_directories(mlpforce
-        PUBLIC
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
-        PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(mlpforce PUBLIC
-        OpenMM::OpenMM Threads::Threads rt)
-    if(OpenMP_CXX_FOUND)
-        target_link_libraries(mlpforce PUBLIC OpenMP::OpenMP_CXX)
-    endif()
-
-    # 入口程序: src 下除 client-nucleic 外的每个 .cpp 构建一个可执行文件
-    file(GLOB entrance_source_files ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
-    list(REMOVE_ITEM entrance_source_files
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic.cpp)
-
-    foreach(main_src ${entrance_source_files})
-        get_filename_component(main_target ${main_src} NAME_WE)
-        add_executable(${main_target} ${main_src})
-        target_include_directories(${main_target} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/src)
-        target_link_libraries(${main_target} PRIVATE
-            OpenMM::OpenMM mlpforce)
-        # AMOEBA 力场的 Force 类定义与序列化代理在插件库里
-        if(TARGET OpenMM::OpenMMAmoeba)
-            target_link_libraries(${main_target} PRIVATE OpenMM::OpenMMAmoeba)
-        endif()
-        if(main_target MATCHES "^main-")
-            target_link_libraries(${main_target} PRIVATE
-                Python3::Python Threads::Threads ${CMAKE_DL_LIBS})
-        endif()
-        set_target_properties(${main_target} PROPERTIES
-            INSTALL_RPATH "$ORIGIN"
-            DISABLE_PRECOMPILE_HEADERS ON)
-        target_compile_options(${main_target} PRIVATE ${EXTRA_COMPILE_FLAGS})
-        target_link_options(${main_target} PRIVATE ${EXTRA_COMPILE_FLAGS})
-        install(TARGETS ${main_target} DESTINATION release)
-    endforeach(main_src)
+    set_target_properties(main-nucleic PROPERTIES
+        INSTALL_RPATH "$ORIGIN"
+        DISABLE_PRECOMPILE_HEADERS ON)
+    target_compile_options(main-nucleic PRIVATE ${EXTRA_COMPILE_FLAGS})
+    target_link_options(main-nucleic PRIVATE ${EXTRA_COMPILE_FLAGS})
+    install(TARGETS main-nucleic DESTINATION release)
 endif()
 
 # ----------------------------------------------------------------------------

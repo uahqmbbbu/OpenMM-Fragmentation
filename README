@@ -1,34 +1,51 @@
-1. 环境
-conda install \
-python=3.10 \
-gxx_linux-64=12 gcc_linux-64=12 \
-cuda-version=12.1 cuda-nvcc=12.1 cuda-cudart-dev=12.1 cuda-libraries-dev=12.1 cuda-cccl=12.1 libcublas-dev=12.1 libcurand-dev libcusolver-dev libcusparse-dev libcufft-dev \
-openmm cmake \
--c conda-forge -c nvidia/label/cuda-12.1.0
+1. 环境与编译
 
-pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cu121
-# 主要用pip安装torch
-# conda install pytorch==2.4.1 pytorch-cuda=12.1 -c pytorch -c nvidia
+需要 OpenMM >= 8.4（TinkerFiles 路线）、CMake 和 C++17 编译器。
+主程序只读取 OpenMM XML，不内嵌 Python；Python 只用于体系转换脚本。
 
-主程序内嵌这个环境里的 CPython，调用 openmm.app 从结构文件建体系，所以 OpenMM、Python 开发头文件必须来自同一个 conda 环境。client 只链 libtorch，不链 OpenMM。
+./compile.sh main     # 只编 main，需要 CONDA_PREFIX、CC、CXX
+./compile.sh client   # 旧 client 的独立构建入口；新 main 尚未接入 client
+./compile.sh all
 
-2. 编译
-main 和 client 是同一个 CMake 工程（根目录 CMakeLists.txt）里由 BUILD_MAIN /
-BUILD_CLIENT 开关隔离的两个目标：配 main 不需要 libtorch 环境，
-配 client 不需要 OpenMM/Python 环境，产物都装到 release/。
-入口是同一个脚本，用参数选择编哪个：
+2. 从结构生成 OpenMM XML
 
-./compile.sh main     # 只编 main：OpenMM + 内嵌 Python，构建目录 build-main/
-                      # 需要 CONDA_PREFIX（含 openmm 与 python 开发文件）、CC、CXX
-./compile.sh client   # 只编 client：只链 libtorch，构建目录 build-client/
-                      # 不需要 OpenMM 环境，编译器可以与 main 不同
-./compile.sh all      # 两个都编（默认）
+script/prepare_system.py 提供 openmm、amber、amoeba 三个子命令。
+--system 必填，--state 和 --integrator 按需生成。完整和纯核酸体系分别转换；
+核酸不需要 state，main 会从完整 state 按原子选区裁剪初始状态。
 
-client 的 libtorch 查找顺序是 -DLIBTORCH_ROOT、环境变量 LIBTORCH_ROOT、TORCH_HOME，
-最后才是当前 conda 里 pip 安装的 torch；脚本把 TORCH_HOME 传给 LIBTORCH_ROOT。
-找不到 libtorch 会直接报错。
+PDB/PDBx/mmCIF + inp 中的 ff：
 
-3. 运行
-参考 script/exp.inp 书写输入文件。
-script/run.sh 是参考运行脚本。在算例目录下执行，按脚本开头修改输入、结构、轨迹和模型路径。
-先起 main-nucleic，再起 client-nucleic。两边读同一份 inp，用其中的 shm 经共享内存交换坐标和力。
+python script/prepare_system.py openmm full.pdb -i input.inp \
+    --system full-system.xml --state full-state.xml --integrator integrator.xml
+python script/prepare_system.py openmm nucleic.pdb -i input.inp \
+    --system nucleic-system.xml
+
+Amber prmtop（rst7/inpcrd 可省略；此时若要求 state，必须给 --coord State XML）：
+
+python script/prepare_system.py amber full.parm7 full.rst7 -i input.inp \
+    --system full-system.xml --state full-state.xml --integrator integrator.xml
+python script/prepare_system.py amber nucleic.parm7 -i input.inp \
+    --system nucleic-system.xml
+
+AMOEBA/Tinker（XYZ 后跟一个或多个 PRM/KEY，不需要辅助 PDB）：
+
+python script/prepare_system.py amoeba full.xyz amoebanuc17.prm -i input.inp \
+    --system full-system.xml --state full-state.xml --integrator integrator.xml
+python script/prepare_system.py amoeba nucleic.xyz amoebanuc17.prm -i input.inp \
+    --system nucleic-system.xml
+
+3. 运行 main
+
+inp 的 regions 现在按完整 System 的 1-based 原子序号定义闭区间。
+各区间按书写顺序展开，第 k 个选中原子对应核酸 System 的第 k 个原子。
+选中原子总数必须与核酸粒子数一致，区间不得重叠。
+
+release/main-nucleic \
+    --system full-system.xml nucleic-system.xml \
+    --state full-state.xml --integrator integrator.xml \
+    -i input.inp -p CPU CPU -j 8 8
+
+--state 也可以是完整模拟的 restart.xml。两个 Context 共用积分器配置，
+但持有独立 Integrator；核酸的位置、速度（若有）、时间和周期盒子来自完整 State。
+当前程序分别计算并打印完整/纯核酸 MM 势能，尚未组合新总能量公式、
+加入 MLP、拆分核酸内部长程项或运行 MD。script/run.sh 是上述命令的模板。
