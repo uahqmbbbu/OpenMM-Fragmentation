@@ -6,6 +6,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "cli-main.h"
@@ -55,6 +56,7 @@ struct PreparedSystems {
     PreparedContext full;
     PreparedContext solute;
     std::vector<int> solute_to_full;
+    std::vector<std::pair<int, int>> solute_regions;
 };
 
 inline void ApplyFullState(OpenMM::Context &context,
@@ -104,11 +106,14 @@ inline auto PrepareSystems(const CliOptions &opt, const InpOptions &inp)
     registerAmoebaSerializationProxies();
 #endif
 
-    const auto full_system = LoadXml<OpenMM::System>(opt.system_files[0]);
-    const auto solute_system = LoadXml<OpenMM::System>(opt.system_files[1]);
-    const auto integrator = LoadXml<OpenMM::Integrator>(opt.integrator_file);
-    const auto full_state = LoadXml<OpenMM::State>(opt.state_file);
+    PreparedSystems prepared;
+    prepared.full.system = LoadXml<OpenMM::System>(opt.system_files[0]);
+    prepared.solute.system = LoadXml<OpenMM::System>(opt.system_files[1]);
+    prepared.full.integrator = LoadXml<OpenMM::Integrator>(opt.integrator_file);
+    prepared.solute.integrator =
+        LoadXml<OpenMM::Integrator>(opt.integrator_file);
 
+    const auto full_state = LoadXml<OpenMM::State>(opt.state_file);
     const int full_atoms = prepared.full.system->getNumParticles();
     const int solute_atoms = prepared.solute.system->getNumParticles();
     if (static_cast<int>(full_state->getPositions().size()) != full_atoms) {
@@ -116,13 +121,9 @@ inline auto PrepareSystems(const CliOptions &opt, const InpOptions &inp)
             "ERROR: full State and System have different particle counts");
     }
 
-    PreparedSystems prepared;
-    prepared.full.system = full_system;
-    prepared.solute.system = solute_system;
-    prepared.full.integrator = integrator;
-    prepared.solute.integrator = integrator;
-
-    prepared.solute_to_full = ParseAtomRegions(inp, full_atoms, solute_atoms);
+    auto selection = ParseAtomRegions(inp, full_atoms, solute_atoms);
+    prepared.solute_to_full = std::move(selection.solute_to_full);
+    prepared.solute_regions = std::move(selection.solute_regions);
 
     auto &full_platform = SetupPlatform(opt.platform_names[0], opt.threads[0],
                                         opt.cuda_device[0]);

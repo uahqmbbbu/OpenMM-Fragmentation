@@ -7,6 +7,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct InpOptions {
@@ -44,9 +45,8 @@ struct InpOptions {
     }
 
     [[nodiscard]] static auto Lower(std::string value) -> std::string {
-        std::transform(value.begin(), value.end(), value.begin(), [](unsigned_char c) {
-            return std::tolower(c);
-        });
+        std::transform(value.begin(), value.end(), value.begin(),
+                       [](unsigned char c) { return std::tolower(c); });
         return value;
     }
 };
@@ -83,17 +83,17 @@ inline auto ParseInpFile(const std::string &path) -> InpOptions {
         body += line;
         body += '\n';
     }
-    
+
     std::replace(body.begin(), body.end(), ',', '\n');
-    body.erase(std::remove_if(body.begin(), body.end(), [](char c) {
-                   return c == ' ' || c == '\t' || c == '\r';
-               }),
+    body.erase(std::remove_if(
+                   body.begin(), body.end(),
+                   [](char c) { return c == ' ' || c == '\t' || c == '\r'; }),
                body.end());
 
     InpOptions options;
     for (const auto &entry : Split(body, '\n')) {
         if (entry.empty()) { continue; }
-        
+
         const auto equal_pos = entry.find('=');
         if (equal_pos == std::string::npos) {
             throw std::runtime_error("ERROR: bad option in inp file: " + entry);
@@ -104,23 +104,26 @@ inline auto ParseInpFile(const std::string &path) -> InpOptions {
     return options;
 }
 
+struct AtomRegionSelection {
+    std::vector<int> solute_to_full;
+    std::vector<std::pair<int, int>> solute_regions;
+};
+
 inline auto ParseAtomRegions(const InpOptions &inp, int full_atoms,
-                             int solute_atoms) -> std::vector<int> {
+                             int solute_atoms) -> AtomRegionSelection {
     const int region_count = inp.GetInt("regions", 0);
     if (region_count <= 0) {
         throw std::runtime_error("ERROR: regions must be a positive integer");
     }
 
-    std::vector<int> full_to_solute(full_atoms, -1);
-    std::vector<int> solute_to_full;
+    AtomRegionSelection selection;
     std::set<int> selected;
-    
     for (int region = 1; region <= region_count; ++region) {
         const std::string key = "region" + std::to_string(region);
         const auto &bounds = inp.Get(key);
         if (bounds.size() != 2) {
-            throw std::runtime_error(
-                "ERROR: " + key + " must contain begin;end atom indices");
+            throw std::runtime_error("ERROR: " + key +
+                                     " must contain begin;end atom indices");
         }
 
         std::size_t begin_size = 0;
@@ -133,7 +136,7 @@ inline auto ParseAtomRegions(const InpOptions &inp, int full_atoms,
         } catch (const std::exception &) {
             throw std::runtime_error("ERROR: invalid atom indices in " + key);
         }
-        
+
         if (begin_size != bounds[0].size() || end_size != bounds[1].size() ||
             begin < 1 || end < begin || end > full_atoms) {
             throw std::runtime_error(
@@ -141,21 +144,28 @@ inline auto ParseAtomRegions(const InpOptions &inp, int full_atoms,
                 std::to_string(full_atoms) + " atoms");
         }
 
+        const int region_begin =
+            selection.solute_to_full.empty()
+                ? 0
+                : static_cast<int>(selection.solute_to_full.size());
         for (int atom = begin - 1; atom < end; ++atom) {
             if (!selected.insert(atom).second) {
-                throw std::runtime_error("ERROR: duplicate full atom in regions: " +
-                                         std::to_string(atom + 1));
+                throw std::runtime_error(
+                    "ERROR: duplicate full atom in regions: " +
+                    std::to_string(atom + 1));
             }
-            const int solute_atom = static_cast<int>(solute_to_full.size());
-            full_to_solute[atom] = solute_atom;
-            solute_to_full.push_back(atom);
+            selection.solute_to_full.push_back(atom);
         }
+        selection.solute_regions.emplace_back(
+            region_begin,
+            static_cast<int>(selection.solute_to_full.size()) - 1);
     }
 
-    if (static_cast<int>(solute_to_full.size()) != solute_atoms) {
+    if (static_cast<int>(selection.solute_to_full.size()) != solute_atoms) {
         throw std::runtime_error(
-            "ERROR: regions select " + std::to_string(solute_to_full.size()) +
+            "ERROR: regions select " +
+            std::to_string(selection.solute_to_full.size()) +
             " atoms, but solute System has " + std::to_string(solute_atoms));
     }
-    return solute_to_full;
+    return selection;
 }
