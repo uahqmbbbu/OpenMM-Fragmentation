@@ -8,7 +8,12 @@
 namespace MLPipc::server {
 
 auto Create(const std::string &name, u32 num_atoms, const void *frags_data,
-            std::size_t frags_size) -> std::unique_ptr<Channel> {
+            std::size_t frags_size, const std::vector<int> &atomic_numbers)
+    -> std::unique_ptr<Channel> {
+    if (atomic_numbers.size() != num_atoms) {
+        throw std::runtime_error(
+            "MLP shm: atomic number count does not match atom count");
+    }
     auto ch = std::make_unique<Channel>();
     ch->is_server = true;
     ch->name = shm::NormalizeName(name);
@@ -29,13 +34,20 @@ auto Create(const std::string &name, u32 num_atoms, const void *frags_data,
     h->flags = 0;
     h->energy = 0.0;
     std::memcpy(ch->data, frags_data, frags_size);
+    auto *atomic_numbers_destination =
+        reinterpret_cast<char *>(ch->data) + frags_size;
+    std::memcpy(atomic_numbers_destination, atomic_numbers.data(),
+                atomic_numbers.size() * sizeof(int));
     h->frags_size.store(frags_size, std::memory_order_release);
     return ch;
 }
 
 auto Create(const std::string &name, u32 num_atoms,
-            const std::vector<char> &frags_blob) -> std::unique_ptr<Channel> {
-    return Create(name, num_atoms, frags_blob.data(), frags_blob.size());
+            const std::vector<char> &frags_blob,
+            const std::vector<int> &atomic_numbers)
+    -> std::unique_ptr<Channel> {
+    return Create(name, num_atoms, frags_blob.data(), frags_blob.size(),
+                  atomic_numbers);
 }
 
 auto WaitClientReady(Channel &ch, long timeout_ms) -> bool {

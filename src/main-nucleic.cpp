@@ -1,6 +1,10 @@
+#include <array>
+#include <cmath>
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
+#include <vector>
 
 #include "ModifyForce.h"
 
@@ -12,6 +16,26 @@
 #include "system-prepare.h"
 
 extern "C" void registerReferenceModifyKernelFactories();
+
+namespace {
+
+struct ElementMass {
+    double mass;
+    int atomic_number;
+};
+
+constexpr std::array<ElementMass, 6> kElementMasses{{
+    {1.008, 1},
+    {12.011, 6},
+    {14.007, 7},
+    {15.999, 8},
+    {30.974, 15},
+    {32.06, 16},
+}};
+
+auto AtomicNumberFromMass(double mass, int atom) -> int;
+
+} // namespace
 
 auto main(int argc, char *argv[]) -> int {
     std::ios_base::sync_with_stdio(false);
@@ -34,11 +58,17 @@ auto main(int argc, char *argv[]) -> int {
     NucleicFragment fragment(*nucleic.system, nuc_regions);
     fragment.Initialize();
 
+    std::vector<int> atomic_numbers(nucleic.system->getNumParticles());
+    for (int atom = 0; atom < nucleic.system->getNumParticles(); ++atom) {
+        atomic_numbers[atom] =
+            AtomicNumberFromMass(nucleic.system->getParticleMass(atom), atom);
+    }
+
     const auto frags_blob = frag_ser::Serialize(fragment.frags);
     const std::string shm_name = inp.GetOne("shm", "mlp0");
     auto channel = MLPipc::server::Create(
         shm_name, static_cast<MLPipc::u32>(nucleic.system->getNumParticles()),
-        frags_blob);
+        frags_blob, atomic_numbers);
 
     registerReferenceModifyKernelFactories();
     const auto initial_full_state = full.context->getState(
@@ -59,3 +89,25 @@ auto main(int argc, char *argv[]) -> int {
               << full_energy.getPotentialEnergy() << std::endl;
     return 0;
 }
+
+namespace {
+
+auto AtomicNumberFromMass(double mass, int atom) -> int {
+    int atomic_number = 0;
+    double nearest = HUGE_VAL;
+    for (const auto &element : kElementMasses) {
+        const double distance = std::abs(mass - element.mass);
+        if (distance < nearest) {
+            nearest = distance;
+            atomic_number = element.atomic_number;
+        }
+    }
+    if (nearest > 0.05) {
+        throw std::runtime_error(
+            "MLP main: cannot infer atomic number from mass " +
+            std::to_string(mass) + " at solute atom " + std::to_string(atom));
+    }
+    return atomic_number;
+}
+
+} // namespace

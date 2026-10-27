@@ -40,15 +40,21 @@ inp 的 regions 现在按完整 System 的 1-based 原子序号定义闭区间�
 各区间按书写顺序展开，第 k 个选中原子对应核酸 System 的第 k 个原子。
 选中原子总数必须与核酸粒子数一致，区间不得重叠。shm 指定通道名，缺省 mlp0。
 
-release/client-nucleic -i input.inp
+release/client-nucleic -i input.inp -m model.pt \
+    --model-kind mace --device cpu --precision fp32 --batch 8
 
 release/main-nucleic \
     --system full-system.xml nucleic-system.xml \
     --state full-state.xml --integrator integrator.xml \
     -i input.inp -p Reference Reference -j 8 8
 
-client 会先等 main 创建通道，因此两个进程的启动顺序不限。main 一次性发送
-frags，之后每次 ModifyForce 求值发送纯核酸坐标；client 当前只反序列化 frags、
-接收坐标并返回零能量/零力，尚未接入模型推理。--state 也可以是 restart.xml。
-两个 Context 共用积分器配置但持有独立 Integrator；核酸的位置、速度（若有）、
-时间和周期盒子来自完整 State。当前尚未组合新总能量公式或运行 MD。
+client 会先等 main 创建通道，因此两个进程的启动顺序不限。model-kind 支持
+mace 和 mace-les，device 可设为 cpu、cuda:0 等，precision 支持 fp32/fp64。
+模型必须是带 r_max 和 atomic_numbers 属性的 TorchScript MACE/MACE-LES。
+main 从 solute System 的粒子质量推断原子序数（目前支持 H/C/N/O/P/S），
+与 frags 一起通过共享内存的初始化区发送；client 读取后即可复用该区传递坐标/力。
+client 加载模型并完成输入缓存后才通知 main ready，之后每次 ModifyForce 求值
+执行碎片推理，按主碎片/重叠碎片符号组合能量，并将帽氢力回传到实原子。
+--state 也可以是 restart.xml。两个 Context 共用积分器配置但持有独立 Integrator；
+核酸的位置、速度（若有）、时间和周期盒子来自完整 State。当前尚未加入 MM
+扣除项、组合新总能量公式或运行 MD。

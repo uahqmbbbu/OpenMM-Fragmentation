@@ -6,49 +6,84 @@
 
 #include "CLI11.hpp"
 #include "fragment/serialize.h"
+#include "infer/infer.h"
+#include "infer/input_builder.h"
 #include "inp.h"
 #include "ipc/shm_channel.h"
 
 auto main(int argc, char *argv[]) -> int {
     std::string input_file;
-    CLI::App app{"MLP client: receive fragments and coordinates over shm"};
+    std::string model_path;
+    std::string model_kind{"mace"};
+    std::string device{"cpu"};
+    std::string precision{"fp32"};
+    int batch_size{8};
+
+    CLI::App app{"MLP client: receive fragments and run model inference"};
     app.add_option("-i,--input", input_file,
                    "inp file, the same one passed to main-nucleic")
         ->required();
+    app.add_option("-m,--model", model_path, "TorchScript model")->required();
+    app.add_option("--model-kind", model_kind, "model kind: mace or mace-les");
+    app.add_option("--device", device, "torch device: cpu, cuda:0, ...");
+    app.add_option("--precision", precision, "model dtype: fp32 or fp64");
+    app.add_option("--batch", batch_size, "structures per forward");
     app.parse(argc, argv);
 
     const InpOptions inp = ParseInpFile(input_file);
     const std::string channel_name = inp.GetOne("shm", "mlp0");
     auto ch = MLPipc::client::Attach(channel_name);
 
-    std::vector<char> frags_blob(ch->header->frags_size.load());
-    std::memcpy(frags_blob.data(), ch->frags, frags_blob.size());
+    const std::size_t frags_size = ch->header->frags_size.load();
+    std::vector<char> frags_blob(frags_size);
+    std::memcpy(frags_blob.data(), ch->frags, frags_size);
     const auto frags = frag_ser::Deserialize(frags_blob);
+
+    std::vector<int> atomic_numbers(ch->header->num_atoms);
+    const auto *atomic_numbers_data =
+        static_cast<const char *>(ch->frags) + frags_size;
+    std::memcpy(atomic_numbers.data(), atomic_numbers_data,
+                atomic_numbers.size() * sizeof(int));
+
+    ModelInputBuilder builder;
+    builder.Build(frags, atomic_numbers);
+    Inferencer inferencer(ParseModelKind(model_kind), model_path, device,
+                          precision, batch_size);
+    inferencer.Prepare(builder.input);
     ch->MarkReady();
 
     std::cout << "MLP client attached: /dev/shm" << ch->name << " ("
               << ch->header->num_atoms << " atoms, " << frags.size()
-              << " fragments)" << std::endl;
+              << " fragments, " << builder.input.z.size() << " model atoms)"
+              << std::endl;
+    std::cout << "model " << model_kind << ", r_max " << inferencer.r_max
+              << " A, " << precision << ", batch " << batch_size
+              << ", device " << device << std::endl;
 
+    std::vector<double> positions(3 * atomic_numbers.size());
     bool first_request = true;
     while (MLPipc::client::WaitRequest(*ch)) {
         auto &channel = *ch;
-        const std::size_t n3 = 3 * static_cast<std::size_t>(
-                                       channel.header->num_atoms);
-        if (first_request) {
-            std::cout << "Received " << n3 << " coordinate values";
-            if (n3 >= 3) {
-                std::cout << ", first atom (" << channel.data[0] << ", "
-                          << channel.data[1] << ", " << channel.data[2] << ")";
+        const bool want_energy =
+            (channel.header->flags & MLPipc::kFlagEnergy) != 0;
+        const bool want_forces =
+            (channel.header->flags & MLPipc::kFlagForces) != 0;
+        if (want_energy || want_forces) {
+            std::copy_n(channel.data, positions.size(), positions.data());
+            builder.Update(positions.data());
+            const ModelOutput output = inferencer.Forward(builder.input);
+            const double energy = CombineFragmentOutput(
+                builder, output, positions.data(), want_forces, channel.data);
+            if (want_energy) { channel.header->energy = energy; }
+            if (first_request) {
+                std::cout << "First inference completed";
+                if (want_energy) {
+                    std::cout << ", MLP energy " << energy << " kJ/mol";
+                }
+                std::cout << std::endl;
             }
-            std::cout << std::endl;
-            first_request = false;
         }
-
-        channel.header->energy = 0.0;
-        if ((channel.header->flags & MLPipc::kFlagForces) != 0) {
-            std::fill(channel.data, channel.data + n3, 0.0);
-        }
+        first_request = false;
         MLPipc::client::Respond(channel);
     }
 

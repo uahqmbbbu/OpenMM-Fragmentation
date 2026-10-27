@@ -33,7 +33,8 @@ constexpr u64 DataOffset = sizeof(Header);
 
 constexpr auto TotalSize(u32 num_atoms, u64 frags_size) -> u64 {
     const u64 posforce = 3 * static_cast<u64>(num_atoms) * sizeof(double);
-    return DataOffset + (frags_size > posforce ? frags_size : posforce);
+    const u64 initial = frags_size + num_atoms * sizeof(int);
+    return DataOffset + (initial > posforce ? initial : posforce);
 }
 
 struct Channel {
@@ -69,9 +70,12 @@ auto Unmap(void *ptr, std::size_t size) -> void;
 
 namespace server {
 auto Create(const std::string &name, u32 num_atoms, const void *frags_data,
-            std::size_t frags_size) -> std::unique_ptr<Channel>;
+            std::size_t frags_size, const std::vector<int> &atomic_numbers)
+    -> std::unique_ptr<Channel>;
 auto Create(const std::string &name, u32 num_atoms,
-            const std::vector<char> &frags_blob) -> std::unique_ptr<Channel>;
+            const std::vector<char> &frags_blob,
+            const std::vector<int> &atomic_numbers)
+    -> std::unique_ptr<Channel>;
 auto WaitClientReady(Channel &ch, long timeout_ms) -> bool;
 auto Request(Channel &ch, const double *positions, bool want_energy,
              bool want_forces) -> void;

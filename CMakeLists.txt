@@ -192,6 +192,8 @@ if(BUILD_CLIENT)
         "${LIBTORCH_INCLUDE_DIR}/torch/csrc/api/include")
     add_executable(client-nucleic
         ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/input_builder.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/infer.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_os.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_channel.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_client.cpp)

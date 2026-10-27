@@ -12,8 +12,8 @@ auto Modify::ReferenceModifyKernel::initialize(const OpenMM::System &system,
     solute_context = &force.getSoluteContext();
     channel = &force.getChannel();
 
-    if (static_cast<MLPipc::u32>(
-            solute_context->getSystem().getNumParticles()) !=
+    const auto &solute_system = solute_context->getSystem();
+    if (static_cast<MLPipc::u32>(solute_system.getNumParticles()) !=
         channel->header->num_atoms) {
         throw OpenMM::OpenMMException(
             "ModifyForce: solute atom count does not match shm channel");

@@ -1,0 +1,155 @@
+#include "infer/input_builder.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <stdexcept>
+#include <utility>
+
+namespace {
+
+auto ReadXYZ(const double *positions, int atom) -> std::array<double, 3> {
+    const auto offset = 3 * static_cast<std::size_t>(atom);
+    return {positions[offset], positions[offset + 1], positions[offset + 2]};
+}
+
+auto AddForce(double *forces, int atom, double x, double y, double z) -> void {
+    const auto offset = 3 * static_cast<std::size_t>(atom);
+    forces[offset] += x;
+    forces[offset + 1] += y;
+    forces[offset + 2] += z;
+}
+
+} // namespace
+
+auto ModelInputBuilder::Build(const std::vector<FragUnit> &frags,
+                              const std::vector<int> &atomic_numbers) -> void {
+    input.ptr.clear();
+    input.z.clear();
+    input.positions.clear();
+    mfrags.clear();
+    num_atoms = atomic_numbers.size();
+    input.ptr.push_back(0);
+    mfrags.reserve(frags.size());
+
+    for (const auto &unit : frags) {
+        if (unit.atoms.empty()) {
+            throw std::runtime_error("ModelInputBuilder: empty fragment");
+        }
+
+        ModelFrag mfrag;
+        mfrag.sign = unit.type == FragmentType::CHAIN_OVERLAP ? -1 : 1;
+        mfrag.atom_begin = input.ptr.back();
+        mfrag.atoms = unit.atoms;
+        int local = 0;
+
+        for (const int atom : unit.atoms) {
+            if (atom < 0 || static_cast<std::size_t>(atom) >= num_atoms) {
+                throw std::runtime_error(
+                    "ModelInputBuilder: fragment atom index is out of range");
+            }
+            input.z.push_back(atomic_numbers[atom]);
+            ++local;
+        }
+        for (const auto &cap : unit.addh) {
+            for (const int con : cap.con) {
+                mfrag.caps.push_back(
+                    ModelCapH{cap.root, con, cap.blength, local});
+                input.z.push_back(1);
+                ++local;
+            }
+        }
+        input.ptr.push_back(input.ptr.back() + local);
+        mfrags.push_back(std::move(mfrag));
+    }
+    input.positions.assign(3 * input.z.size(), 0.0);
+}
+
+auto ModelInputBuilder::Update(const double *positions) -> void {
+    for (const auto &mfrag : mfrags) {
+        double *destination = input.positions.data() + 3 * mfrag.atom_begin;
+        for (const int atom : mfrag.atoms) {
+            const auto xyz = ReadXYZ(positions, atom);
+            destination[0] = xyz[0];
+            destination[1] = xyz[1];
+            destination[2] = xyz[2];
+            destination += 3;
+        }
+        for (const auto &cap : mfrag.caps) {
+            const auto root = ReadXYZ(positions, cap.root);
+            const auto con = ReadXYZ(positions, cap.con);
+            const double dx = con[0] - root[0];
+            const double dy = con[1] - root[1];
+            const double dz = con[2] - root[2];
+            const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (!(distance > 0.0)) {
+                throw std::runtime_error(
+                    "ModelInputBuilder: cap hydrogen anchors coincide");
+            }
+            const double scale = cap.length / distance;
+            destination[0] = root[0] + dx * scale;
+            destination[1] = root[1] + dy * scale;
+            destination[2] = root[2] + dz * scale;
+            destination += 3;
+        }
+    }
+}
+
+auto CombineFragmentOutput(const ModelInputBuilder &builder,
+                           const ModelOutput &output, const double *positions,
+                           bool want_forces, double *forces) -> double {
+    if (output.energy.size() != builder.mfrags.size() ||
+        output.forces.size() != builder.input.positions.size()) {
+        throw std::runtime_error(
+            "CombineFragmentOutput: model output size does not match input");
+    }
+
+    double energy = 0.0;
+    if (want_forces) {
+        if (forces == nullptr) {
+            throw std::runtime_error("CombineFragmentOutput: null force output");
+        }
+        std::fill(forces, forces + 3 * builder.num_atoms, 0.0);
+    }
+
+    for (std::size_t index = 0; index < builder.mfrags.size(); ++index) {
+        const auto &mfrag = builder.mfrags[index];
+        const double factor = mfrag.sign;
+        energy += factor * output.energy[index];
+        if (!want_forces) { continue; }
+
+        const double *fragment_forces =
+            output.forces.data() + 3 * mfrag.atom_begin;
+        for (std::size_t atom = 0; atom < mfrag.atoms.size(); ++atom) {
+            AddForce(forces, mfrag.atoms[atom],
+                     factor * fragment_forces[3 * atom],
+                     factor * fragment_forces[3 * atom + 1],
+                     factor * fragment_forces[3 * atom + 2]);
+        }
+
+        for (const auto &cap : mfrag.caps) {
+            const auto root = ReadXYZ(positions, cap.root);
+            const auto con = ReadXYZ(positions, cap.con);
+            const double dx = con[0] - root[0];
+            const double dy = con[1] - root[1];
+            const double dz = con[2] - root[2];
+            const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const double ux = dx / distance;
+            const double uy = dy / distance;
+            const double uz = dz / distance;
+            const double *cap_force =
+                fragment_forces + 3 * static_cast<std::ptrdiff_t>(cap.local);
+            const double fx = factor * cap_force[0];
+            const double fy = factor * cap_force[1];
+            const double fz = factor * cap_force[2];
+            const double projection = ux * fx + uy * fy + uz * fz;
+            const double scale = cap.length / distance;
+            const double tx = scale * (fx - ux * projection);
+            const double ty = scale * (fy - uy * projection);
+            const double tz = scale * (fz - uz * projection);
+            AddForce(forces, cap.con, tx, ty, tz);
+            AddForce(forces, cap.root, fx - tx, fy - ty, fz - tz);
+        }
+    }
+    return energy;
+}
