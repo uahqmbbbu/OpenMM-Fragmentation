@@ -36,6 +36,9 @@ if(BUILD_MAIN)
     find_package(OpenMM REQUIRED)
 
     add_library(modifyforce STATIC
+        src/ipc/shm_os.cpp
+        src/ipc/shm_channel.cpp
+        src/ipc/shm_server.cpp
         src/openmmapi/ModifyForce.cpp
         src/openmmapi/ModifyImpl.cpp
         src/platforms/reference/ReferenceModifyKernel.cpp
@@ -49,7 +52,7 @@ if(BUILD_MAIN)
     target_include_directories(main-nucleic PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(main-nucleic PRIVATE
-        modifyforce Threads::Threads ${CMAKE_DL_LIBS})
+        modifyforce Threads::Threads rt ${CMAKE_DL_LIBS})
     if(TARGET OpenMM::OpenMMAmoeba)
         target_link_libraries(main-nucleic PRIVATE OpenMM::OpenMMAmoeba)
         target_compile_definitions(main-nucleic PRIVATE OPENMM_HAS_AMOEBA)
@@ -188,7 +191,10 @@ if(BUILD_CLIENT)
         "${LIBTORCH_INCLUDE_DIR}"
         "${LIBTORCH_INCLUDE_DIR}/torch/csrc/api/include")
     add_executable(client-nucleic
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic.cpp)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_os.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_channel.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_client.cpp)
     target_include_directories(client-nucleic PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
     # libtorch 头按 SYSTEM 包含: 第三方头的警告不进我们的编译与 clang-tidy 输出

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "ModifyKernel.h"
+#include "ipc/shm_channel.h"
 
 namespace Modify {
 class ReferenceModifyKernel : public ModifyKernel {
@@ -18,11 +19,14 @@ class ReferenceModifyKernel : public ModifyKernel {
 
   private:
     OpenMM::Context *solute_context{nullptr};
-    std::vector<double> current_pos;
+    MLPipc::Channel *channel{nullptr};
+    long timeout_ms{300000};
 
     double energy_amoeba{0.0};
     std::vector<OpenMM::Vec3> forces_amoeba;
     bool use_amoeba;
     std::vector<double> ind_dipoles;
+
+    std::vector<double> current_pos;
 };
 } // namespace Modify

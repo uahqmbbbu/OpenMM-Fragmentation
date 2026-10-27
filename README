@@ -4,7 +4,7 @@
 主程序只读取 OpenMM XML，不内嵌 Python；Python 只用于体系转换脚本。
 
 ./compile.sh main     # 只编 main，需要 CONDA_PREFIX、CC、CXX
-./compile.sh client   # 旧 client 的独立构建入口；新 main 尚未接入 client
+./compile.sh client   # 只编共享内存 client，需要 LIBTORCH_ROOT/TORCH_HOME
 ./compile.sh all
 
 2. 从结构生成 OpenMM XML
@@ -34,18 +34,21 @@ python script/prepare_system.py amoeba full.xyz amoebanuc17.prm -i input.inp \
 python script/prepare_system.py amoeba nucleic.xyz amoebanuc17.prm -i input.inp \
     --system nucleic-system.xml
 
-3. 运行 main
+3. 运行 main/client
 
 inp 的 regions 现在按完整 System 的 1-based 原子序号定义闭区间。
 各区间按书写顺序展开，第 k 个选中原子对应核酸 System 的第 k 个原子。
-选中原子总数必须与核酸粒子数一致，区间不得重叠。
+选中原子总数必须与核酸粒子数一致，区间不得重叠。shm 指定通道名，缺省 mlp0。
+
+release/client-nucleic -i input.inp
 
 release/main-nucleic \
     --system full-system.xml nucleic-system.xml \
     --state full-state.xml --integrator integrator.xml \
-    -i input.inp -p CPU CPU -j 8 8
+    -i input.inp -p Reference Reference -j 8 8
 
---state 也可以是完整模拟的 restart.xml。两个 Context 共用积分器配置，
-但持有独立 Integrator；核酸的位置、速度（若有）、时间和周期盒子来自完整 State。
-当前程序分别计算并打印完整/纯核酸 MM 势能，尚未组合新总能量公式、
-加入 MLP、拆分核酸内部长程项或运行 MD。script/run.sh 是上述命令的模板。
+client 会先等 main 创建通道，因此两个进程的启动顺序不限。main 一次性发送
+frags，之后每次 ModifyForce 求值发送纯核酸坐标；client 当前只反序列化 frags、
+接收坐标并返回零能量/零力，尚未接入模型推理。--state 也可以是 restart.xml。
+两个 Context 共用积分器配置但持有独立 Integrator；核酸的位置、速度（若有）、
+时间和周期盒子来自完整 State。当前尚未组合新总能量公式或运行 MD。

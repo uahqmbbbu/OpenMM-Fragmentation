@@ -2,31 +2,12 @@
 
 #include <array>
 #include <cmath>
-#include <cstdint>
 #include <utility>
 #include <vector>
 
+#include "fragment/types.h"
+
 #include <openmm/System.h>
-
-enum class FragmentType : std::uint8_t {
-    CHAIN_MAIN,
-    CHAIN_OVERLAP,
-    TWO_BODY,
-    THREE_BODY
-};
-
-struct GhostH {
-    int root;
-    std::vector<int> con;
-    double blength;
-};
-
-struct FragUnit {
-    FragmentType type;
-    int region;
-    std::vector<int> atoms;
-    std::vector<GhostH> addh;
-};
 
 class Fragment {
   public:

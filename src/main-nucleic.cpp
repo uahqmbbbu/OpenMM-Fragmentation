@@ -1,11 +1,17 @@
 #include <exception>
 #include <iostream>
+#include <memory>
 
 #include "ModifyForce.h"
+
 #include "cli-main.h"
 #include "fragment/nucleic.h"
+#include "fragment/serialize.h"
 #include "inp.h"
+#include "ipc/shm_channel.h"
 #include "system-prepare.h"
+
+extern "C" void registerReferenceModifyKernelFactories();
 
 auto main(int argc, char *argv[]) -> int {
     std::ios_base::sync_with_stdio(false);
@@ -16,8 +22,8 @@ auto main(int argc, char *argv[]) -> int {
     const auto inp = ParseInpFile(opt.input_file);
     auto prepared = PrepareSystems(opt, inp);
 
-    auto full = std::move(prepared.full);
     auto nucleic = std::move(prepared.solute);
+    auto full = std::move(prepared.full);
     auto nuc2full = std::move(prepared.solute_to_full);
     auto nuc_regions = std::move(prepared.solute_regions);
 
@@ -27,23 +33,25 @@ auto main(int argc, char *argv[]) -> int {
 
     NucleicFragment fragment(*nucleic.system, nuc_regions);
     fragment.Initialize();
-    auto frags = fragment.frags;
 
-    int overlap_count = 0;
-    int cap_count = 0;
-    for (const auto &frag : fragment.frags) {
-        if (frag.type == FragmentType::CHAIN_OVERLAP) { ++overlap_count; }
-        for (const auto &cap : frag.addh) {
-            cap_count += static_cast<int>(cap.con.size());
-        }
-    }
-    std::cout << "Nucleic fragmentation: " << fragment.group2atom.size()
-              << " nucleotides, "
-              << fragment.frags.size() - static_cast<std::size_t>(overlap_count)
-              << " main fragments, " << overlap_count << " overlap fragments, "
-              << cap_count << " cap hydrogens\n";
+    const auto frags_blob = frag_ser::Serialize(fragment.frags);
+    const std::string shm_name = inp.GetOne("shm", "mlp0");
+    auto channel = MLPipc::server::Create(
+        shm_name, static_cast<MLPipc::u32>(nucleic.system->getNumParticles()),
+        frags_blob);
 
-    Modify::ModifyForce modify_force(std::move(nucleic.context));
+    registerReferenceModifyKernelFactories();
+    const auto initial_full_state = full.context->getState(
+        OpenMM::State::Positions | OpenMM::State::Velocities);
+    auto *full_platform = &full.context->getPlatform();
+    full.context.reset();
+
+    auto *modify_force = new Modify::ModifyForce(std::move(nucleic.context),
+                                                 std::move(channel));
+    full.system->addForce(modify_force);
+    full.context = std::make_unique<OpenMM::Context>(
+        *full.system, *full.integrator, *full_platform);
+    ApplyFullState(*full.context, initial_full_state);
 
     const auto full_energy = full.context->getState(OpenMM::State::Positions |
                                                     OpenMM::State::Energy);
