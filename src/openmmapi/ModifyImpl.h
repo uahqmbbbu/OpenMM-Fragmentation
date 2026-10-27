@@ -1,14 +1,14 @@
 #pragma once
 
+#include <map>
+#include <string>
+#include <vector>
+
 #include "ModifyForce.h"
 #include "ModifyKernel.h"
 
 #include <openmm/Kernel.h>
 #include <openmm/internal/ForceImpl.h>
-
-#include <map>
-#include <string>
-#include <vector>
 
 namespace Modify {
 class ModifyImpl : public OpenMM::ForceImpl {

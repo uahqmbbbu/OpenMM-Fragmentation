@@ -40,9 +40,9 @@ if(BUILD_MAIN)
         src/openmmapi/ModifyImpl.cpp
         src/platforms/reference/ReferenceModifyKernel.cpp
         src/platforms/reference/ReferenceModifyKernelFactory.cpp)
-    target_include_directories(modifyforce
-        PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
-        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(modifyforce PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(modifyforce PUBLIC OpenMM::OpenMM)
 
     add_executable(main-nucleic ${CMAKE_CURRENT_SOURCE_DIR}/src/main-nucleic.cpp)

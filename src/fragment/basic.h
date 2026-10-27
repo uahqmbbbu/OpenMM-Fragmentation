@@ -31,8 +31,8 @@ struct FragUnit {
 class Fragment {
   public:
     Fragment(const OpenMM::System &system,
-             std::vector<std::pair<int, int>> regions)
-        : system(system), regions(std::move(regions)) {}
+             const std::vector<std::pair<int, int>> &regions)
+        : system(system), regions(regions) {}
     virtual ~Fragment() = default;
 
     auto Initialize() -> void {

@@ -4,8 +4,6 @@
 #include <openmm/Platform.h>
 #include <openmm/internal/ContextImpl.h>
 
-#include <string>
-
 Modify::ModifyImpl::ModifyImpl(const ModifyForce &owner) : owner(owner) {}
 
 auto Modify::ModifyImpl::initialize(OpenMM::ContextImpl &context) -> void {
@@ -14,18 +12,18 @@ auto Modify::ModifyImpl::initialize(OpenMM::ContextImpl &context) -> void {
         kernel = platform.createKernel(ModifyKernel::Name(), context);
         kernel.getAs<ModifyKernel>().initialize(context.getSystem(), owner);
     } catch (const OpenMM::OpenMMException &ex) {
-        throw OpenMM::OpenMMException(
-            "ModifyForce could not create kernel: " + std::string(ex.what()));
+        throw OpenMM::OpenMMException("ModifyForce could not create kernel: " +
+                                      std::string(ex.what()));
     }
 }
 
 auto Modify::ModifyImpl::calcForcesAndEnergy(OpenMM::ContextImpl &context,
                                              bool includeForces,
-                                             bool includeEnergy,
-                                             int groups) -> double {
+                                             bool includeEnergy, int groups)
+    -> double {
     if ((groups & (1 << owner.getForceGroup())) != 0) {
-        return kernel.getAs<ModifyKernel>().execute(
-            context, includeForces, includeEnergy, groups);
+        return kernel.getAs<ModifyKernel>().execute(context, includeForces,
+                                                    includeEnergy, groups);
     }
     return 0.0;
 }

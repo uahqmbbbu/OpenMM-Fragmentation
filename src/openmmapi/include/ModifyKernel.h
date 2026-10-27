@@ -1,12 +1,12 @@
 #pragma once
 
+#include <string>
+
 #include "ModifyForce.h"
 
 #include <openmm/KernelImpl.h>
 #include <openmm/Platform.h>
 #include <openmm/System.h>
-
-#include <string>
 
 namespace OpenMM {
 class ContextImpl;

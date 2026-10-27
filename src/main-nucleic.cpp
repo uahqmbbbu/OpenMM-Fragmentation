@@ -1,6 +1,7 @@
 #include <exception>
 #include <iostream>
 
+#include "ModifyForce.h"
 #include "cli-main.h"
 #include "fragment/nucleic.h"
 #include "inp.h"
@@ -26,6 +27,7 @@ auto main(int argc, char *argv[]) -> int {
 
     NucleicFragment fragment(*nucleic.system, nuc_regions);
     fragment.Initialize();
+    auto frags = fragment.frags;
 
     int overlap_count = 0;
     int cap_count = 0;
@@ -41,13 +43,11 @@ auto main(int argc, char *argv[]) -> int {
               << " main fragments, " << overlap_count << " overlap fragments, "
               << cap_count << " cap hydrogens\n";
 
+    Modify::ModifyForce modify_force(std::move(nucleic.context));
+
     const auto full_energy = full.context->getState(OpenMM::State::Positions |
                                                     OpenMM::State::Energy);
-    const auto solute_energy = nucleic.context->getState(
-        OpenMM::State::Positions | OpenMM::State::Energy);
     std::cout << "Full MM potential energy: "
               << full_energy.getPotentialEnergy() << std::endl;
-    std::cout << "Solute MM potential energy: "
-              << solute_energy.getPotentialEnergy() << std::endl;
     return 0;
 }

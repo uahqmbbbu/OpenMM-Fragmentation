@@ -1,12 +1,12 @@
-#include "ReferenceModifyKernelFactory.h"
+#include <string>
+#include <utility>
+
 #include "ReferenceModifyKernel.h"
+#include "ReferenceModifyKernelFactory.h"
 
 #include <openmm/OpenMMException.h>
 #include <openmm/Platform.h>
 #include <openmm/reference/ReferencePlatform.h>
-
-#include <string>
-#include <utility>
 
 extern "C" void registerReferenceModifyKernelFactories() {
     for (int i = 0; i < OpenMM::Platform::getNumPlatforms(); ++i) {
