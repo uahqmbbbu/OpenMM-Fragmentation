@@ -35,11 +35,21 @@ if(BUILD_MAIN)
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
     find_package(OpenMM REQUIRED)
 
+    add_library(modifyforce STATIC
+        src/openmmapi/ModifyForce.cpp
+        src/openmmapi/ModifyImpl.cpp
+        src/platforms/reference/ReferenceModifyKernel.cpp
+        src/platforms/reference/ReferenceModifyKernelFactory.cpp)
+    target_include_directories(modifyforce
+        PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(modifyforce PUBLIC OpenMM::OpenMM)
+
     add_executable(main-nucleic ${CMAKE_CURRENT_SOURCE_DIR}/src/main-nucleic.cpp)
     target_include_directories(main-nucleic PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(main-nucleic PRIVATE
-        OpenMM::OpenMM Threads::Threads ${CMAKE_DL_LIBS})
+        modifyforce Threads::Threads ${CMAKE_DL_LIBS})
     if(TARGET OpenMM::OpenMMAmoeba)
         target_link_libraries(main-nucleic PRIVATE OpenMM::OpenMMAmoeba)
         target_compile_definitions(main-nucleic PRIVATE OPENMM_HAS_AMOEBA)
