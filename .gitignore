@@ -1,8 +1,9 @@
 .cache/*
-build-main/*
-release/*
+src.old
 COMMIT_MSG
-compile_commands.json
 exist-env
 test/*
+compile_commands.json
+build-main/*
 build-client/*
+release/*
