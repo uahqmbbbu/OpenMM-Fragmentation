@@ -35,13 +35,13 @@ class NucleicFragment : public Fragment {
             AppendGroup(frag, offset + ii);
             AppendGroup(frag, offset + ii + 1);
             if (ii != 1) {
-                frag.addh.push_back({chain.c3_o3_atoms[ii - 1].o3,
-                                     {chain.c3_o3_atoms[ii - 2].c3},
+                frag.addh.push_back({chain.boundary_atoms[ii - 1].o3,
+                                     {chain.boundary_atoms[ii - 2].c3},
                                      OHLength});
             }
             if (ii != count - 2) {
-                frag.addh.push_back({chain.c3_o3_atoms[ii + 1].c3,
-                                     {chain.c3_o3_atoms[ii + 2].o3},
+                frag.addh.push_back({chain.boundary_atoms[ii + 1].c3,
+                                     {chain.boundary_atoms[ii + 2].o3},
                                      CHLength});
             }
             frags.push_back(std::move(frag));
@@ -51,11 +51,11 @@ class NucleicFragment : public Fragment {
             FragUnit frag{FragmentType::CHAIN_OVERLAP, region, {}, {}};
             AppendGroup(frag, offset + ii);
             AppendGroup(frag, offset + ii + 1);
-            frag.addh.push_back({chain.c3_o3_atoms[ii].o3,
-                                 {chain.c3_o3_atoms[ii - 1].c3},
+            frag.addh.push_back({chain.boundary_atoms[ii].o3,
+                                 {chain.boundary_atoms[ii - 1].c3},
                                  OHLength});
-            frag.addh.push_back({chain.c3_o3_atoms[ii + 1].c3,
-                                 {chain.c3_o3_atoms[ii + 2].o3},
+            frag.addh.push_back({chain.boundary_atoms[ii + 1].c3,
+                                 {chain.boundary_atoms[ii + 2].o3},
                                  CHLength});
             frags.push_back(std::move(frag));
         }
