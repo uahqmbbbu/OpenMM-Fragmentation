@@ -1,4 +1,5 @@
 .cache/*
+.clangd
 src.old
 COMMIT_MSG
 exist-env

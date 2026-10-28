@@ -14,9 +14,11 @@ class ModifyImpl;
 class ModifyForce : public OpenMM::Force {
   public:
     ModifyForce(std::unique_ptr<OpenMM::Context> solute_context,
-                std::unique_ptr<MLPipc::Channel> channel)
+                std::unique_ptr<MLPipc::Channel> channel, double cut_coul = 0.0,
+                double cut_vdwl = 0.0, std::vector<int> solute_to_full = {})
         : solute_context(std::move(solute_context)),
-          channel(std::move(channel)) {}
+          channel(std::move(channel)), cut_coul(cut_coul), cut_vdwl(cut_vdwl),
+          solute_to_full(std::move(solute_to_full)) {}
 
     [[nodiscard]] auto createImpl() const -> OpenMM::ForceImpl * override;
     [[nodiscard]] auto usesPeriodicBoundaryConditions() const -> bool override {
@@ -29,9 +31,17 @@ class ModifyForce : public OpenMM::Force {
     [[nodiscard]] auto getChannel() const -> MLPipc::Channel & {
         return *channel;
     }
+    [[nodiscard]] auto getCutCoul() const -> double { return cut_coul; }
+    [[nodiscard]] auto getCutVdwl() const -> double { return cut_vdwl; }
+    [[nodiscard]] auto getSoluteToFull() const -> const std::vector<int> & {
+        return solute_to_full;
+    }
 
   private:
     std::unique_ptr<OpenMM::Context> solute_context;
     std::unique_ptr<MLPipc::Channel> channel;
+    double cut_coul;
+    double cut_vdwl;
+    std::vector<int> solute_to_full;
 };
 } // namespace Modify

@@ -55,6 +55,7 @@ auto main(int argc, char *argv[]) -> int {
     PrintPreparedSystem("Nucleic", nucleic);
     std::cout << "Mapped solute atoms: " << nuc2full.size() << std::endl;
 
+    // send shm channel to MLP client with frag info
     NucleicFragment fragment(*nucleic.system, nuc_regions);
     fragment.Initialize();
 
@@ -63,8 +64,8 @@ auto main(int argc, char *argv[]) -> int {
         atomic_numbers[atom] =
             AtomicNumberFromMass(nucleic.system->getParticleMass(atom), atom);
     }
-
     const auto frags_blob = frag_ser::Serialize(fragment.frags);
+
     const std::string shm_name = inp.GetOne("shm", "mlp0");
     auto channel = MLPipc::server::Create(
         shm_name, static_cast<MLPipc::u32>(nucleic.system->getNumParticles()),
@@ -76,9 +77,14 @@ auto main(int argc, char *argv[]) -> int {
     auto *full_platform = &full.context->getPlatform();
     full.context.reset();
 
-    auto *modify_force = new Modify::ModifyForce(std::move(nucleic.context),
-                                                 std::move(channel));
+    const double cut_coul = inp.GetDouble("cutoff", 0.0);
+    const double cut_vdwl = inp.GetDouble("vdwcutoff", cut_coul);
+    auto *modify_force =
+        new Modify::ModifyForce(std::move(nucleic.context), std::move(channel),
+                                cut_coul, cut_vdwl, std::move(nuc2full));
+
     full.system->addForce(modify_force);
+    full.integrator = LoadXml<OpenMM::Integrator>(opt.integrator_file);
     full.context = std::make_unique<OpenMM::Context>(
         *full.system, *full.integrator, *full_platform);
     ApplyFullState(*full.context, initial_full_state);

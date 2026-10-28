@@ -36,6 +36,10 @@ if(BUILD_MAIN)
     find_package(OpenMM REQUIRED)
 
     add_library(modifyforce STATIC
+        src/nonbonded/amber.cpp
+        src/nonbonded/buffered_vdw.cpp
+        src/nonbonded/permanent_multipole.cpp
+        src/nonbonded/induced_dipole.cpp
         src/ipc/shm_os.cpp
         src/ipc/shm_channel.cpp
         src/ipc/shm_server.cpp
