@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <iostream>
 
+#include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/OpenMMException.h>
 
 auto Modify::ReferenceModifyKernel::initialize(const OpenMM::System &system,
@@ -18,6 +19,7 @@ auto Modify::ReferenceModifyKernel::initialize(const OpenMM::System &system,
         throw OpenMM::OpenMMException(
             "ModifyForce: solute atom count does not match shm channel");
     }
+    extractNonbondedParameters(solute_system);
 
     if (const char *env = std::getenv("MLP_SHM_TIMEOUT_MS")) {
         timeout_ms = std::atol(env);
@@ -41,8 +43,13 @@ auto Modify::ReferenceModifyKernel::execute(OpenMM::ContextImpl &,
         OpenMM::State::Energy | OpenMM::State::Positions |
         OpenMM::State::Forces);
 
-    energy_amoeba = solute_state.getPotentialEnergy();
-    forces_amoeba = solute_state.getForces();
+    energy_mm = solute_state.getPotentialEnergy();
+    forces_mm = solute_state.getForces();
+
+    ind_dipoles.clear();
+    if (use_amoeba) {
+        amoeba_multipole->getInducedDipoles(*solute_context, ind_dipoles);
+    }
 
     const auto &positions = solute_state.getPositions();
     current_pos.resize(positions.size() * 3);
@@ -61,5 +68,5 @@ auto Modify::ReferenceModifyKernel::execute(OpenMM::ContextImpl &,
             std::to_string(channel->header->request_seq.load()) + ")");
     }
 
-    return energy_amoeba;
+    return energy_mm;
 }

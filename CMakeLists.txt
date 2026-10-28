@@ -42,11 +42,15 @@ if(BUILD_MAIN)
         src/openmmapi/ModifyForce.cpp
         src/openmmapi/ModifyImpl.cpp
         src/platforms/reference/ReferenceModifyKernel.cpp
+        src/platforms/reference/ReferenceModifyKernelInitialize.cpp
         src/platforms/reference/ReferenceModifyKernelFactory.cpp)
     target_include_directories(modifyforce PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(modifyforce PUBLIC OpenMM::OpenMM)
+    if(TARGET OpenMM::OpenMMAmoeba)
+        target_link_libraries(modifyforce PUBLIC OpenMM::OpenMMAmoeba)
+    endif()
 
     add_executable(main-nucleic ${CMAKE_CURRENT_SOURCE_DIR}/src/main-nucleic.cpp)
     target_include_directories(main-nucleic PRIVATE
