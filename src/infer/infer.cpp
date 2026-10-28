@@ -1,15 +1,13 @@
 #include "infer/infer.h"
 
+#include "unit.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <stdexcept>
 
 namespace {
-
-constexpr double kNanometerToAngstrom = 10.0;
-constexpr double kEvToKjPerMol = 96.4853321233100184;
-constexpr double kEvAngstromToKjNm = kEvToKjPerMol * kNanometerToAngstrom;
 
 auto ParsePrecision(const std::string &precision) -> torch::ScalarType {
     std::string key = precision;
@@ -240,7 +238,7 @@ auto Inferencer::RunChunk(Chunk &chunk, const ModelInput &input,
     std::memcpy(chunk.pinned_pos.data_ptr<double>(),
                 input.positions.data() + 3 * chunk.atom_begin,
                 chunk.atoms * 3 * sizeof(double));
-    chunk.pinned_pos.mul_(kNanometerToAngstrom);
+    chunk.pinned_pos.mul_(unit::NANOMETER2ANGSTROM);
     chunk.positions.copy_(chunk.pinned_pos, true);
 
     std::int64_t edge_count = 0;
@@ -323,8 +321,8 @@ auto Inferencer::RunChunk(Chunk &chunk, const ModelInput &input,
         throw std::runtime_error(
             "Inferencer: model returned incorrect energy/force shapes");
     }
-    energy.mul_(kEvToKjPerMol);
-    forces.mul_(kEvAngstromToKjNm);
+    energy.mul_(unit::EV2KJ);
+    forces.mul_(unit::EV_ANGSTROM2KJ_NANOMETER);
 
     const double *energy_values = energy.data_ptr<double>();
     const double *force_values = forces.data_ptr<double>();

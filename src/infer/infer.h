@@ -55,10 +55,12 @@ class Inferencer {
     torch::Device device;
     torch::ScalarType dtype;
     int batch_size;
+    
     torch::Tensor r_max_sq;
     std::int64_t num_classes{0};
     std::vector<std::int64_t> z_map;
     torch::Tensor z_map_device;
+    
     std::vector<Chunk> chunks;
     std::vector<std::int64_t> ptr_cache;
     std::vector<int> z_cache;
