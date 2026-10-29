@@ -1,6 +1,6 @@
-#include "nonbonded/buffered_vdw.h"
-
 #include <cmath>
+
+#include "nonbonded/buffered_vdw.h"
 
 namespace nonbonded {
 constexpr double t1_coeff = 1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07;
@@ -18,8 +18,8 @@ auto ComputeBuffered147(const Vec3 &r_ij, double epsilon, double sigma)
     const double rho_plus2 = rho_plus * rho_plus;
     const double rho_plus6 = rho_plus2 * rho_plus2 * rho_plus2;
 
-    const double t1 = 1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07 /
-                      (rho_plus6 * rho_plus);
+    const double t1 =
+        1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07 / (rho_plus6 * rho_plus);
     const double t2 = 1.12 / (rho7 + 0.12);
     const double dt1 = -7.0 * t1 / rho_plus;
     const double dt2 = -7.0 * t2 * rho6 / (rho7 + 0.12);

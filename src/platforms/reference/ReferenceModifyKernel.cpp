@@ -1,7 +1,7 @@
-#include "ReferenceModifyKernel.h"
-
 #include <cstdlib>
 #include <iostream>
+
+#include "ReferenceModifyKernel.h"
 
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/OpenMMException.h>
@@ -15,8 +15,9 @@ auto Modify::ReferenceModifyKernel::initialize(const OpenMM::System &system,
     solute_context = &force.getSoluteContext();
     auto &solute_system = solute_context->getSystem();
 
+    N = static_cast<int>(solute_system.getNumParticles());
     solute_to_full = force.getSoluteToFull();
-    solute_positions.resize(solute_system.getNumParticles());
+    solute_positions.resize(N);
 
     // 非键计算流程
     cut_coul = force.getCutCoul();
@@ -27,19 +28,23 @@ auto Modify::ReferenceModifyKernel::initialize(const OpenMM::System &system,
     cutsq_coul = cut_coul * cut_coul;
     cutsq_vdwl = cut_vdwl * cut_vdwl;
 
-    if (static_cast<MLPipc::u32>(solute_system.getNumParticles()) !=
-        channel->header->num_atoms) {
-        throw OpenMM::OpenMMException(
-            "ModifyForce: solute atom count does not match shm channel");
-    }
-
     extractNonbondedParameters(solute_system);
-    buildAmberMatrix();
+    if (!use_amoeba) {
+        buildAmberMatrix();
+        amber_pair_function = selectAmberPairFunction();
+        nonbonded_function = &ReferenceModifyKernel::computeAmberNonbonded;
+    } else {
+        nonbonded_function = &ReferenceModifyKernel::computeAmoebaNonbonded;
+    }
 
     // MLP计算channel
     channel = &force.getChannel();
     if (const char *env = std::getenv("MLP_SHM_TIMEOUT_MS")) {
         timeout_ms = std::atol(env);
+    }
+    if (static_cast<MLPipc::u32>(N) != channel->header->num_atoms) {
+        throw OpenMM::OpenMMException(
+            "ModifyForce: solute atom count does not match shm channel");
     }
 
     std::cout << "MLP shm channel ready: /dev/shm" << channel->name << " ("
@@ -60,9 +65,10 @@ auto Modify::ReferenceModifyKernel::execute(OpenMM::ContextImpl &context,
         *reinterpret_cast<OpenMM::ReferencePlatform::PlatformData *>(
             context.getPlatformData());
     auto *pos_ptr = data.positions->data();
+    auto &forces = *data.forces;
 
     // 全体系坐标→纯溶质坐标
-    for (std::size_t i = 0; i < solute_positions.size(); ++i) {
+    for (std::size_t i = 0; i < N; ++i) {
         solute_positions[i] = pos_ptr[solute_to_full[i]];
     }
 
@@ -80,6 +86,9 @@ auto Modify::ReferenceModifyKernel::execute(OpenMM::ContextImpl &context,
         const_cast<OpenMM::AmoebaMultipoleForce *>(amoeba_multipole)
             ->getInducedDipoles(*solute_context, ind_dipoles);
     }
+    energy_nb = 0.0;
+    forces_nb.assign(N, OpenMM::Vec3(0.0, 0.0, 0.0));
+    (this->*nonbonded_function)(solute_positions);
 
     MLPipc::server::Request(*channel,
                             reinterpret_cast<double *>(solute_positions.data()),
@@ -90,6 +99,19 @@ auto Modify::ReferenceModifyKernel::execute(OpenMM::ContextImpl &context,
             " (request #" +
             std::to_string(channel->header->request_seq.load()) + ")");
     }
+    auto energy_mlp = channel->header->energy;
+    auto *forces_mlp_ptr = channel->data;
 
-    return energy_mm + energy_nb;
+    if (includeForces) {
+#pragma omp parallel for
+        for (std::size_t i = 0; i < N; ++i) {
+            forces[solute_to_full[i]][0] +=
+                -forces_mm[i][0] + forces_nb[i][0] + forces_mlp_ptr[3 * i + 0];
+            forces[solute_to_full[i]][1] +=
+                -forces_mm[i][1] + forces_nb[i][1] + forces_mlp_ptr[3 * i + 1];
+            forces[solute_to_full[i]][2] +=
+                -forces_mm[i][2] + forces_nb[i][2] + forces_mlp_ptr[3 * i + 2];
+        }
+    }
+    return -energy_mm + energy_nb + energy_mlp;
 }

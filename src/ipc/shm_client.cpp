@@ -1,11 +1,9 @@
-#include "shm_channel.h"
-
 #include <ctime>
 #include <stdexcept>
-
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "shm_channel.h"
 #include "shm_futex.h"
 
 namespace MLPipc::client {
@@ -14,8 +12,7 @@ auto Attach(const std::string &name, int retries, long sleep_ms)
     -> std::unique_ptr<Channel> {
     auto ch = std::make_unique<Channel>();
     ch->name = shm::NormalizeName(name);
-    const struct timespec ts{sleep_ms / 1000,
-                             (sleep_ms % 1000) * 1000000L};
+    const struct timespec ts{sleep_ms / 1000, (sleep_ms % 1000) * 1000000L};
 
     for (int i = 0; i < retries; ++i) {
         ch->fd = shm::Open(ch->name);
@@ -24,8 +21,8 @@ auto Attach(const std::string &name, int retries, long sleep_ms)
             if (fstat(ch->fd, &st) == 0 &&
                 static_cast<std::size_t>(st.st_size) >= sizeof(Header)) {
                 ch->map_size = static_cast<std::size_t>(st.st_size);
-                ch->header = static_cast<Header *>(
-                    shm::Map(ch->fd, ch->map_size));
+                ch->header =
+                    static_cast<Header *>(shm::Map(ch->fd, ch->map_size));
                 if (ch->header != nullptr &&
                     ch->header->frags_size.load(std::memory_order_acquire) >
                         0) {

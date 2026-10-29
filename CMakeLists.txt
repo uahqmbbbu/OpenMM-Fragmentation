@@ -46,7 +46,9 @@ if(BUILD_MAIN)
         src/openmmapi/ModifyForce.cpp
         src/openmmapi/ModifyImpl.cpp
         src/platforms/reference/ReferenceModifyKernel.cpp
-        src/platforms/reference/ReferenceModifyKernelInitialize.cpp
+        src/platforms/reference/ReferenceModifyKernelInit.cpp
+        src/platforms/reference/ReferenceModifyKernelInitAmber.cpp
+        src/platforms/reference/ReferenceModifyKernelNonbonded.cpp
         src/platforms/reference/ReferenceModifyKernelFactory.cpp)
     target_include_directories(modifyforce PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
@@ -202,6 +204,7 @@ if(BUILD_CLIENT)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/input_builder.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/infer.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/infer_init.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_os.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_channel.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_client.cpp)

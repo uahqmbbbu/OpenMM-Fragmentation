@@ -1,6 +1,6 @@
-#include "nonbonded/permanent_multipole.h"
-
 #include <cmath>
+
+#include "nonbonded/permanent_multipole.h"
 
 namespace nonbonded {
 namespace {
@@ -28,26 +28,23 @@ auto MakeInteractionTensors(const Vec3 &r) -> InteractionTensors {
     for (int a = 0; a < 3; ++a) {
         tensor.t1[a] = -r[a] * r3;
         for (int b = 0; b < 3; ++b) {
-            tensor.t2[3 * a + b] =
-                3.0 * r[a] * r[b] * r5 - (a == b ? r3 : 0.0);
+            tensor.t2[3 * a + b] = 3.0 * r[a] * r[b] * r5 - (a == b ? r3 : 0.0);
             for (int c = 0; c < 3; ++c) {
-                const double delta_x =
-                    (a == b ? r[c] : 0.0) + (a == c ? r[b] : 0.0) +
-                    (b == c ? r[a] : 0.0);
+                const double delta_x = (a == b ? r[c] : 0.0) +
+                                       (a == c ? r[b] : 0.0) +
+                                       (b == c ? r[a] : 0.0);
                 tensor.t3[(3 * a + b) * 3 + c] =
                     -15.0 * r[a] * r[b] * r[c] * r7 + 3.0 * delta_x * r5;
                 for (int d = 0; d < 3; ++d) {
-                    const double delta_xx =
-                        (a == b ? r[c] * r[d] : 0.0) +
-                        (a == c ? r[b] * r[d] : 0.0) +
-                        (a == d ? r[b] * r[c] : 0.0) +
-                        (b == c ? r[a] * r[d] : 0.0) +
-                        (b == d ? r[a] * r[c] : 0.0) +
-                        (c == d ? r[a] * r[b] : 0.0);
-                    const double delta_delta =
-                        (a == b && c == d ? 1.0 : 0.0) +
-                        (a == c && b == d ? 1.0 : 0.0) +
-                        (a == d && b == c ? 1.0 : 0.0);
+                    const double delta_xx = (a == b ? r[c] * r[d] : 0.0) +
+                                            (a == c ? r[b] * r[d] : 0.0) +
+                                            (a == d ? r[b] * r[c] : 0.0) +
+                                            (b == c ? r[a] * r[d] : 0.0) +
+                                            (b == d ? r[a] * r[c] : 0.0) +
+                                            (c == d ? r[a] * r[b] : 0.0);
+                    const double delta_delta = (a == b && c == d ? 1.0 : 0.0) +
+                                               (a == c && b == d ? 1.0 : 0.0) +
+                                               (a == d && b == c ? 1.0 : 0.0);
                     tensor.t4[((3 * a + b) * 3 + c) * 3 + d] =
                         105.0 * r[a] * r[b] * r[c] * r[d] * r9 -
                         15.0 * delta_xx * r7 + 3.0 * delta_delta * r5;
@@ -85,8 +82,7 @@ auto MakeInteractionTensors(const Vec3 &r) -> InteractionTensors {
                         }
                         tensor.t5[(((3 * a + b) * 3 + c) * 3 + d) * 3 + e] =
                             -945.0 * r[a] * r[b] * r[c] * r[d] * r[e] * r11 +
-                            105.0 * delta_xxx * r9 -
-                            15.0 * delta_delta_x * r7;
+                            105.0 * delta_xxx * r9 - 15.0 * delta_delta_x * r7;
                     }
                 }
             }
@@ -99,8 +95,8 @@ auto ComputeEnergy(const Multipole &i, const Multipole &j,
                    const InteractionTensors &tensor) -> double {
     double energy = i.charge * j.charge * tensor.t0;
     for (int a = 0; a < 3; ++a) {
-        energy += (i.dipole[a] * j.charge - i.charge * j.dipole[a]) *
-                  tensor.t1[a];
+        energy +=
+            (i.dipole[a] * j.charge - i.charge * j.dipole[a]) * tensor.t1[a];
         for (int b = 0; b < 3; ++b) {
             energy += (i.charge * j.quadrupole[3 * a + b] +
                        i.quadrupole[3 * a + b] * j.charge -
@@ -169,16 +165,14 @@ auto ComputeMultipolePair(const Vec3 &r_ij, const Multipole &i,
     for (int a = 0; a < 3; ++a) {
         for (int b = 0; b < 3; ++b) {
             result.force_i[b] -=
-                coupling *
-                (i.dipole[a] * j.charge - i.charge * j.dipole[a]) *
+                coupling * (i.dipole[a] * j.charge - i.charge * j.dipole[a]) *
                 tensor.t2[3 * a + b];
             for (int c = 0; c < 3; ++c) {
-                result.force_i[c] -=
-                    coupling *
-                    (i.charge * j.quadrupole[3 * a + b] +
-                     i.quadrupole[3 * a + b] * j.charge -
-                     i.dipole[a] * j.dipole[b]) *
-                    tensor.t3[(3 * a + b) * 3 + c];
+                result.force_i[c] -= coupling *
+                                     (i.charge * j.quadrupole[3 * a + b] +
+                                      i.quadrupole[3 * a + b] * j.charge -
+                                      i.dipole[a] * j.dipole[b]) *
+                                     tensor.t3[(3 * a + b) * 3 + c];
                 for (int d = 0; d < 3; ++d) {
                     result.force_i[d] -=
                         coupling *
@@ -201,15 +195,13 @@ auto ComputeMultipolePair(const Vec3 &r_ij, const Multipole &i,
         rotated_i.charge = 0.0;
         rotated_i.dipole = RotateDipole(i.dipole, axis);
         rotated_i.quadrupole = RotateQuadrupole(i.quadrupole, axis);
-        result.torque_i[axis] =
-            -coupling * ComputeEnergy(rotated_i, j, tensor);
+        result.torque_i[axis] = -coupling * ComputeEnergy(rotated_i, j, tensor);
 
         auto rotated_j = j;
         rotated_j.charge = 0.0;
         rotated_j.dipole = RotateDipole(j.dipole, axis);
         rotated_j.quadrupole = RotateQuadrupole(j.quadrupole, axis);
-        result.torque_j[axis] =
-            -coupling * ComputeEnergy(i, rotated_j, tensor);
+        result.torque_j[axis] = -coupling * ComputeEnergy(i, rotated_j, tensor);
     }
     return result;
 }

@@ -1,5 +1,3 @@
-#include "shm_channel.h"
-
 #include <cerrno>
 #include <cstring>
 #include <stdexcept>
@@ -9,6 +7,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "shm_channel.h"
+
 namespace MLPipc::shm {
 
 auto NormalizeName(const std::string &name) -> std::string {
@@ -17,14 +17,15 @@ auto NormalizeName(const std::string &name) -> std::string {
 
 auto Create(const std::string &name, std::size_t size) -> int {
     const std::string normalized = NormalizeName(name);
-    
+
     shm_unlink(normalized.c_str());
-    const int fd = shm_open(normalized.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600);
+    const int fd =
+        shm_open(normalized.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600);
     if (fd < 0) {
         throw std::runtime_error("MLP shm: shm_open " + normalized +
                                  " failed: " + std::strerror(errno));
     }
-    
+
     if (ftruncate(fd, static_cast<off_t>(size)) != 0) {
         const std::string err = std::strerror(errno);
         close(fd);

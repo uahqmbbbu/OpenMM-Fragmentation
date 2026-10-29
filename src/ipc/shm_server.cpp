@@ -1,8 +1,7 @@
-#include "shm_channel.h"
-
 #include <cstring>
 #include <stdexcept>
 
+#include "shm_channel.h"
 #include "shm_futex.h"
 
 namespace MLPipc::server {
@@ -58,8 +57,8 @@ auto WaitClientReady(Channel &ch, long timeout_ms) -> bool {
 auto Request(Channel &ch, const double *positions, bool want_energy,
              bool want_forces) -> void {
     Header *h = ch.header;
-    h->flags = (want_energy ? kFlagEnergy : 0) |
-               (want_forces ? kFlagForces : 0);
+    h->flags =
+        (want_energy ? kFlagEnergy : 0) | (want_forces ? kFlagForces : 0);
     if (want_energy || want_forces) {
         std::memcpy(ch.data, positions, sizeof(double) * 3 * h->num_atoms);
     }

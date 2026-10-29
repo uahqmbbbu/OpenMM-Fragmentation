@@ -1,6 +1,6 @@
-#include "nonbonded/amber.h"
-
 #include <cmath>
+
+#include "nonbonded/amber.h"
 
 namespace nonbonded {
 
@@ -46,4 +46,30 @@ auto ComputeVdwl(const Vec3 &r_ij, double lj1, double lj2, double lj3,
     return ComputeVdwl(r_ij, lj1, lj2, lj3, lj4);
 }
 
+auto ComputePairAll(const Vec3 &r_ij, double qq, double lj1, double lj2,
+                    double lj3, double lj4, double /*cutsq_coul*/,
+                    double /*cutsq_vdwl*/) -> PairResult {
+    PairResult result;
+    result += ComputeCoulomb(r_ij, qq);
+    result += ComputeVdwl(r_ij, lj1, lj2, lj3, lj4);
+    return result;
+}
+
+auto ComputePairCutoff(const Vec3 &r_ij, double qq, double lj1, double lj2,
+                       double lj3, double lj4, double cutsq_coul,
+                       double cutsq_vdwl) -> PairResult {
+    PairResult result;
+    result += ComputeCoulomb(r_ij, qq, cutsq_coul);
+    result += ComputeVdwl(r_ij, lj1, lj2, lj3, lj4, cutsq_vdwl);
+    return result;
+}
+
+auto ComputePairEwaldPme(const Vec3 &r_ij, double qq, double lj1, double lj2,
+                         double lj3, double lj4, double /*cutsq_coul*/,
+                         double cutsq_vdwl) -> PairResult {
+    PairResult result;
+    result += ComputeCoulomb(r_ij, qq);
+    result += ComputeVdwl(r_ij, lj1, lj2, lj3, lj4, cutsq_vdwl);
+    return result;
+}
 } // namespace nonbonded

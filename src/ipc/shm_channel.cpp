@@ -1,9 +1,7 @@
-#include "shm_channel.h"
-
 #include <stdexcept>
-
 #include <unistd.h>
 
+#include "shm_channel.h"
 #include "shm_futex.h"
 
 namespace MLPipc {

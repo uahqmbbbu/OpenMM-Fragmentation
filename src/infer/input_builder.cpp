@@ -1,10 +1,10 @@
-#include "infer/input_builder.h"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
+
+#include "infer/input_builder.h"
 
 namespace {
 
@@ -107,7 +107,8 @@ auto CombineFragmentOutput(const ModelInputBuilder &builder,
     double energy = 0.0;
     if (want_forces) {
         if (forces == nullptr) {
-            throw std::runtime_error("CombineFragmentOutput: null force output");
+            throw std::runtime_error(
+                "CombineFragmentOutput: null force output");
         }
         std::fill(forces, forces + 3 * builder.num_atoms, 0.0);
     }
