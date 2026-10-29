@@ -55,6 +55,7 @@ struct PreparedContext {
 struct PreparedSystems {
     PreparedContext full;
     PreparedContext solute;
+    std::unique_ptr<OpenMM::State> full_state;
     std::vector<int> solute_to_full;
     std::vector<std::pair<int, int>> solute_regions;
 };
@@ -113,10 +114,11 @@ inline auto PrepareSystems(const CliOptions &opt, const InpOptions &inp)
     prepared.solute.integrator =
         LoadXml<OpenMM::Integrator>(opt.integrator_file);
 
-    const auto full_state = LoadXml<OpenMM::State>(opt.state_file);
+    prepared.full_state = LoadXml<OpenMM::State>(opt.state_file);
     const int full_atoms = prepared.full.system->getNumParticles();
     const int solute_atoms = prepared.solute.system->getNumParticles();
-    if (static_cast<int>(full_state->getPositions().size()) != full_atoms) {
+    if (static_cast<int>(prepared.full_state->getPositions().size()) !=
+        full_atoms) {
         throw std::runtime_error(
             "ERROR: full State and System have different particle counts");
     }
@@ -124,19 +126,6 @@ inline auto PrepareSystems(const CliOptions &opt, const InpOptions &inp)
     auto selection = ParseAtomRegions(inp, full_atoms, solute_atoms);
     prepared.solute_to_full = std::move(selection.solute_to_full);
     prepared.solute_regions = std::move(selection.solute_regions);
-
-    auto &full_platform = SetupPlatform(opt.platform_names[0], opt.threads[0],
-                                        opt.cuda_device[0]);
-    auto &solute_platform = SetupPlatform(opt.platform_names[1], opt.threads[1],
-                                          opt.cuda_device[1]);
-    prepared.full.context = std::make_unique<OpenMM::Context>(
-        *prepared.full.system, *prepared.full.integrator, full_platform);
-    prepared.solute.context = std::make_unique<OpenMM::Context>(
-        *prepared.solute.system, *prepared.solute.integrator, solute_platform);
-
-    ApplyFullState(*prepared.full.context, *full_state);
-    ApplySoluteState(*prepared.solute.context, *full_state,
-                     prepared.solute_to_full);
     return prepared;
 }
 

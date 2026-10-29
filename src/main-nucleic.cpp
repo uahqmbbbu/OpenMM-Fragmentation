@@ -48,10 +48,16 @@ auto main(int argc, char *argv[]) -> int {
 
     auto nucleic = std::move(prepared.solute);
     auto full = std::move(prepared.full);
+    auto full_state = std::move(prepared.full_state);
     auto nuc2full = std::move(prepared.solute_to_full);
     auto nuc_regions = std::move(prepared.solute_regions);
 
-    PrintPreparedSystem("Full", full);
+    auto &solute_platform = SetupPlatform(opt.platform_names[1], opt.threads[1],
+                                          opt.cuda_device[1]);
+    nucleic.context = std::make_unique<OpenMM::Context>(
+        *nucleic.system, *nucleic.integrator, solute_platform);
+    ApplySoluteState(*nucleic.context, *full_state, nuc2full);
+
     PrintPreparedSystem("Nucleic", nucleic);
     std::cout << "Mapped solute atoms: " << nuc2full.size() << std::endl;
 
@@ -72,10 +78,6 @@ auto main(int argc, char *argv[]) -> int {
         frags_blob, atomic_numbers);
 
     registerReferenceModifyKernelFactories();
-    const auto initial_full_state = full.context->getState(
-        OpenMM::State::Positions | OpenMM::State::Velocities);
-    auto *full_platform = &full.context->getPlatform();
-    full.context.reset();
 
     const double cut_coul = inp.GetDouble("cutoff", 0.8);
     const double cut_vdwl = inp.GetDouble("vdwcutoff", cut_coul);
@@ -85,10 +87,12 @@ auto main(int argc, char *argv[]) -> int {
         std::move(fragment.nb_j));
 
     full.system->addForce(modify_force);
-    full.integrator = LoadXml<OpenMM::Integrator>(opt.integrator_file);
+    auto &full_platform = SetupPlatform(opt.platform_names[0], opt.threads[0],
+                                        opt.cuda_device[0]);
     full.context = std::make_unique<OpenMM::Context>(
-        *full.system, *full.integrator, *full_platform);
-    ApplyFullState(*full.context, initial_full_state);
+        *full.system, *full.integrator, full_platform);
+    ApplyFullState(*full.context, *full_state);
+    PrintPreparedSystem("Full", full);
 
     const auto full_energy = full.context->getState(OpenMM::State::Positions |
                                                     OpenMM::State::Energy);
