@@ -16,10 +16,12 @@ CLIENT="${CLIENT:-$ROOT/release/client-nucleic}"
 PLAT=Reference                # ModifyForce 目前只在 Reference 平台注册
 THREADS=8                     # 保留 CLI 参数；Reference 平台不使用 CPU 线程数设置
 
-INPUT=input.inp
+INPUT=input.inp               # --md 要求 inp 中 steps > 0，可用 interval 设置输出间隔
 SYSTEM=(full-system.xml nucleic-system.xml)
 STATE=full-state.xml
 INTEGRATOR=integrator.xml
+TRAJ=traj.dcd                 # 也支持 .xyz 和 .extxyz
+RESTART=restart.xml
 
 MODEL=model.pt                # TorchScript，需带 r_max 与 atomic_numbers
 MODEL_KIND=mace               # mace 或 mace-les（也可写 mace_les、maceles）
@@ -27,14 +29,13 @@ DEVICE=cuda:0                 # cpu、cuda:0 等
 PRECISION=fp32                # fp32 或 fp64
 BATCH=8
 
-# main 当前只计算一次组合能量；模拟推进尚未接入。
 echo "workdir: $(pwd)"
 echo "main:    $MAIN"
 echo "client:  $CLIENT"
 
 "$MAIN" -p "$PLAT" "$PLAT" -j "$THREADS" "$THREADS" -i "$INPUT" \
     --system "${SYSTEM[@]}" --state "$STATE" --integrator "$INTEGRATOR" \
-    > log 2>&1 &
+    --md -t "$TRAJ" -r "$RESTART" > log 2>&1 &
 main_pid=$!
 sleep 5
 if ! kill -0 "$main_pid" 2>/dev/null; then

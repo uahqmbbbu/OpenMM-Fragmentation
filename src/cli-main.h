@@ -7,6 +7,8 @@
 #include "CLI11.hpp"
 
 struct CliOptions {
+    bool sp{false};
+    bool md{false};
     std::array<std::string, 2> platform_names{"Reference", "Reference"};
     std::array<int, 2> threads{4, 4};
     std::array<int, 2> cuda_device{-1, -1};
@@ -15,11 +17,19 @@ struct CliOptions {
     std::array<std::string, 2> system_files;
     std::string state_file;
     std::string integrator_file;
+    std::string traj_file;
+    std::string restart_file{"restart.xml"};
 };
 
 inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
     CliOptions opt;
-    CLI::App app{"Prepare full and solute OpenMM contexts"};
+    CLI::App app{"Run full and solute OpenMM contexts"};
+
+    auto mode_group =
+        app.add_option_group("Running mode: single point & dynamics");
+    mode_group->add_flag("--sp", opt.sp, "Single point");
+    mode_group->add_flag("--md", opt.md, "Molecular dynamics");
+    mode_group->require_option(1);
 
     app.add_option("-p,--platforms", opt.platform_names,
                    "Platforms for full and solute systems")
@@ -41,6 +51,12 @@ inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
     app.add_option("--integrator", opt.integrator_file,
                    "Shared Integrator XML file")
         ->required();
+    app.add_option("-t,--traj", opt.traj_file,
+                   "Trajectory file (.dcd, .xyz or .extxyz)")
+        ->required();
+    app.add_option("-r,--restart", opt.restart_file,
+                   "Restart State XML, rewritten every MD interval")
+        ->capture_default_str();
 
     try {
         app.parse(argc, argv);

@@ -1,41 +1,20 @@
-#include <array>
-#include <cmath>
 #include <exception>
 #include <iostream>
 #include <memory>
-#include <stdexcept>
 #include <vector>
 
 #include "ModifyForce.h"
 
 #include "cli-main.h"
+#include "element.h"
 #include "fragment/nucleic.h"
 #include "fragment/serialize.h"
 #include "inp.h"
 #include "ipc/shm_channel.h"
+#include "md/md.h"
 #include "system-prepare.h"
 
 extern "C" void registerReferenceModifyKernelFactories();
-
-namespace {
-
-struct ElementMass {
-    double mass;
-    int atomic_number;
-};
-
-constexpr std::array<ElementMass, 6> kElementMasses{{
-    {1.008, 1},
-    {12.011, 6},
-    {14.007, 7},
-    {15.999, 8},
-    {30.974, 15},
-    {32.06, 16},
-}};
-
-auto AtomicNumberFromMass(double mass, int atom) -> int;
-
-} // namespace
 
 auto main(int argc, char *argv[]) -> int {
     std::ios_base::sync_with_stdio(false);
@@ -61,7 +40,6 @@ auto main(int argc, char *argv[]) -> int {
     PrintPreparedSystem("Nucleic", nucleic);
     std::cout << "Mapped solute atoms: " << nuc2full.size() << std::endl;
 
-    // send shm channel to MLP client with frag info
     NucleicFragment fragment(*nucleic.system, nuc_regions);
     fragment.Initialize();
 
@@ -94,31 +72,28 @@ auto main(int argc, char *argv[]) -> int {
     ApplyFullState(*full.context, *full_state);
     PrintPreparedSystem("Full", full);
 
-    const auto full_energy = full.context->getState(OpenMM::State::Positions |
-                                                    OpenMM::State::Energy);
-    std::cout << "Modified full potential energy: "
-              << full_energy.getPotentialEnergy() << std::endl;
+    std::vector<int> full_atomic_numbers(full.system->getNumParticles());
+    for (int atom = 0; atom < full.system->getNumParticles(); ++atom) {
+        full_atomic_numbers[atom] =
+            AtomicNumberFromMass(full.system->getParticleMass(atom), atom);
+    }
+
+    md::RunOptions run;
+    run.steps = inp.GetInt("steps", 0);
+    run.interval = inp.GetInt("interval", 1);
+    run.minimize = inp.GetInt("minimize", 0) != 0;
+    run.minimize_tolerance = inp.GetDouble("minimize_tol", 10.0);
+    run.minimize_max_iterations = inp.GetInt("minimize_steps", 0);
+    run.traj = opt.traj_file;
+    run.format = md::FormatFromTraj(opt.traj_file);
+    run.pbc = full.system->usesPeriodicBoundaryConditions();
+    run.restart = opt.restart_file;
+
+    if (opt.sp) {
+        md::SinglePoint(*full.context, run, full_atomic_numbers);
+    } else {
+        md::Dynamics(full.integrator.get(), *full.context, run,
+                     full_atomic_numbers);
+    }
     return 0;
 }
-
-namespace {
-
-auto AtomicNumberFromMass(double mass, int atom) -> int {
-    int atomic_number = 0;
-    double nearest = HUGE_VAL;
-    for (const auto &element : kElementMasses) {
-        const double distance = std::abs(mass - element.mass);
-        if (distance < nearest) {
-            nearest = distance;
-            atomic_number = element.atomic_number;
-        }
-    }
-    if (nearest > 0.05) {
-        throw std::runtime_error(
-            "MLP main: cannot infer atomic number from mass " +
-            std::to_string(mass) + " at solute atom " + std::to_string(atom));
-    }
-    return atomic_number;
-}
-
-} // namespace
