@@ -7,32 +7,11 @@
 ./compile.sh client   # 只编共享内存 client，需要 LIBTORCH_ROOT/TORCH_HOME
 ./compile.sh all
 
-2. 从结构生成 OpenMM XML
+2. 准备 OpenMM XML
 
-script/prepare_system.py 提供 openmm、amber、amoeba 三个子命令。
---system 必填，--state 和 --integrator 按需生成。完整和纯核酸体系分别转换；
-核酸不需要 state，main 会从完整 state 按原子选区裁剪初始状态。
-
-PDB/PDBx/mmCIF + inp 中的 ff：
-
-python script/prepare_system.py openmm full.pdb -i input.inp \
-    --system full-system.xml --state full-state.xml --integrator integrator.xml
-python script/prepare_system.py openmm nucleic.pdb -i input.inp \
-    --system nucleic-system.xml
-
-Amber prmtop（rst7/inpcrd 可省略；此时若要求 state，必须给 --coord State XML）：
-
-python script/prepare_system.py amber full.parm7 full.rst7 -i input.inp \
-    --system full-system.xml --state full-state.xml --integrator integrator.xml
-python script/prepare_system.py amber nucleic.parm7 -i input.inp \
-    --system nucleic-system.xml
-
-AMOEBA/Tinker（XYZ 后跟一个或多个 PRM/KEY，不需要辅助 PDB）：
-
-python script/prepare_system.py amoeba full.xyz amoebanuc17.prm -i input.inp \
-    --system full-system.xml --state full-state.xml --integrator integrator.xml
-python script/prepare_system.py amoeba nucleic.xyz amoebanuc17.prm -i input.inp \
-    --system nucleic-system.xml
+运行前需准备 full-system.xml、nucleic-system.xml、full-state.xml 和
+integrator.xml。完整和纯核酸体系分别序列化；核酸不需要单独 state，main 会从
+完整 state 按原子选区裁剪初始状态。当前仓库快照未包含结构到 XML 的转换脚本。
 
 3. 运行 main/client
 
@@ -56,5 +35,5 @@ main 从 solute System 的粒子质量推断原子序数（目前支持 H/C/N/O/
 client 加载模型并完成输入缓存后才通知 main ready，之后每次 ModifyForce 求值
 执行碎片推理，按主碎片/重叠碎片符号组合能量，并将帽氢力回传到实原子。
 --state 也可以是 restart.xml。两个 Context 共用积分器配置但持有独立 Integrator；
-核酸的位置、速度（若有）、时间和周期盒子来自完整 State。当前尚未加入 MM
-扣除项、组合新总能量公式或运行 MD。
+核酸的位置、速度（若有）、时间和周期盒子来自完整 State。MM 扣除项、MLP 与
+非键能量和力的组合已接入；main 当前只计算一次组合能量，尚未运行 MD。

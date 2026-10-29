@@ -20,9 +20,12 @@ class Fragment {
         group2atom.clear();
         frags.clear();
         PreFrag();
+        BuildNonbondedPairs();
     }
 
     virtual auto PreFrag() -> void = 0;
+
+    virtual auto BuildNonbondedPairs() -> void = 0;
 
     [[nodiscard]] static auto
     CapHydrogenPosition(const std::array<double, 3> &pos_main,
@@ -45,6 +48,8 @@ class Fragment {
     std::vector<std::pair<int, int>> regions;
     std::vector<std::vector<int>> group2atom;
     std::vector<FragUnit> frags;
+    std::vector<int> nb_i;
+    std::vector<int> nb_j;
 };
 
 [[nodiscard]] inline auto IsElement(const OpenMM::System &system, int atom,

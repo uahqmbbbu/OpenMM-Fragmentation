@@ -28,7 +28,11 @@ auto main(int argc, char *argv[]) -> int {
     app.add_option("--device", device, "torch device: cpu, cuda:0, ...");
     app.add_option("--precision", precision, "model dtype: fp32 or fp64");
     app.add_option("--batch", batch_size, "structures per forward");
-    app.parse(argc, argv);
+    try {
+        app.parse(argc, argv);
+    } catch (const CLI::ParseError &e) {
+        return app.exit(e);
+    }
 
     const InpOptions inp = ParseInpFile(input_file);
     const std::string channel_name = inp.GetOne("shm", "mlp0");

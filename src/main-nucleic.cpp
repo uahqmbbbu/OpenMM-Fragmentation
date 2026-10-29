@@ -77,11 +77,12 @@ auto main(int argc, char *argv[]) -> int {
     auto *full_platform = &full.context->getPlatform();
     full.context.reset();
 
-    const double cut_coul = inp.GetDouble("cutoff", 0.0);
+    const double cut_coul = inp.GetDouble("cutoff", 0.8);
     const double cut_vdwl = inp.GetDouble("vdwcutoff", cut_coul);
-    auto *modify_force =
-        new Modify::ModifyForce(std::move(nucleic.context), std::move(channel),
-                                cut_coul, cut_vdwl, std::move(nuc2full));
+    auto *modify_force = new Modify::ModifyForce(
+        std::move(nucleic.context), std::move(channel), cut_coul, cut_vdwl,
+        std::move(nuc2full), std::move(fragment.nb_i),
+        std::move(fragment.nb_j));
 
     full.system->addForce(modify_force);
     full.integrator = LoadXml<OpenMM::Integrator>(opt.integrator_file);
@@ -91,7 +92,7 @@ auto main(int argc, char *argv[]) -> int {
 
     const auto full_energy = full.context->getState(OpenMM::State::Positions |
                                                     OpenMM::State::Energy);
-    std::cout << "Full MM potential energy: "
+    std::cout << "Modified full potential energy: "
               << full_energy.getPotentialEnergy() << std::endl;
     return 0;
 }

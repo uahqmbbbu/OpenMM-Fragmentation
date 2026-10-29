@@ -17,13 +17,20 @@ auto Modify::ReferenceModifyKernel::initialize(const OpenMM::System &system,
 
     N = static_cast<int>(solute_system.getNumParticles());
     solute_to_full = force.getSoluteToFull();
+    nb_i = force.getNonbondedI();
+    nb_j = force.getNonbondedJ();
     solute_positions.resize(N);
 
     // 非键计算流程
     cut_coul = force.getCutCoul();
     cut_vdwl = force.getCutVdwl();
-    if (cut_coul < 0.0 || cut_vdwl < 0.0) {
-        throw OpenMM::OpenMMException("ModifyForce: cutoff cannot be negative");
+    if (cut_coul <= 0.0 || cut_vdwl <= 0.0) {
+        throw OpenMM::OpenMMException("ModifyForce: cutoff must be positive");
+    }
+    if (cut_coul < 0.8 || cut_vdwl < 0.8) {
+        std::cerr << "ModifyForce: warning: cutoff below 0.8 nm may be too small "
+                  << "(Coulomb: " << cut_coul << " nm, vdW: " << cut_vdwl
+                  << " nm)" << std::endl;
     }
     cutsq_coul = cut_coul * cut_coul;
     cutsq_vdwl = cut_vdwl * cut_vdwl;
@@ -99,7 +106,6 @@ auto Modify::ReferenceModifyKernel::execute(OpenMM::ContextImpl &context,
             " (request #" +
             std::to_string(channel->header->request_seq.load()) + ")");
     }
-    auto energy_mlp = channel->header->energy;
     auto *forces_mlp_ptr = channel->data;
 
     if (includeForces) {
@@ -113,5 +119,6 @@ auto Modify::ReferenceModifyKernel::execute(OpenMM::ContextImpl &context,
                 -forces_mm[i][2] + forces_nb[i][2] + forces_mlp_ptr[3 * i + 2];
         }
     }
-    return -energy_mm + energy_nb + energy_mlp;
+    return includeEnergy ? -energy_mm + energy_nb + channel->header->energy
+                         : 0.0;
 }
