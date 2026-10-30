@@ -10,8 +10,9 @@
 auto Modify::ReferenceModMLPKernel::initialize(const OpenMM::System &system,
                                                const ModMLP &force) -> void {
     (void)system;
-    channel = &force.getChannel();
     solute_to_full = force.getSoluteToFull();
+    channel = &force.getChannel();
+
     N = static_cast<int>(solute_to_full.size());
     solute_positions.resize(N);
 
@@ -39,9 +40,10 @@ auto Modify::ReferenceModMLPKernel::execute(OpenMM::ContextImpl &context,
     const auto &data =
         *reinterpret_cast<OpenMM::ReferencePlatform::PlatformData *>(
             context.getPlatformData());
-    auto *pos_ptr = data.positions->data();
-    auto &forces = *data.forces;
+    auto pos_ptr = data.positions->data();
+    auto force_ptr = data.forces->data();
 
+#pragma omp parallel for
     for (std::size_t i = 0; i < N; ++i) {
         solute_positions[i] = pos_ptr[solute_to_full[i]];
     }
@@ -56,14 +58,13 @@ auto Modify::ReferenceModMLPKernel::execute(OpenMM::ContextImpl &context,
             std::to_string(channel->header->request_seq.load()) + ")");
     }
 
+    const double energy = channel->header->energy;
+    auto forces = reinterpret_cast<OpenMM::Vec3 *>(channel->data);
     if (includeForces) {
-        auto *forces_mlp = channel->data;
 #pragma omp parallel for
         for (std::size_t i = 0; i < N; ++i) {
-            for (int axis = 0; axis < 3; ++axis) {
-                forces[solute_to_full[i]][axis] += forces_mlp[3 * i + axis];
-            }
+            force_ptr[solute_to_full[i]] += forces[i];
         }
     }
-    return includeEnergy ? channel->header->energy : 0.0;
+    return includeEnergy ? energy : 0.0;
 }

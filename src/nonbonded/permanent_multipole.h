@@ -2,7 +2,7 @@
 
 #include <array>
 
-#include "nonbonded/types.h"
+#include "pair-types.h"
 
 namespace nonbonded {
 

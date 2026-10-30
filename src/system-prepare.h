@@ -9,8 +9,8 @@
 #include <utility>
 #include <vector>
 
-#include "cli-main.h"
 #include "inp.h"
+#include "main-cli.h"
 
 #include <openmm/Context.h>
 #include <openmm/Integrator.h>

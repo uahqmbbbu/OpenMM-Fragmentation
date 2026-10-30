@@ -35,6 +35,7 @@ release/client-nucleic -i input.inp -m model.pt \
 
 release/main-nucleic \
     --system full-system.xml nucleic-system.xml \
+    --solute-system nucleic-system.xml \
     --state full-state.xml --integrator integrator.xml \
     -i input.inp -p Reference Reference -j 8 8 \
     --md -t traj.dcd -r restart.xml
@@ -54,6 +55,8 @@ main 从 System 的粒子质量推断原子序数（目前支持 H/C/N/O/P/S）�
 client 加载模型并完成输入缓存后才通知 main ready，之后每次 ModMLP 求值
 执行碎片推理，按主碎片/重叠碎片符号组合能量，并将帽氢力回传到实原子。
 --state 也可以是 restart.xml。两个 Context 共用积分器配置但持有独立 Integrator；
-核酸的位置、速度（若有）、时间和周期盒子来自完整 State。MM 扣除项、MLP 与
-长程非键项分别由 ModMM、ModMLP 和 ModLongRange 计算；MD 只步进完整 Context，
-核酸 Context 在每次求值时同步坐标，不独立积分。
+核酸的位置、速度（若有）、时间和周期盒子来自完整 State。MM 扣除项和 MLP
+分别由 ModMM、ModMLP 计算。ModMM 使用 --system 的第二个 System 创建内层
+Context；长程项从独立的 --solute-system 提取参数，自动选择 ModNonbonded
+（NonbondedForce）或 ModAmoeba（Multipole + Vdw），不再与该 Context 绑定。
+MD 只步进完整 Context，核酸 Context 在每次求值时同步坐标，不独立积分。

@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "ModLongRange.h"
+#include "ModNonbonded.h"
 
 #include <openmm/KernelImpl.h>
 #include <openmm/Platform.h>
@@ -13,16 +13,16 @@ class ContextImpl;
 }
 
 namespace Modify {
-class ModLongRangeKernel : public OpenMM::KernelImpl {
+class ModNonbondedKernel : public OpenMM::KernelImpl {
   public:
-    static auto Name() -> std::string { return "ModLongRange"; }
+    static auto Name() -> std::string { return "ModNonbonded"; }
 
-    ModLongRangeKernel(std::string name, const OpenMM::Platform &platform)
+    ModNonbondedKernel(std::string name, const OpenMM::Platform &platform)
         : KernelImpl(name, platform) {}
-    ~ModLongRangeKernel() override = default;
+    ~ModNonbondedKernel() override = default;
 
     virtual auto initialize(const OpenMM::System &system,
-                            const ModLongRange &force) -> void = 0;
+                            const ModNonbonded &force) -> void = 0;
     virtual auto execute(OpenMM::ContextImpl &context, bool includeForces,
                          bool includeEnergy, int groups) -> double = 0;
 };

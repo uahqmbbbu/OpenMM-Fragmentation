@@ -18,9 +18,10 @@ class ReferenceModMMKernel : public ModMMKernel {
                  bool includeEnergy, int groups) -> double override;
 
   private:
-    OpenMM::Context *solute_context{nullptr};
-    int N{0};
     std::vector<int> solute_to_full;
+    OpenMM::Context *solute_context{nullptr};
+
+    int N{0};
     std::vector<OpenMM::Vec3> solute_positions;
 };
 } // namespace Modify

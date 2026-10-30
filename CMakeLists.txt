@@ -36,7 +36,6 @@ if(BUILD_MAIN)
     find_package(OpenMM REQUIRED)
 
     add_library(modifyforce STATIC
-        src/nonbonded/amber.cpp
         src/nonbonded/buffered_vdw.cpp
         src/nonbonded/permanent_multipole.cpp
         src/nonbonded/induced_dipole.cpp
@@ -47,14 +46,16 @@ if(BUILD_MAIN)
         src/openmmapi/ModMMImpl.cpp
         src/openmmapi/ModMLP.cpp
         src/openmmapi/ModMLPImpl.cpp
-        src/openmmapi/ModLongRange.cpp
-        src/openmmapi/ModLongRangeImpl.cpp
+        src/openmmapi/ModNonbonded.cpp
+        src/openmmapi/ModNonbondedImpl.cpp
+        src/openmmapi/ModAmoeba.cpp
+        src/openmmapi/ModAmoebaImpl.cpp
         src/platforms/reference/ReferenceModMMKernel.cpp
         src/platforms/reference/ReferenceModMLPKernel.cpp
-        src/platforms/reference/ReferenceModLongRangeKernel.cpp
-        src/platforms/reference/ReferenceModLongRangeKernelInit.cpp
-        src/platforms/reference/ReferenceModLongRangeKernelInitAmber.cpp
-        src/platforms/reference/ReferenceModLongRangeKernelNonbonded.cpp
+        src/platforms/reference/ReferenceModNonbondedKernel.cpp
+        src/platforms/reference/ReferenceModNonbondedKernelInit.cpp
+        src/platforms/reference/ReferenceModAmoebaKernel.cpp
+        src/platforms/reference/ReferenceModAmoebaKernelInit.cpp
         src/platforms/reference/ReferenceModifyKernelFactory.cpp)
     target_include_directories(modifyforce PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include

@@ -15,6 +15,7 @@ struct CliOptions {
 
     std::string input_file;
     std::array<std::string, 2> system_files;
+    std::string solute_system;
     std::string state_file;
     std::string integrator_file;
     std::string traj_file;
@@ -45,6 +46,9 @@ inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
         ->required();
     app.add_option("-s,--system", opt.system_files,
                    "Full and solute System XML files, in that order")
+        ->required();
+    app.add_option("--solute-system", opt.solute_system,
+                   "Solute System XML file used by ModNonbonded or ModAmoeba")
         ->required();
     app.add_option("--state", opt.state_file, "Full State or restart XML file")
         ->required();

@@ -1,9 +1,10 @@
 #include <string>
 #include <utility>
 
-#include "ReferenceModLongRangeKernel.h"
+#include "ReferenceModAmoebaKernel.h"
 #include "ReferenceModMLPKernel.h"
 #include "ReferenceModMMKernel.h"
+#include "ReferenceModNonbondedKernel.h"
 #include "ReferenceModifyKernelFactory.h"
 
 #include <openmm/OpenMMException.h>
@@ -21,7 +22,10 @@ extern "C" void registerReferenceModifyKernelFactories() {
                 Modify::ModMLPKernel::Name(),
                 new OpenMM::ReferenceModifyKernelFactory());
             platform.registerKernelFactory(
-                Modify::ModLongRangeKernel::Name(),
+                Modify::ModNonbondedKernel::Name(),
+                new OpenMM::ReferenceModifyKernelFactory());
+            platform.registerKernelFactory(
+                Modify::ModAmoebaKernel::Name(),
                 new OpenMM::ReferenceModifyKernelFactory());
         }
     }
@@ -30,15 +34,19 @@ extern "C" void registerReferenceModifyKernelFactories() {
 auto OpenMM::ReferenceModifyKernelFactory::createKernelImpl(
     std::string name, const Platform &platform, ContextImpl &context) const
     -> KernelImpl * {
+    (void)context;
     if (name == Modify::ModMMKernel::Name()) {
         return new Modify::ReferenceModMMKernel(std::move(name), platform);
     }
     if (name == Modify::ModMLPKernel::Name()) {
         return new Modify::ReferenceModMLPKernel(std::move(name), platform);
     }
-    if (name == Modify::ModLongRangeKernel::Name()) {
-        return new Modify::ReferenceModLongRangeKernel(std::move(name),
+    if (name == Modify::ModNonbondedKernel::Name()) {
+        return new Modify::ReferenceModNonbondedKernel(std::move(name),
                                                        platform);
+    }
+    if (name == Modify::ModAmoebaKernel::Name()) {
+        return new Modify::ReferenceModAmoebaKernel(std::move(name), platform);
     }
     throw OpenMMException("Tried to create kernel with illegal kernel name '" +
                           name + "'");

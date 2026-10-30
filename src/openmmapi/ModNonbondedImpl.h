@@ -4,19 +4,19 @@
 #include <string>
 #include <vector>
 
-#include "ModLongRange.h"
-#include "ModLongRangeKernel.h"
+#include "ModNonbonded.h"
+#include "ModNonbondedKernel.h"
 
 #include <openmm/Kernel.h>
 #include <openmm/internal/ForceImpl.h>
 
 namespace Modify {
-class ModLongRangeImpl : public OpenMM::ForceImpl {
+class ModNonbondedImpl : public OpenMM::ForceImpl {
   public:
-    explicit ModLongRangeImpl(const ModLongRange &owner);
+    explicit ModNonbondedImpl(const ModNonbonded &owner);
 
     auto initialize(OpenMM::ContextImpl &context) -> void override;
-    [[nodiscard]] auto getOwner() const -> const ModLongRange & override {
+    [[nodiscard]] auto getOwner() const -> const ModNonbonded & override {
         return owner;
     }
     auto calcForcesAndEnergy(OpenMM::ContextImpl &context, bool includeForces,
@@ -25,11 +25,11 @@ class ModLongRangeImpl : public OpenMM::ForceImpl {
         return {};
     }
     auto getKernelNames() -> std::vector<std::string> override {
-        return {ModLongRangeKernel::Name()};
+        return {ModNonbondedKernel::Name()};
     }
 
   private:
-    const ModLongRange &owner;
+    const ModNonbonded &owner;
     OpenMM::Kernel kernel;
 };
 } // namespace Modify

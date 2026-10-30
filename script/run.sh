@@ -13,11 +13,12 @@ ROOT=$(cd "$(dirname "$0")/.."; pwd)
 MAIN="${MAIN:-$ROOT/release/main-nucleic}"
 CLIENT="${CLIENT:-$ROOT/release/client-nucleic}"
 
-PLAT=Reference                # ModMM/ModMLP/ModLongRange 目前只在 Reference 平台注册
+PLAT=Reference                # 自定义 Force 目前只在 Reference 平台注册
 THREADS=8                     # 保留 CLI 参数；Reference 平台不使用 CPU 线程数设置
 
 INPUT=input.inp               # --md 要求 inp 中 steps > 0，可用 interval 设置输出间隔
 SYSTEM=(full-system.xml nucleic-system.xml)
+SOLUTE_SYSTEM=nucleic-system.xml # ModNonbonded/ModAmoeba 独立读取参数的 System
 STATE=full-state.xml
 INTEGRATOR=integrator.xml
 TRAJ=traj.dcd                 # 也支持 .xyz 和 .extxyz
@@ -34,7 +35,8 @@ echo "main:    $MAIN"
 echo "client:  $CLIENT"
 
 "$MAIN" -p "$PLAT" "$PLAT" -j "$THREADS" "$THREADS" -i "$INPUT" \
-    --system "${SYSTEM[@]}" --state "$STATE" --integrator "$INTEGRATOR" \
+    --system "${SYSTEM[@]}" --solute-system "$SOLUTE_SYSTEM" \
+    --state "$STATE" --integrator "$INTEGRATOR" \
     --md -t "$TRAJ" -r "$RESTART" > log 2>&1 &
 main_pid=$!
 sleep 5

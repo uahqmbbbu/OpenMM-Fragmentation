@@ -1,19 +1,13 @@
-#include "ReferenceModLongRangeKernel.h"
+#include "ReferenceModAmoebaKernel.h"
 
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/AmoebaVdwForce.h>
-#include <openmm/NonbondedForce.h>
 #include <openmm/OpenMMException.h>
 
-auto Modify::ReferenceModLongRangeKernel::extractNonbondedParameters(
+auto Modify::ReferenceModAmoebaKernel::extractNonbondedParameters(
     const OpenMM::System &system) -> void {
-
     for (int i = 0; i < system.getNumForces(); ++i) {
         const auto &force = system.getForce(i);
-        if (amber_nonbonded == nullptr) {
-            amber_nonbonded =
-                dynamic_cast<const OpenMM::NonbondedForce *>(&force);
-        }
         if (amoeba_multipole == nullptr) {
             amoeba_multipole =
                 dynamic_cast<const OpenMM::AmoebaMultipoleForce *>(&force);
@@ -22,12 +16,9 @@ auto Modify::ReferenceModLongRangeKernel::extractNonbondedParameters(
             amoeba_vdw = dynamic_cast<const OpenMM::AmoebaVdwForce *>(&force);
         }
     }
-
-    use_amoeba = (amoeba_multipole != nullptr && amoeba_vdw != nullptr);
-
-    if (!use_amoeba && amber_nonbonded == nullptr) {
+    if (amoeba_multipole == nullptr || amoeba_vdw == nullptr) {
         throw OpenMM::OpenMMException(
-            "ModLongRange: no supported nonbonded force found");
+            "ModAmoeba: Multipole and Vdw forces are required in solute System");
     }
 
     nb_charge.assign(N, 0.0);
@@ -35,15 +26,10 @@ auto Modify::ReferenceModLongRangeKernel::extractNonbondedParameters(
     nb_quadrupole.assign(N, std::vector<double>(9, 0.0));
     nb_sigma.assign(N, 0.0);
     nb_epsilon.assign(N, 0.0);
-
-    if (use_amoeba) {
-        extractAmoebaParameters(*amoeba_multipole, *amoeba_vdw);
-    } else {
-        extractAmberParameters(*amber_nonbonded);
-    }
+    extractAmoebaParameters(*amoeba_multipole, *amoeba_vdw);
 }
 
-auto Modify::ReferenceModLongRangeKernel::extractAmoebaParameters(
+auto Modify::ReferenceModAmoebaKernel::extractAmoebaParameters(
     const OpenMM::AmoebaMultipoleForce &multipole,
     const OpenMM::AmoebaVdwForce &vdw) -> void {
 

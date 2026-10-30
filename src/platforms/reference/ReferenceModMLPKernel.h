@@ -21,10 +21,11 @@ class ReferenceModMLPKernel : public ModMLPKernel {
                  bool includeEnergy, int groups) -> double override;
 
   private:
-    MLPipc::Channel *channel{nullptr};
-    int N{0};
-    long timeout_ms{300000};
     std::vector<int> solute_to_full;
+    MLPipc::Channel *channel{nullptr};
+    long timeout_ms{300000};
+
+    int N{0};
     std::vector<OpenMM::Vec3> solute_positions;
 };
 } // namespace Modify
