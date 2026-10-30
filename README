@@ -9,20 +9,31 @@
 
 2. 准备 OpenMM XML
 
-运行前需准备 full-system.xml、nucleic-system.xml、full-state.xml 和
-integrator.xml。完整和纯核酸体系分别序列化；核酸不需要单独 state，main 会从
-完整 state 按原子选区裁剪初始状态。可用 src/prepare_system.py 生成这些 XML。
+运行前需准备:
+full-system.xml
+nucleic-system.xml
+full-state.xml 和
+integrator.xml。
+完整和纯核酸体系分别序列化；核酸不需要单独 state，main 会从完整 state 按原子选区裁剪初始状态。
+可用 script/prepare_system.py 生成这些 XML。
 
-AMOEBA 完整体系使用 Tinker XYZ + PRM/KEY，同时必须额外提供内层 solute 的
-Amber 输入并生成 nucleic-system.xml：
+AMOEBA full 和 solute 分别使用各自的 Tinker XYZ + PRM/KEY。
+amoeba 子命令一次生成 full AMOEBA、solute AMOEBA、full State
+与 solute 顺序对齐的 Amber long-range:
 
-python src/prepare_system.py amoeba full.xyz full.prm \
+python script/prepare_system.py amoeba full.xyz full.prm \
     -i input.inp --system full-system.xml \
-    --solute-amber nucleic.prmtop --solute-system nucleic-system.xml \
+    --solute-amoeba nucleic.xyz nucleic.prm \
+    --solute-amber nucleic.pdb \
+    --solute-system solute-system.xml \
+    --long-range-system long-range-amber.xml \
     --state full-state.xml --integrator integrator.xml
 
---solute-amber 可接收 prmtop 和可选 rst7/inpcrd，也可接收 PDB；使用 PDB 时，
-inp 的 ff 必须列出构建内层 Amber System 所需的力场 XML。
+--solute-amber 使用 PDB 时，脚本根据坐标唯一匹配并重排 Amber Topology，再检查
+AMOEBA/Amber 元素序列
+inp 的 ff 必须列出构建 Amber System 所需的力场 XML。
+也可使用 prmtop + rst7/inpcrd 校验顺序，但需要重排时应改用 PDB，不会静默生成
+错位参数。full-state 始终按 full Tinker 顺序生成，solute 不需要单独 state。
 
 3. 运行 main/client
 
@@ -30,33 +41,22 @@ inp 的 regions 现在按完整 System 的 1-based 原子序号定义闭区间�
 各区间按书写顺序展开，第 k 个选中原子对应核酸 System 的第 k 个原子。
 选中原子总数必须与核酸粒子数一致，区间不得重叠。shm 指定通道名，缺省 mlp0。
 
-release/client-nucleic -i input.inp -m model.pt \
+client-nucleic -i input.inp -m model.pt \
     --model-kind mace --device cpu --precision fp32 --batch 8
 
-release/main-nucleic \
-    --system full-system.xml nucleic-system.xml \
-    --solute-system nucleic-system.xml \
+main-nucleic \
+    --system full-system.xml solute-system.xml \
+    --solute-system long-range-amber.xml \
     --state full-state.xml --integrator integrator.xml \
     -i input.inp -p Reference Reference -j 8 8 \
     --md -t traj.dcd -r restart.xml
 
-main 必须选择 --sp（单点）或 --md（分子动力学），-t 指定 .dcd、.xyz 或
-.extxyz 轨迹。--md 从 inp 读取 steps 和 interval（默认 1），steps 必须为正；
-minimize=1 可在步进前最小化，minimize_tol 和 minimize_steps 分别控制容差与
-最大迭代数。每个输出间隔写一帧轨迹、打印日志并重写 restart；--sp 输出
-总能量和一帧轨迹，不写 restart。
+-t 指定 .dcd、.xyz 或 .extxyz 轨迹。
+--md 从 inp 读取 steps 和 interval（默认 1），steps 必须为正；
+minimize=1 可在步进前最小化，minimize_tol 和 minimize_steps 分别控制容差与最大迭代数。
+每个输出间隔写一帧轨迹、打印日志并重写 restart；
+--sp 输出总能量和一帧轨迹，不写 restart。
 
-client 会先等 main 创建通道，因此两个进程的启动顺序不限。model-kind 支持
-mace 和 mace-les，device 可设为 cpu、cuda:0 等，precision 支持 fp32/fp64。
+client 会先等 main 创建通道，因此两个进程的启动顺序不限。
+model-kind 支持 mace 和 mace-les，device 可设为 cpu、cuda:0 等，precision 支持 fp32/fp64。
 模型必须是带 r_max 和 atomic_numbers 属性的 TorchScript MACE/MACE-LES。
-main 从 System 的粒子质量推断原子序数（目前支持 H/C/N/O/P/S），solute 的
-原子序数与 frags 一起通过共享内存的初始化区发送，完整体系的原子序数用于轨迹
-元素符号；client 读取后即可复用共享内存传递坐标/力。
-client 加载模型并完成输入缓存后才通知 main ready，之后每次 ModMLP 求值
-执行碎片推理，按主碎片/重叠碎片符号组合能量，并将帽氢力回传到实原子。
---state 也可以是 restart.xml。两个 Context 共用积分器配置但持有独立 Integrator；
-核酸的位置、速度（若有）、时间和周期盒子来自完整 State。MM 扣除项和 MLP
-分别由 ModMM、ModMLP 计算。ModMM 使用 --system 的第二个 System 创建内层
-Context；长程项从独立的 --solute-system 提取参数，自动选择 ModNonbonded
-（NonbondedForce）或 ModAmoeba（Multipole + Vdw），不再与该 Context 绑定。
-MD 只步进完整 Context，核酸 Context 在每次求值时同步坐标，不独立积分。

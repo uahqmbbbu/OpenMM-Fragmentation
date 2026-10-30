@@ -12,6 +12,7 @@ class BuildResult:
     velocities: object = None
     box: object = None
     time: float = 0.0
+    topology: object = None
 
 
 def parse_inp(path):
@@ -136,7 +137,12 @@ def build_openmm(files, config, options, periodic):
     if periodic and topology.getPeriodicBoxVectors() is None:
         topology.setPeriodicBoxVectors(get_box(config))
     system = app.ForceField(*config["ff"]).createSystem(topology, **options)
-    return BuildResult(system, structure.positions, box=topology.getPeriodicBoxVectors())
+    return BuildResult(
+        system,
+        structure.positions,
+        box=topology.getPeriodicBoxVectors(),
+        topology=topology,
+    )
 
 
 def build_amber(files, config, options, periodic):
@@ -157,7 +163,7 @@ def build_amber(files, config, options, periodic):
         structure.topology.setPeriodicBoxVectors(box)
 
     system = structure.createSystem(**options)
-    return BuildResult(system, positions, velocities, box)
+    return BuildResult(system, positions, velocities, box, topology=structure.topology)
 
 
 def build_amoeba(files, config, options, periodic):
@@ -168,7 +174,9 @@ def build_amoeba(files, config, options, periodic):
     box = get_box(config) if periodic else None
     structure = app.TinkerFiles(files[0], files[1:], periodicBoxVectors=box)
     system = structure.createSystem(**options)
-    return BuildResult(system, structure.getPositions(), box=box)
+    return BuildResult(
+        system, structure.getPositions(), box=box, topology=structure.topology
+    )
 
 
 def apply_coord(result, path):
@@ -227,10 +235,148 @@ def serialize_state(result, platform_name):
     return XmlSerializer.serialize(state)
 
 
-def build_solute_amber(files, config):
+def position_key(position):
+    from openmm import unit
+
+    values = (
+        position.value_in_unit(unit.angstrom)
+        if unit.is_quantity(position)
+        else position
+    )
+    return tuple(round(float(values[axis]), 3) for axis in range(3))
+
+
+def coordinate_order(reference_positions, amber_positions):
+    if len(reference_positions) != len(amber_positions):
+        raise ValueError(
+            "solute Tinker and Amber coordinate counts differ: "
+            f"{len(reference_positions)} vs {len(amber_positions)}"
+        )
+    lookup = {}
+    for index, position in enumerate(amber_positions):
+        key = position_key(position)
+        if key in lookup:
+            raise ValueError(
+                "cannot uniquely align Amber atoms with duplicate coordinates at "
+                f"indices {lookup[key]} and {index}"
+            )
+        lookup[key] = index
+    order = []
+    for index, position in enumerate(reference_positions):
+        key = position_key(position)
+        if key not in lookup:
+            raise ValueError(
+                f"no Amber coordinate matches solute Tinker atom {index} at {key}"
+            )
+        order.append(lookup[key])
+    return order
+
+
+def reorder_topology(topology, order):
+    from openmm import app
+
+    reordered = app.Topology()
+    atoms = list(topology.atoms())
+    chains = {}
+    residues = {}
+    atom_map = {}
+    for index in order:
+        old_atom = atoms[index]
+        old_residue = old_atom.residue
+        old_chain = old_residue.chain
+        if old_chain not in chains:
+            chains[old_chain] = reordered.addChain(old_chain.id)
+        if old_residue not in residues:
+            residues[old_residue] = reordered.addResidue(
+                old_residue.name,
+                chains[old_chain],
+                old_residue.id,
+                old_residue.insertionCode,
+            )
+        atom_map[old_atom] = reordered.addAtom(
+            old_atom.name, old_atom.element, residues[old_residue]
+        )
+    for bond in topology.bonds():
+        reordered.addBond(atom_map[bond[0]], atom_map[bond[1]])
+    if topology.getPeriodicBoxVectors() is not None:
+        reordered.setPeriodicBoxVectors(topology.getPeriodicBoxVectors())
+    return reordered
+
+
+def check_element_order(amoeba_topology, amber_topology):
+    def elements(topology):
+        return [
+            atom.element.atomic_number if atom.element is not None else None
+            for atom in topology.atoms()
+        ]
+
+    amoeba_elements = elements(amoeba_topology)
+    amber_elements = elements(amber_topology)
+    if amoeba_elements != amber_elements:
+        index = next(
+            i
+            for i, (amoeba, amber) in enumerate(
+                zip(amoeba_elements, amber_elements)
+            )
+            if amoeba != amber
+        )
+        raise ValueError(
+            "solute AMOEBA/Amber element mismatch at atom "
+            f"{index}: {amoeba_elements[index]} vs {amber_elements[index]}"
+        )
+
+
+def build_solute_amber(files, config, solute_amoeba):
+    from openmm import app
+
     options, periodic = get_system_options(config, "amber")
-    builder = build_openmm if Path(files[0]).suffix.lower() == ".pdb" else build_amber
-    return builder(files, config, options, periodic)
+    suffix = Path(files[0]).suffix.lower()
+    if suffix == ".pdb":
+        if len(files) != 1:
+            raise ValueError("solute Amber PDB does not accept a coordinate file")
+        structure = app.PDBFile(files[0])
+        order = coordinate_order(solute_amoeba.positions, structure.positions)
+        topology = reorder_topology(structure.topology, order)
+        check_element_order(solute_amoeba.topology, topology)
+        if periodic and topology.getPeriodicBoxVectors() is None:
+            topology.setPeriodicBoxVectors(get_box(config))
+        system = app.ForceField(*config["ff"]).createSystem(topology, **options)
+        return BuildResult(
+            system,
+            structure.positions,
+            box=topology.getPeriodicBoxVectors(),
+            topology=topology,
+        )
+
+    if len(files) not in (1, 2):
+        raise ValueError("solute Amber requires prmtop and an optional rst7/inpcrd")
+    structure = app.AmberPrmtopFile(files[0])
+    coordinates = app.AmberInpcrdFile(files[1]) if len(files) == 2 else None
+    if coordinates is None:
+        raise ValueError(
+            "aligning solute AMOEBA/Amber requires Amber coordinates; "
+            "supply rst7/inpcrd or use a PDB"
+        )
+    order = coordinate_order(solute_amoeba.positions, coordinates.positions)
+    if order != list(range(len(order))):
+        raise ValueError(
+            "reordering a prmtop is not supported without an external parameter "
+            "writer; provide the solute Amber input as PDB instead"
+        )
+    check_element_order(solute_amoeba.topology, structure.topology)
+    box = coordinates.boxVectors or structure.topology.getPeriodicBoxVectors()
+    if box is None and periodic:
+        box = get_box(config)
+    if box is not None:
+        structure.topology.setPeriodicBoxVectors(box)
+    system = structure.createSystem(**options)
+    return BuildResult(
+        system,
+        coordinates.positions,
+        getattr(coordinates, "velocities", None),
+        box,
+        topology=structure.topology,
+    )
 
 
 def prepare(args):
@@ -244,11 +390,15 @@ def prepare(args):
         "amoeba": build_amoeba,
     }
     result = builders[args.command](args.files, config, options, periodic)
-    solute_result = (
-        build_solute_amber(args.solute_amber, config)
-        if args.command == "amoeba"
-        else None
-    )
+    solute_result = None
+    long_range_result = None
+    if args.command == "amoeba":
+        solute_result = build_amoeba(
+            args.solute_amoeba, config, options, periodic
+        )
+        long_range_result = build_solute_amber(
+            args.solute_amber, config, solute_result
+        )
     if args.coord:
         apply_coord(result, args.coord)
 
@@ -262,13 +412,14 @@ def prepare(args):
     integrator_xml = (
         XmlSerializer.serialize(make_integrator(config)) if args.integrator else None
     )
-    system_xml = XmlSerializer.serialize(result.system)
-    solute_system_xml = (
-        XmlSerializer.serialize(solute_result.system) if solute_result else None
-    )
-    Path(args.system).write_text(system_xml)
+    Path(args.system).write_text(XmlSerializer.serialize(result.system))
     if solute_result:
-        Path(args.solute_system).write_text(solute_system_xml)
+        Path(args.solute_system).write_text(
+            XmlSerializer.serialize(solute_result.system)
+        )
+        Path(args.long_range_system).write_text(
+            XmlSerializer.serialize(long_range_result.system)
+        )
     if args.state:
         Path(args.state).write_text(state_xml)
     if args.integrator:
@@ -298,14 +449,26 @@ def make_parser():
         )
     amoeba_parser = subparsers.choices["amoeba"]
     amoeba_parser.add_argument(
+        "--solute-amoeba",
+        nargs="+",
+        required=True,
+        metavar="FILE",
+        help="solute Tinker XYZ followed by PRM/KEY files",
+    )
+    amoeba_parser.add_argument(
         "--solute-amber",
         nargs="+",
         required=True,
         metavar="FILE",
-        help="solute Amber prmtop with optional rst7/inpcrd, or PDB using ff from inp",
+        help="solute Amber PDB, or prmtop with rst7/inpcrd for alignment",
     )
     amoeba_parser.add_argument(
-        "--solute-system", required=True, help="output solute Amber System XML"
+        "--solute-system", required=True, help="output solute AMOEBA System XML"
+    )
+    amoeba_parser.add_argument(
+        "--long-range-system",
+        required=True,
+        help="output solute Amber System XML aligned to solute AMOEBA",
     )
     return parser
 

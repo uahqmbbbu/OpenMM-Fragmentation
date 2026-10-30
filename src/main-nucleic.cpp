@@ -32,17 +32,19 @@ auto main(int argc, char *argv[]) -> int {
     NucleicFragment fragment(*nucleic.system, prepared.solute_regions);
     fragment.Initialize();
 
-    auto channel = main_setup::CreateMLPChannel(*nucleic.system, inp, fragment,
-                                                nucleic_atomic_numbers);
-
     registerReferenceModifyKernelFactories();
     auto long_range_system = LoadXml<OpenMM::System>(opt.solute_system);
     main_setup::AddModMM(*full.system, solute_context, prepared.solute_to_full);
 
     main_setup::AddLongRangeForce(*full.system, std::move(long_range_system),
                                   inp, prepared.solute_to_full, fragment);
-    main_setup::AddModMLP(*full.system, std::move(channel),
-                          prepared.solute_to_full);
+    if (!opt.no_mlp) {
+        main_setup::AddModMLP(
+            *full.system,
+            main_setup::CreateMLPChannel(*nucleic.system, inp, fragment,
+                                         nucleic_atomic_numbers),
+            prepared.solute_to_full);
+    }
 
     main_setup::CreateFullContext(full, opt, *full_state);
     const auto run = main_setup::BuildRunOptions(opt, inp, *full.system);
