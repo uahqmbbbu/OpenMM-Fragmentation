@@ -227,6 +227,12 @@ def serialize_state(result, platform_name):
     return XmlSerializer.serialize(state)
 
 
+def build_solute_amber(files, config):
+    options, periodic = get_system_options(config, "amber")
+    builder = build_openmm if Path(files[0]).suffix.lower() == ".pdb" else build_amber
+    return builder(files, config, options, periodic)
+
+
 def prepare(args):
     from openmm import MonteCarloBarostat, XmlSerializer
 
@@ -238,6 +244,11 @@ def prepare(args):
         "amoeba": build_amoeba,
     }
     result = builders[args.command](args.files, config, options, periodic)
+    solute_result = (
+        build_solute_amber(args.solute_amber, config)
+        if args.command == "amoeba"
+        else None
+    )
     if args.coord:
         apply_coord(result, args.coord)
 
@@ -251,7 +262,13 @@ def prepare(args):
     integrator_xml = (
         XmlSerializer.serialize(make_integrator(config)) if args.integrator else None
     )
-    Path(args.system).write_text(XmlSerializer.serialize(result.system))
+    system_xml = XmlSerializer.serialize(result.system)
+    solute_system_xml = (
+        XmlSerializer.serialize(solute_result.system) if solute_result else None
+    )
+    Path(args.system).write_text(system_xml)
+    if solute_result:
+        Path(args.solute_system).write_text(solute_system_xml)
     if args.state:
         Path(args.state).write_text(state_xml)
     if args.integrator:
@@ -279,6 +296,17 @@ def make_parser():
         subparser.add_argument(
             "--platform", default="Reference", help="platform used to create State"
         )
+    amoeba_parser = subparsers.choices["amoeba"]
+    amoeba_parser.add_argument(
+        "--solute-amber",
+        nargs="+",
+        required=True,
+        metavar="FILE",
+        help="solute Amber prmtop with optional rst7/inpcrd, or PDB using ff from inp",
+    )
+    amoeba_parser.add_argument(
+        "--solute-system", required=True, help="output solute Amber System XML"
+    )
     return parser
 
 

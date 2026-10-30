@@ -11,7 +11,18 @@
 
 运行前需准备 full-system.xml、nucleic-system.xml、full-state.xml 和
 integrator.xml。完整和纯核酸体系分别序列化；核酸不需要单独 state，main 会从
-完整 state 按原子选区裁剪初始状态。当前仓库快照未包含结构到 XML 的转换脚本。
+完整 state 按原子选区裁剪初始状态。可用 src/prepare_system.py 生成这些 XML。
+
+AMOEBA 完整体系使用 Tinker XYZ + PRM/KEY，同时必须额外提供内层 solute 的
+Amber 输入并生成 nucleic-system.xml：
+
+python src/prepare_system.py amoeba full.xyz full.prm \
+    -i input.inp --system full-system.xml \
+    --solute-amber nucleic.prmtop --solute-system nucleic-system.xml \
+    --state full-state.xml --integrator integrator.xml
+
+--solute-amber 可接收 prmtop 和可选 rst7/inpcrd，也可接收 PDB；使用 PDB 时，
+inp 的 ff 必须列出构建内层 Amber System 所需的力场 XML。
 
 3. 运行 main/client
 
