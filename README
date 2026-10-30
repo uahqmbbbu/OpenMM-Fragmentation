@@ -51,9 +51,9 @@ mace 和 mace-les，device 可设为 cpu、cuda:0 等，precision 支持 fp32/fp
 main 从 System 的粒子质量推断原子序数（目前支持 H/C/N/O/P/S），solute 的
 原子序数与 frags 一起通过共享内存的初始化区发送，完整体系的原子序数用于轨迹
 元素符号；client 读取后即可复用共享内存传递坐标/力。
-client 加载模型并完成输入缓存后才通知 main ready，之后每次 ModifyForce 求值
+client 加载模型并完成输入缓存后才通知 main ready，之后每次 ModMLP 求值
 执行碎片推理，按主碎片/重叠碎片符号组合能量，并将帽氢力回传到实原子。
 --state 也可以是 restart.xml。两个 Context 共用积分器配置但持有独立 Integrator；
 核酸的位置、速度（若有）、时间和周期盒子来自完整 State。MM 扣除项、MLP 与
-非键能量和力的组合已接入；MD 只步进完整 Context，核酸 Context 在每次求值时
-同步坐标，不独立积分。
+长程非键项分别由 ModMM、ModMLP 和 ModLongRange 计算；MD 只步进完整 Context，
+核酸 Context 在每次求值时同步坐标，不独立积分。

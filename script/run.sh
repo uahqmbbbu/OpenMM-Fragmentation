@@ -13,7 +13,7 @@ ROOT=$(cd "$(dirname "$0")/.."; pwd)
 MAIN="${MAIN:-$ROOT/release/main-nucleic}"
 CLIENT="${CLIENT:-$ROOT/release/client-nucleic}"
 
-PLAT=Reference                # ModifyForce 目前只在 Reference 平台注册
+PLAT=Reference                # ModMM/ModMLP/ModLongRange 目前只在 Reference 平台注册
 THREADS=8                     # 保留 CLI 参数；Reference 平台不使用 CPU 线程数设置
 
 INPUT=input.inp               # --md 要求 inp 中 steps > 0，可用 interval 设置输出间隔

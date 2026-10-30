@@ -4,19 +4,19 @@
 #include <string>
 #include <vector>
 
-#include "ModifyForce.h"
-#include "ModifyKernel.h"
+#include "ModMLP.h"
+#include "ModMLPKernel.h"
 
 #include <openmm/Kernel.h>
 #include <openmm/internal/ForceImpl.h>
 
 namespace Modify {
-class ModifyImpl : public OpenMM::ForceImpl {
+class ModMLPImpl : public OpenMM::ForceImpl {
   public:
-    explicit ModifyImpl(const ModifyForce &owner);
+    explicit ModMLPImpl(const ModMLP &owner);
 
     auto initialize(OpenMM::ContextImpl &context) -> void override;
-    [[nodiscard]] auto getOwner() const -> const ModifyForce & override {
+    [[nodiscard]] auto getOwner() const -> const ModMLP & override {
         return owner;
     }
     auto calcForcesAndEnergy(OpenMM::ContextImpl &context, bool includeForces,
@@ -25,11 +25,11 @@ class ModifyImpl : public OpenMM::ForceImpl {
         return {};
     }
     auto getKernelNames() -> std::vector<std::string> override {
-        return {ModifyKernel::Name()};
+        return {ModMLPKernel::Name()};
     }
 
   private:
-    const ModifyForce &owner;
+    const ModMLP &owner;
     OpenMM::Kernel kernel;
 };
 } // namespace Modify

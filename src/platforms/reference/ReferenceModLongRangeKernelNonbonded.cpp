@@ -1,12 +1,14 @@
-#include "ReferenceModifyKernel.h"
+#include "ReferenceModLongRangeKernel.h"
 
-auto Modify::ReferenceModifyKernel::computeAmoebaNonbonded(
+#include <openmm/OpenMMException.h>
+
+auto Modify::ReferenceModLongRangeKernel::computeAmoebaNonbonded(
     const std::vector<OpenMM::Vec3> &) -> void {
     throw OpenMM::OpenMMException(
-        "ModifyForce: AMOEBA nonbonded calculation is not implemented");
+        "ModLongRange: AMOEBA nonbonded calculation is not implemented");
 }
 
-auto Modify::ReferenceModifyKernel::computeAmberNonbonded(
+auto Modify::ReferenceModLongRangeKernel::computeAmberNonbonded(
     const std::vector<OpenMM::Vec3> &positions) -> void {
 
     for (std::size_t k = 0; k < nb_i.size(); ++k) {

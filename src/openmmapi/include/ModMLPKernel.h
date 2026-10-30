@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "ModifyForce.h"
+#include "ModMLP.h"
 
 #include <openmm/KernelImpl.h>
 #include <openmm/Platform.h>
@@ -13,16 +13,16 @@ class ContextImpl;
 }
 
 namespace Modify {
-class ModifyKernel : public OpenMM::KernelImpl {
+class ModMLPKernel : public OpenMM::KernelImpl {
   public:
-    static auto Name() -> std::string { return "ModifyForce"; }
+    static auto Name() -> std::string { return "ModMLP"; }
 
-    ModifyKernel(std::string name, const OpenMM::Platform &platform)
+    ModMLPKernel(std::string name, const OpenMM::Platform &platform)
         : KernelImpl(name, platform) {}
-    ~ModifyKernel() override = default;
+    ~ModMLPKernel() override = default;
 
-    virtual auto initialize(const OpenMM::System &system,
-                            const ModifyForce &force) -> void = 0;
+    virtual auto initialize(const OpenMM::System &system, const ModMLP &force)
+        -> void = 0;
     virtual auto execute(OpenMM::ContextImpl &context, bool includeForces,
                          bool includeEnergy, int groups) -> double = 0;
 };

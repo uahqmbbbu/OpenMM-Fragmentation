@@ -1,13 +1,13 @@
-#include <cmath>
-
-#include "ReferenceModifyKernel.h"
+#include "ReferenceModLongRangeKernel.h"
 #include "nonbonded/amber.h"
 #include "unit.h"
+
+#include <cmath>
 
 #include <openmm/NonbondedForce.h>
 #include <openmm/OpenMMException.h>
 
-auto Modify::ReferenceModifyKernel::extractAmberParameters(
+auto Modify::ReferenceModLongRangeKernel::extractAmberParameters(
     const OpenMM::NonbondedForce &nonbonded) -> void {
     amber_method = static_cast<std::uint8_t>(nonbonded.getNonbondedMethod());
     for (int i = 0; i < nonbonded.getNumParticles(); ++i) {
@@ -16,10 +16,10 @@ auto Modify::ReferenceModifyKernel::extractAmberParameters(
     }
 }
 
-auto Modify::ReferenceModifyKernel::buildAmberMatrix() -> void {
+auto Modify::ReferenceModLongRangeKernel::buildAmberMatrix() -> void {
     if (nb_i.size() != nb_j.size()) {
         throw OpenMM::OpenMMException(
-            "ModifyForce: nonbonded pair lists differ in length");
+            "ModLongRange: nonbonded pair lists differ in length");
     }
 
     const std::size_t num_pairs = nb_i.size();
@@ -34,11 +34,11 @@ auto Modify::ReferenceModifyKernel::buildAmberMatrix() -> void {
         const int j = nb_j[k];
         if (i < 0 || j < 0 || i >= N || j >= N) {
             throw OpenMM::OpenMMException(
-                "ModifyForce: nonbonded pair index is out of range");
+                "ModLongRange: nonbonded pair index is out of range");
         }
         if (i == j) {
             throw OpenMM::OpenMMException(
-                "ModifyForce: nonbonded pair index cannot be the same");
+                "ModLongRange: nonbonded pair index cannot be the same");
         }
 
         const double epsilon = std::sqrt(nb_epsilon[i] * nb_epsilon[j]);
@@ -56,7 +56,7 @@ auto Modify::ReferenceModifyKernel::buildAmberMatrix() -> void {
     }
 }
 
-auto Modify::ReferenceModifyKernel::selectAmberPairFunction()
+auto Modify::ReferenceModLongRangeKernel::selectAmberPairFunction()
     -> AmberPairFunction {
     switch (static_cast<nonbonded::NonbondedMethod>(amber_method)) {
     case nonbonded::NonbondedMethod::NoCutoff:
@@ -70,5 +70,5 @@ auto Modify::ReferenceModifyKernel::selectAmberPairFunction()
         return nonbonded::ComputePairEwaldPme;
     }
     throw OpenMM::OpenMMException(
-        "ModifyForce: unknown AMBER nonbonded method");
+        "ModLongRange: unknown AMBER nonbonded method");
 }

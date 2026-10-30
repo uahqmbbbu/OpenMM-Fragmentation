@@ -1,11 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <vector>
 
-#include "ModifyKernel.h"
-#include "ipc/shm_channel.h"
+#include "ModLongRangeKernel.h"
 #include "nonbonded/types.h"
 
 namespace OpenMM {
@@ -15,29 +15,26 @@ class NonbondedForce;
 } // namespace OpenMM
 
 namespace Modify {
-class ReferenceModifyKernel : public ModifyKernel {
+class ReferenceModLongRangeKernel : public ModLongRangeKernel {
   public:
-    ReferenceModifyKernel(std::string name, const OpenMM::Platform &platform)
-        : ModifyKernel(std::move(name), platform) {}
+    ReferenceModLongRangeKernel(std::string name,
+                                const OpenMM::Platform &platform)
+        : ModLongRangeKernel(std::move(name), platform) {}
 
-    auto initialize(const OpenMM::System &system, const ModifyForce &force)
+    auto initialize(const OpenMM::System &system, const ModLongRange &force)
         -> void override;
     auto execute(OpenMM::ContextImpl &context, bool includeForces,
                  bool includeEnergy, int groups) -> double override;
 
   private:
-    // Initialize parameters
     OpenMM::Context *solute_context{nullptr};
-    MLPipc::Channel *channel{nullptr};
-    int N;
+    int N{0};
     double cut_coul{0.0};
     double cut_vdwl{0.0};
     double cutsq_coul{0.0};
     double cutsq_vdwl{0.0};
     std::vector<int> solute_to_full;
-    long timeout_ms{300000};
 
-    // 长程项参数
     bool use_amoeba{false};
     const OpenMM::NonbondedForce *amber_nonbonded{nullptr};
     const OpenMM::AmoebaMultipoleForce *amoeba_multipole{nullptr};
@@ -57,14 +54,13 @@ class ReferenceModifyKernel : public ModifyKernel {
                                  const OpenMM::AmoebaVdwForce &vdw) -> void;
 
     using NonbondedFunction =
-        void (ReferenceModifyKernel::*)(const std::vector<OpenMM::Vec3> &);
+        void (ReferenceModLongRangeKernel::*)(const std::vector<OpenMM::Vec3> &);
     NonbondedFunction nonbonded_function{nullptr};
     auto computeAmberNonbonded(const std::vector<OpenMM::Vec3> &positions)
         -> void;
     auto computeAmoebaNonbonded(const std::vector<OpenMM::Vec3> &positions)
         -> void;
 
-    // 长程项优化矩阵
     std::vector<double> qq;
     std::vector<double> lj1;
     std::vector<double> lj2;
@@ -80,14 +76,8 @@ class ReferenceModifyKernel : public ModifyKernel {
     auto selectAmberPairFunction() -> AmberPairFunction;
 
     std::vector<OpenMM::Vec3> ind_dipoles;
-
-    // execute time
     std::vector<OpenMM::Vec3> solute_positions;
-    double energy_mm{0.0};
-    double energy_mlp{0.0};
     double energy_nb{0.0};
-    std::vector<OpenMM::Vec3> forces_mm;
     std::vector<OpenMM::Vec3> forces_nb;
-    std::vector<OpenMM::Vec3> forces_mlp;
 };
 } // namespace Modify

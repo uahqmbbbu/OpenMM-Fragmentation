@@ -43,12 +43,18 @@ if(BUILD_MAIN)
         src/ipc/shm_os.cpp
         src/ipc/shm_channel.cpp
         src/ipc/shm_server.cpp
-        src/openmmapi/ModifyForce.cpp
-        src/openmmapi/ModifyImpl.cpp
-        src/platforms/reference/ReferenceModifyKernel.cpp
-        src/platforms/reference/ReferenceModifyKernelInit.cpp
-        src/platforms/reference/ReferenceModifyKernelInitAmber.cpp
-        src/platforms/reference/ReferenceModifyKernelNonbonded.cpp
+        src/openmmapi/ModMM.cpp
+        src/openmmapi/ModMMImpl.cpp
+        src/openmmapi/ModMLP.cpp
+        src/openmmapi/ModMLPImpl.cpp
+        src/openmmapi/ModLongRange.cpp
+        src/openmmapi/ModLongRangeImpl.cpp
+        src/platforms/reference/ReferenceModMMKernel.cpp
+        src/platforms/reference/ReferenceModMLPKernel.cpp
+        src/platforms/reference/ReferenceModLongRangeKernel.cpp
+        src/platforms/reference/ReferenceModLongRangeKernelInit.cpp
+        src/platforms/reference/ReferenceModLongRangeKernelInitAmber.cpp
+        src/platforms/reference/ReferenceModLongRangeKernelNonbonded.cpp
         src/platforms/reference/ReferenceModifyKernelFactory.cpp)
     target_include_directories(modifyforce PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include

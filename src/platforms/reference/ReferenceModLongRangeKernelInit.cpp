@@ -1,13 +1,11 @@
-#include <cmath>
-
-#include "ReferenceModifyKernel.h"
+#include "ReferenceModLongRangeKernel.h"
 
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/AmoebaVdwForce.h>
 #include <openmm/NonbondedForce.h>
 #include <openmm/OpenMMException.h>
 
-auto Modify::ReferenceModifyKernel::extractNonbondedParameters(
+auto Modify::ReferenceModLongRangeKernel::extractNonbondedParameters(
     const OpenMM::System &system) -> void {
 
     for (int i = 0; i < system.getNumForces(); ++i) {
@@ -29,7 +27,7 @@ auto Modify::ReferenceModifyKernel::extractNonbondedParameters(
 
     if (!use_amoeba && amber_nonbonded == nullptr) {
         throw OpenMM::OpenMMException(
-            "ModifyForce: no supported nonbonded force found");
+            "ModLongRange: no supported nonbonded force found");
     }
 
     nb_charge.assign(N, 0.0);
@@ -45,7 +43,7 @@ auto Modify::ReferenceModifyKernel::extractNonbondedParameters(
     }
 }
 
-auto Modify::ReferenceModifyKernel::extractAmoebaParameters(
+auto Modify::ReferenceModLongRangeKernel::extractAmoebaParameters(
     const OpenMM::AmoebaMultipoleForce &multipole,
     const OpenMM::AmoebaVdwForce &vdw) -> void {
 

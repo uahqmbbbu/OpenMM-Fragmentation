@@ -3,7 +3,9 @@
 #include <memory>
 #include <vector>
 
-#include "ModifyForce.h"
+#include "ModLongRange.h"
+#include "ModMLP.h"
+#include "ModMM.h"
 
 #include "cli-main.h"
 #include "element.h"
@@ -40,16 +42,21 @@ auto main(int argc, char *argv[]) -> int {
     PrintPreparedSystem("Nucleic", nucleic);
     std::cout << "Mapped solute atoms: " << nuc2full.size() << std::endl;
 
-    NucleicFragment fragment(*nucleic.system, nuc_regions);
-    fragment.Initialize();
-
     std::vector<int> atomic_numbers(nucleic.system->getNumParticles());
     for (int atom = 0; atom < nucleic.system->getNumParticles(); ++atom) {
         atomic_numbers[atom] =
             AtomicNumberFromMass(nucleic.system->getParticleMass(atom), atom);
     }
-    const auto frags_blob = frag_ser::Serialize(fragment.frags);
+    std::vector<int> full_atomic_numbers(full.system->getNumParticles());
+    for (int atom = 0; atom < full.system->getNumParticles(); ++atom) {
+        full_atomic_numbers[atom] =
+            AtomicNumberFromMass(full.system->getParticleMass(atom), atom);
+    }
 
+    NucleicFragment fragment(*nucleic.system, nuc_regions);
+    fragment.Initialize();
+
+    const auto frags_blob = frag_ser::Serialize(fragment.frags);
     const std::string shm_name = inp.GetOne("shm", "mlp0");
     auto channel = MLPipc::server::Create(
         shm_name, static_cast<MLPipc::u32>(nucleic.system->getNumParticles()),
@@ -59,24 +66,32 @@ auto main(int argc, char *argv[]) -> int {
 
     const double cut_coul = inp.GetDouble("cutoff", 0.8);
     const double cut_vdwl = inp.GetDouble("vdwcutoff", cut_coul);
-    auto *modify_force = new Modify::ModifyForce(
-        std::move(nucleic.context), std::move(channel), cut_coul, cut_vdwl,
-        std::move(nuc2full), std::move(fragment.nb_i),
-        std::move(fragment.nb_j));
+    std::shared_ptr<OpenMM::Context> solute_context =
+        std::move(nucleic.context);
+    auto *mod_mm = new Modify::ModMM();
+    mod_mm->setSoluteContext(solute_context);
+    mod_mm->setSoluteToFull(nuc2full);
+    full.system->addForce(mod_mm);
 
-    full.system->addForce(modify_force);
+    auto *mod_long_range = new Modify::ModLongRange();
+    mod_long_range->setSoluteContext(solute_context);
+    mod_long_range->setCutCoul(cut_coul);
+    mod_long_range->setCutVdwl(cut_vdwl);
+    mod_long_range->setSoluteToFull(nuc2full);
+    mod_long_range->setNonbondedI(fragment.nb_i);
+    mod_long_range->setNonbondedJ(fragment.nb_j);
+    full.system->addForce(mod_long_range);
+
+    auto *mod_mlp = new Modify::ModMLP();
+    mod_mlp->setChannel(std::move(channel));
+    mod_mlp->setSoluteToFull(nuc2full);
+    full.system->addForce(mod_mlp);
     auto &full_platform = SetupPlatform(opt.platform_names[0], opt.threads[0],
                                         opt.cuda_device[0]);
     full.context = std::make_unique<OpenMM::Context>(
         *full.system, *full.integrator, full_platform);
     ApplyFullState(*full.context, *full_state);
     PrintPreparedSystem("Full", full);
-
-    std::vector<int> full_atomic_numbers(full.system->getNumParticles());
-    for (int atom = 0; atom < full.system->getNumParticles(); ++atom) {
-        full_atomic_numbers[atom] =
-            AtomicNumberFromMass(full.system->getParticleMass(atom), atom);
-    }
 
     md::RunOptions run;
     run.steps = inp.GetInt("steps", 0);
