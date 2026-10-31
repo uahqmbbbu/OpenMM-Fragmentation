@@ -11,7 +11,8 @@ class CudaTransferKernels {
     auto gather(OpenMM::CudaContext &context, OpenMM::CudaArray &atom_map,
                 OpenMM::CudaArray &positions, int num_atoms) -> void;
     auto scatter(OpenMM::CudaContext &context, OpenMM::CudaArray &atom_map,
-                 OpenMM::CudaArray &forces, int num_atoms, double scale) -> void;
+                 OpenMM::CudaArray &forces, int num_atoms, double scale)
+        -> void;
 
   private:
     CUmodule module{nullptr};

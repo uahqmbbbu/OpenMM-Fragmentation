@@ -53,7 +53,9 @@ class NucleicFragment : public Fragment {
         for (int i = 0; i < num_atoms; ++i) {
             for (int j = i + 1; j < num_atoms; ++j) {
                 const auto covered = cover.find({i, j});
-                if (covered != cover.end() && covered->second != 0) { continue; }
+                if (covered != cover.end() && covered->second != 0) {
+                    continue;
+                }
                 nb_i.push_back(i);
                 nb_j.push_back(j);
             }

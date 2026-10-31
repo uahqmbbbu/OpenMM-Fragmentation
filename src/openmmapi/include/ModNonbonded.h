@@ -32,8 +32,7 @@ class ModNonbonded : public OpenMM::Force {
     auto setNonbondedJ(const std::vector<int> &nb_j) -> void;
 
     [[nodiscard]] auto getSoluteSystem() const -> const OpenMM::System &;
-    auto setSoluteSystem(std::unique_ptr<OpenMM::System> solute_system)
-        -> void;
+    auto setSoluteSystem(std::unique_ptr<OpenMM::System> solute_system) -> void;
 
   private:
     std::vector<int> solute_to_full;
@@ -78,8 +77,9 @@ inline auto ModNonbonded::getSoluteSystem() const -> const OpenMM::System & {
     return *solute_system;
 }
 
-inline auto ModNonbonded::setSoluteSystem(
-    std::unique_ptr<OpenMM::System> solute_system) -> void {
+inline auto
+ModNonbonded::setSoluteSystem(std::unique_ptr<OpenMM::System> solute_system)
+    -> void {
     this->solute_system = std::move(solute_system);
 }
 

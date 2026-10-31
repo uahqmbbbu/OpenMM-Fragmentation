@@ -13,12 +13,12 @@
 #include <openmm/Vec3.h>
 
 namespace Modify {
-
 class CudaModMMKernel : public ModMMKernel {
   public:
     CudaModMMKernel(std::string name, const OpenMM::Platform &platform,
                     OpenMM::ContextImpl &context)
-        : ModMMKernel(std::move(name), platform), cu(&GetCudaContext(context)) {}
+        : ModMMKernel(std::move(name), platform), cu(&GetCudaContext(context)) {
+    }
 
     auto initialize(const OpenMM::System &system, const ModMM &force)
         -> void override;
@@ -27,16 +27,17 @@ class CudaModMMKernel : public ModMMKernel {
 
   private:
     OpenMM::CudaContext *cu{nullptr};
-    OpenMM::Context *solute_context{nullptr};
-    CudaAtomMapping atom_map;
     CudaTransferKernels transfer;
-    OpenMM::CudaArray device_positions;
-    OpenMM::CudaArray device_forces;
+
+    CudaAtomMapping atom_map;
+    OpenMM::Context *solute_context{nullptr};
 
     int N{0};
+    std::vector<OpenMM::Vec3> solute_positions;
     std::vector<double> packed_positions;
     std::vector<double> packed_forces;
-    std::vector<OpenMM::Vec3> solute_positions;
+    OpenMM::CudaArray device_positions;
+    OpenMM::CudaArray device_forces;
 };
 
 } // namespace Modify

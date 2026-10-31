@@ -8,15 +8,18 @@
 auto Modify::CudaModMLPKernel::initialize(const OpenMM::System &system,
                                           const ModMLP &force) -> void {
     (void)system;
-    channel = &force.getChannel();
-    N = static_cast<int>(force.getSoluteToFull().size());
-    atom_map.initialize(*cu, force.getSoluteToFull());
     transfer.initialize(*cu);
-    device_positions.initialize<double>(*cu, 4 * N, "modMLPPositions");
-    device_forces.initialize<double>(*cu, 4 * N, "modMLPForces");
-    packed_positions.resize(4 * N);
-    packed_forces.resize(4 * N);
+    atom_map.initialize(*cu, force.getSoluteToFull());
+    channel = &force.getChannel();
+
+    N = static_cast<int>(force.getSoluteToFull().size());
+    packed_positions.resize(4 * static_cast<std::size_t>(N));
+    packed_forces.resize(4 * static_cast<std::size_t>(N));
     solute_positions.resize(N);
+    device_positions.initialize<double>(*cu, 4 * static_cast<std::size_t>(N),
+                                        "modMLPPositions");
+    device_forces.initialize<double>(*cu, 4 * static_cast<std::size_t>(N),
+                                     "modMLPForces");
 
     if (const char *env = std::getenv("MLP_SHM_TIMEOUT_MS")) {
         timeout_ms = std::atol(env);
@@ -42,7 +45,7 @@ auto Modify::CudaModMLPKernel::execute(OpenMM::ContextImpl &context,
     (void)context;
     transfer.gather(*cu, atom_map.getDeviceArray(), device_positions, N);
     device_positions.download(packed_positions);
-    for (int i = 0; i < N; ++i) {
+    for (std::size_t i = 0; i < N; ++i) {
         solute_positions[i] =
             OpenMM::Vec3(packed_positions[4 * i], packed_positions[4 * i + 1],
                          packed_positions[4 * i + 2]);
@@ -62,9 +65,9 @@ auto Modify::CudaModMLPKernel::execute(OpenMM::ContextImpl &context,
     if (includeForces) {
         const auto *forces = reinterpret_cast<const double *>(channel->data);
         for (int i = 0; i < N; ++i) {
-            for (int axis = 0; axis < 3; ++axis) {
-                packed_forces[4 * i + axis] = forces[3 * i + axis];
-            }
+            packed_forces[4 * i + 0] = forces[3 * i + 0];
+            packed_forces[4 * i + 1] = forces[3 * i + 1];
+            packed_forces[4 * i + 2] = forces[3 * i + 2];
             packed_forces[4 * i + 3] = 0.0;
         }
         device_forces.upload(packed_forces);

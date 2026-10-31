@@ -59,8 +59,8 @@ auto Modify::ReferenceModMLPKernel::execute(OpenMM::ContextImpl &context,
     }
 
     const double energy = channel->header->energy;
-    auto forces = reinterpret_cast<OpenMM::Vec3 *>(channel->data);
     if (includeForces) {
+        auto forces = reinterpret_cast<OpenMM::Vec3 *>(channel->data);
 #pragma omp parallel for
         for (std::size_t i = 0; i < N; ++i) {
             force_ptr[solute_to_full[i]] += forces[i];

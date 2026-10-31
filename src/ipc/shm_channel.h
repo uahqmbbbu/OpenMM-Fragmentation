@@ -74,8 +74,7 @@ auto Create(const std::string &name, u32 num_atoms, const void *frags_data,
     -> std::unique_ptr<Channel>;
 auto Create(const std::string &name, u32 num_atoms,
             const std::vector<char> &frags_blob,
-            const std::vector<int> &atomic_numbers)
-    -> std::unique_ptr<Channel>;
+            const std::vector<int> &atomic_numbers) -> std::unique_ptr<Channel>;
 auto WaitClientReady(Channel &ch, long timeout_ms) -> bool;
 auto Request(Channel &ch, const double *positions, bool want_energy,
              bool want_forces) -> void;

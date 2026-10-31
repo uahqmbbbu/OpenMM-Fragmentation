@@ -14,8 +14,7 @@ class AmoebaVdwForce;
 namespace Modify {
 class ReferenceModAmoebaKernel : public ModAmoebaKernel {
   public:
-    ReferenceModAmoebaKernel(std::string name,
-                             const OpenMM::Platform &platform)
+    ReferenceModAmoebaKernel(std::string name, const OpenMM::Platform &platform)
         : ModAmoebaKernel(std::move(name), platform) {}
 
     auto initialize(const OpenMM::System &system, const ModAmoeba &force)

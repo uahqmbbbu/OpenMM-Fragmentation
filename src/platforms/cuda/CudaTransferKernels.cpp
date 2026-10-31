@@ -10,6 +10,7 @@ constexpr int thread_block_size = 128;
 
 auto Modify::CudaTransferKernels::initialize(OpenMM::CudaContext &context)
     -> void {
+    context.setAsCurrent();
     module = context.createModule(GetCudaModifyCommonSource(),
                                   GetCudaPrecisionDefines(context));
     gather_kernel = context.getKernel(module, "modifyGatherPositions");

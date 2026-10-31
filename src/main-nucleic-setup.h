@@ -71,11 +71,11 @@ inline void AddModMM(OpenMM::System &full_system,
     full_system.addForce(mod_mm);
 }
 
-inline void
-AddLongRangeForce(OpenMM::System &full_system,
-                  std::unique_ptr<OpenMM::System> long_range_system,
-                  const InpOptions &inp, const std::vector<int> &solute_to_full,
-                  const NucleicFragment &fragment) {
+inline void AddLongRangeForce(OpenMM::System &full_system,
+                              std::unique_ptr<OpenMM::System> long_range_system,
+                              const InpOptions &inp,
+                              const std::vector<int> &solute_to_full,
+                              const NucleicFragment &fragment) {
     bool has_nonbonded = false;
     bool has_amoeba_multipole = false;
     bool has_amoeba_vdw = false;

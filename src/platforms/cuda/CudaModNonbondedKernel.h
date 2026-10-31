@@ -14,7 +14,6 @@ class NonbondedForce;
 }
 
 namespace Modify {
-
 class CudaModNonbondedKernel : public ModNonbondedKernel {
   public:
     CudaModNonbondedKernel(std::string name, const OpenMM::Platform &platform,
@@ -28,9 +27,10 @@ class CudaModNonbondedKernel : public ModNonbondedKernel {
                  bool includeEnergy, int groups) -> double override;
 
   private:
+    OpenMM::CudaContext *cu{nullptr};
+
     CudaAtomMapping atom_map;
     const OpenMM::System *solute_system{nullptr};
-    OpenMM::CudaContext *cu{nullptr};
     double cutsq{0.0};
 
     int N{0};

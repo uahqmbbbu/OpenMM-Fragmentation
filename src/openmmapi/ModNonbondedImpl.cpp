@@ -7,7 +7,8 @@
 Modify::ModNonbondedImpl::ModNonbondedImpl(const ModNonbonded &owner)
     : owner(owner) {}
 
-auto Modify::ModNonbondedImpl::initialize(OpenMM::ContextImpl &context) -> void {
+auto Modify::ModNonbondedImpl::initialize(OpenMM::ContextImpl &context)
+    -> void {
     const OpenMM::Platform &platform = context.getPlatform();
     try {
         kernel = platform.createKernel(ModNonbondedKernel::Name(), context);
@@ -19,9 +20,10 @@ auto Modify::ModNonbondedImpl::initialize(OpenMM::ContextImpl &context) -> void 
     }
 }
 
-auto Modify::ModNonbondedImpl::calcForcesAndEnergy(
-    OpenMM::ContextImpl &context, bool includeForces, bool includeEnergy,
-    int groups) -> double {
+auto Modify::ModNonbondedImpl::calcForcesAndEnergy(OpenMM::ContextImpl &context,
+                                                   bool includeForces,
+                                                   bool includeEnergy,
+                                                   int groups) -> double {
     if ((groups & (1 << owner.getForceGroup())) != 0) {
         return kernel.getAs<ModNonbondedKernel>().execute(
             context, includeForces, includeEnergy, groups);

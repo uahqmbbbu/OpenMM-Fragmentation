@@ -37,16 +37,15 @@ auto main(int argc, char *argv[]) -> int {
 
     registerReferenceModifyKernelFactories();
 #ifdef OPENMM_HAS_CUDA
-    if (opt.platform_names[0] == "CUDA") {
-        RegisterCudaModifyKernels();
-    }
+    if (opt.platform_names[0] == "CUDA") { RegisterCudaModifyKernels(); }
 #endif
     main_setup::AddModMM(*full.system, solute_context, prepared.solute_to_full);
 
     if (!opt.no_long_range) {
         auto long_range_system = LoadXml<OpenMM::System>(opt.solute_system);
-        main_setup::AddLongRangeForce(*full.system, std::move(long_range_system),
-                                      inp, prepared.solute_to_full, fragment);
+        main_setup::AddLongRangeForce(*full.system,
+                                      std::move(long_range_system), inp,
+                                      prepared.solute_to_full, fragment);
     }
     if (!opt.no_mlp) {
         main_setup::AddModMLP(

@@ -26,8 +26,7 @@ auto FillBuffer(std::vector<char> &buffer, const std::vector<T> &values)
     std::memcpy(buffer.data() + offset, values.data(), bytes);
 }
 
-template <typename T>
-auto ExtractBuffer(const char *&ptr, T &value) -> void {
+template <typename T> auto ExtractBuffer(const char *&ptr, T &value) -> void {
     std::memcpy(&value, ptr, sizeof(T));
     ptr += sizeof(T);
 }
@@ -41,8 +40,7 @@ auto ExtractBuffer(const char *&ptr, std::vector<T> &values, std::size_t count)
     ptr += bytes;
 }
 
-inline auto Serialize(const std::vector<FragUnit> &frags)
-    -> std::vector<char> {
+inline auto Serialize(const std::vector<FragUnit> &frags) -> std::vector<char> {
     std::vector<char> buffer;
     FillBuffer(buffer, frags.size());
     for (const auto &frag : frags) {

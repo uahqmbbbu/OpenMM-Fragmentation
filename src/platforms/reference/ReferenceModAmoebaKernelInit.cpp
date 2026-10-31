@@ -17,8 +17,8 @@ auto Modify::ReferenceModAmoebaKernel::extractNonbondedParameters(
         }
     }
     if (amoeba_multipole == nullptr || amoeba_vdw == nullptr) {
-        throw OpenMM::OpenMMException(
-            "ModAmoeba: Multipole and Vdw forces are required in solute System");
+        throw OpenMM::OpenMMException("ModAmoeba: Multipole and Vdw forces are "
+                                      "required in solute System");
     }
 
     nb_charge.assign(N, 0.0);

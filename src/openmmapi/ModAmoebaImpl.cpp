@@ -22,8 +22,8 @@ auto Modify::ModAmoebaImpl::calcForcesAndEnergy(OpenMM::ContextImpl &context,
                                                 bool includeEnergy, int groups)
     -> double {
     if ((groups & (1 << owner.getForceGroup())) != 0) {
-        return kernel.getAs<ModAmoebaKernel>().execute(
-            context, includeForces, includeEnergy, groups);
+        return kernel.getAs<ModAmoebaKernel>().execute(context, includeForces,
+                                                       includeEnergy, groups);
     }
     return 0.0;
 }
