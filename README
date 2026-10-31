@@ -7,6 +7,16 @@
 ./compile.sh client   # 只编共享内存 client，需要 LIBTORCH_ROOT/TORCH_HOME
 ./compile.sh all
 
+检测到 OpenMMCUDA 和 CUDA driver 头文件时会额外生成 libmodifyforce_cuda.so，
+不需要 nvcc。可用 CUDAToolkit_ROOT（或 CUDA_HOME/CUDA_PATH）指定 CUDA 工具包根目录：
+CUDAToolkit_ROOT=/path/to/cuda ./compile.sh main
+
+CUDA 支持 ModMM、ModMLP 和 ModNonbonded，Reference 实现仍保留。
+将 full/solute 平台参数改为 -p CUDA Reference，并用 --cuda 0 -1 指定设备即可。
+当前自定义 Kernel 支持单 CUDA Context；ModAmoeba 的非键算法仍未实现。
+可运行 ctest --test-dir build-main --output-on-failure 和
+./build-main/modifyforce-smoke CUDA 验证 Reference/CUDA 能量与逐原子力。
+
 2. 准备 OpenMM XML
 
 运行前需准备:
@@ -56,7 +66,10 @@ main-nucleic \
 minimize=1 可在步进前最小化，minimize_tol 和 minimize_steps 分别控制容差与最大迭代数。
 每个输出间隔写一帧轨迹、打印日志并重写 restart；
 --sp 输出总能量和一帧轨迹，不写 restart。
+--no-mlp 禁用 ModMLP 和共享内存 client；--no-long-range 禁用
+ModNonbonded/ModAmoeba long-range 修正。两个选项可独立或同时使用。
 
 client 会先等 main 创建通道，因此两个进程的启动顺序不限。
 model-kind 支持 mace 和 mace-les，device 可设为 cpu、cuda:0 等，precision 支持 fp32/fp64。
 模型必须是带 r_max 和 atomic_numbers 属性的 TorchScript MACE/MACE-LES。
+full/solute 的原子序数由粒子质量推断，目前支持 H/C/N/O/Na/P/S/Cl/K。

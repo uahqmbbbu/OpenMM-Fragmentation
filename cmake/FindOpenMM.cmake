@@ -22,6 +22,17 @@ find_library(OpenMMDrude_LIBRARY
     HINTS $ENV{CONDA_PREFIX}/lib
 )
 
+find_library(OpenMMCUDA_LIBRARY
+    NAMES OpenMMCUDA
+    HINTS $ENV{CONDA_PREFIX}/lib
+)
+
+find_path(OpenMM_CUDA_INCLUDE_DIR
+    NAMES cuda.h
+    HINTS ${CUDAToolkit_ROOT} $ENV{CUDAToolkit_ROOT} $ENV{CUDA_HOME} $ENV{CUDA_PATH}
+    PATH_SUFFIXES include targets/x86_64-linux/include
+)
+
 set(OpenMM_LIBRARIES
     ${OpenMM_LIBRARY}
     ${OpenMMAmoeba_LIBRARY}
@@ -56,6 +67,14 @@ if(OpenMM_FOUND)
                 INTERFACE_LINK_LIBRARIES OpenMM::OpenMM)
         endif()
     endforeach()
+
+    if(OpenMMCUDA_LIBRARY AND OpenMM_CUDA_INCLUDE_DIR)
+        add_library(OpenMM::OpenMMCUDA UNKNOWN IMPORTED)
+        set_target_properties(OpenMM::OpenMMCUDA PROPERTIES
+            IMPORTED_LOCATION "${OpenMMCUDA_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${OpenMM_INCLUDE_DIRS};${OpenMM_CUDA_INCLUDE_DIR}"
+            INTERFACE_LINK_LIBRARIES OpenMM::OpenMM)
+    endif()
 
     message(STATUS "Found OpenMM: ${OpenMM_LIBRARY} (Version ${OpenMM_VERSION})")
 endif()

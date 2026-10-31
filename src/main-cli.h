@@ -10,6 +10,7 @@ struct CliOptions {
     bool sp{false};
     bool md{false};
     bool no_mlp{false};
+    bool no_long_range{false};
     std::array<std::string, 2> platform_names{"Reference", "Reference"};
     std::array<int, 2> threads{4, 4};
     std::array<int, 2> cuda_device{-1, -1};
@@ -34,6 +35,8 @@ inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
     mode_group->require_option(1);
     app.add_flag("--no-mlp", opt.no_mlp,
                  "Disable ModMLP and the shared-memory client");
+    app.add_flag("--no-long-range", opt.no_long_range,
+                 "Disable ModNonbonded/ModAmoeba long-range correction");
 
     app.add_option("-p,--platforms", opt.platform_names,
                    "Platforms for full and solute systems")

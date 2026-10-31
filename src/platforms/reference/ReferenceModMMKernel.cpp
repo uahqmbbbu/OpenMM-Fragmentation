@@ -28,6 +28,12 @@ auto Modify::ReferenceModMMKernel::execute(OpenMM::ContextImpl &context,
         solute_positions[i] = pos_ptr[solute_to_full[i]];
     }
 
+    if (solute_context->getSystem().usesPeriodicBoundaryConditions()) {
+        OpenMM::Vec3 a, b, c;
+        context.getPeriodicBoxVectors(a, b, c);
+        solute_context->setPeriodicBoxVectors(a, b, c);
+    }
+
     solute_context->setPositions(solute_positions);
     const OpenMM::State solute_state =
         solute_context->getState(OpenMM::State::Energy | OpenMM::State::Forces);

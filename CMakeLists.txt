@@ -57,6 +57,29 @@ if(BUILD_MAIN)
         src/platforms/reference/ReferenceModAmoebaKernel.cpp
         src/platforms/reference/ReferenceModAmoebaKernelInit.cpp
         src/platforms/reference/ReferenceModifyKernelFactory.cpp)
+    set_target_properties(modifyforce PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    if(TARGET OpenMM::OpenMMCUDA)
+        add_library(modifyforce_cuda SHARED
+            src/platforms/cuda/CudaModifyCommon.cpp
+            src/platforms/cuda/CudaAtomMapping.cpp
+            src/platforms/cuda/CudaTransferKernels.cpp
+            src/platforms/cuda/CudaModMMKernel.cpp
+            src/platforms/cuda/CudaModMLPKernel.cpp
+            src/platforms/cuda/CudaModNonbondedKernel.cpp
+            src/platforms/cuda/CudaModifyKernelFactory.cpp)
+        target_include_directories(modifyforce_cuda PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
+            ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        target_link_libraries(modifyforce_cuda PRIVATE
+            modifyforce OpenMM::OpenMMCUDA)
+        set_target_properties(modifyforce_cuda PROPERTIES
+            BUILD_RPATH "$ORIGIN"
+            INSTALL_RPATH "$ORIGIN")
+        install(TARGETS modifyforce_cuda DESTINATION release)
+        message(STATUS "ModifyForce CUDA kernels: enabled")
+    else()
+        message(STATUS "ModifyForce CUDA kernels: disabled (OpenMMCUDA or cuda.h not found)")
+    endif()
     target_include_directories(modifyforce PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -74,12 +97,30 @@ if(BUILD_MAIN)
         target_link_libraries(main-nucleic PRIVATE OpenMM::OpenMMAmoeba)
         target_compile_definitions(main-nucleic PRIVATE OPENMM_HAS_AMOEBA)
     endif()
+    if(TARGET modifyforce_cuda)
+        target_compile_definitions(main-nucleic PRIVATE OPENMM_HAS_CUDA)
+    endif()
     set_target_properties(main-nucleic PROPERTIES
+        BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
         DISABLE_PRECOMPILE_HEADERS ON)
     target_compile_options(main-nucleic PRIVATE ${EXTRA_COMPILE_FLAGS})
     target_link_options(main-nucleic PRIVATE ${EXTRA_COMPILE_FLAGS})
     install(TARGETS main-nucleic DESTINATION release)
+
+    enable_testing()
+    add_executable(modifyforce-smoke
+        test/modifyforce-smoke.cpp src/ipc/shm_client.cpp)
+    target_include_directories(modifyforce-smoke PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(modifyforce-smoke PRIVATE
+        modifyforce Threads::Threads rt ${CMAKE_DL_LIBS})
+    if(TARGET modifyforce_cuda)
+        target_compile_definitions(modifyforce-smoke PRIVATE OPENMM_HAS_CUDA)
+    endif()
+    set_target_properties(modifyforce-smoke PROPERTIES BUILD_RPATH "$ORIGIN")
+    add_test(NAME modifyforce-reference COMMAND modifyforce-smoke Reference)
 endif()
 
 # ----------------------------------------------------------------------------

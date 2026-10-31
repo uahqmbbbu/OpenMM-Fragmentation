@@ -1,6 +1,7 @@
 #! /usr/bin/bash
 # 编译入口。main 与 client 是同一个 CMake 工程里由开关隔离的两个目标:
-# 配 main 只需要 OpenMM C++ 环境, 配 client 不需要 OpenMM/Python 环境。
+# 配 main 需要 OpenMM C++ 环境, 可选 CUDAToolkit_ROOT/CUDA_HOME/CUDA_PATH；
+# 配 client 不需要 OpenMM/Python 环境。
 # 用法:
 #   ./compile.sh main     只编 main-nucleic  (XML-only OpenMM)
 #   ./compile.sh client   只编 client-nucleic (只链 libtorch)
@@ -42,7 +43,8 @@ CXX\n"
         -D CMAKE_C_COMPILER=$CC \
         -D CMAKE_CXX_COMPILER=$CXX \
         -D CMAKE_BUILD_TYPE=Release \
-        -D CMAKE_CXX_FLAGS_RELEASE="-O2 -march=native -fopenmp"
+        -D CMAKE_CXX_FLAGS_RELEASE="-O2 -march=native -fopenmp" \
+        -D CUDAToolkit_ROOT="${CUDAToolkit_ROOT:-${CUDA_HOME:-${CUDA_PATH:-}}}"
     make -j
     make install
     cd ..

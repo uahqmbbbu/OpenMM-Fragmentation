@@ -11,13 +11,16 @@ struct ElementMass {
     int atomic_number;
 };
 
-constexpr std::array<ElementMass, 6> kElementMasses{{
+constexpr std::array<ElementMass, 9> kElementMasses{{
     {1.008, 1},
     {12.011, 6},
     {14.007, 7},
     {15.999, 8},
+    {22.99, 11},
     {30.974, 15},
     {32.06, 16},
+    {35.45, 17},
+    {39.0983, 19},
 }};
 
 inline const std::vector<std::string> kElementSymbols = {
