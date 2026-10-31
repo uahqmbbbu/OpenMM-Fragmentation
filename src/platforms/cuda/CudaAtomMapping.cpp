@@ -33,14 +33,14 @@ auto Modify::CudaAtomMapping::uploadMapping() -> void {
     cu->setAsCurrent();
     const auto &atom_index = cu->getAtomIndex();
     std::vector<int> original_to_device(atom_index.size(), -1);
-    for (int device = 0; device < static_cast<int>(atom_index.size());
-         ++device) {
-        const int original = atom_index[device];
+    for (int device_idx = 0; device_idx < static_cast<int>(atom_index.size());
+         ++device_idx) {
+        const int original = atom_index[device_idx];
         if (original < 0 || original >= static_cast<int>(atom_index.size())) {
             throw OpenMM::OpenMMException(
                 "ModifyForce CUDA: invalid OpenMM atom index mapping");
         }
-        original_to_device[original] = device;
+        original_to_device[original] = device_idx;
     }
 
     std::vector<int> mapped(solute_to_full.size());

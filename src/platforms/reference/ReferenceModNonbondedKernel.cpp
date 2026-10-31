@@ -11,14 +11,14 @@ auto Modify::ReferenceModNonbondedKernel::initialize(
     const OpenMM::System &system, const ModNonbonded &force) -> void {
     (void)system;
     solute_to_full = force.getSoluteToFull();
-    solute_system = &force.getSoluteSystem();
+    const auto &solute_system = force.getSoluteSystem();
 
-    N = static_cast<int>(solute_system->getNumParticles());
+    N = static_cast<int>(solute_system.getNumParticles());
     nb_i = force.getNonbondedI();
     nb_j = force.getNonbondedJ();
     solute_positions.resize(N);
 
-    cutoff = force.getCutoff();
+    const double cutoff = force.getCutoff();
     if (cutoff <= 0.0) {
         throw OpenMM::OpenMMException("ModNonbonded: cutoff must be positive");
     }
@@ -29,7 +29,7 @@ auto Modify::ReferenceModNonbondedKernel::initialize(
     }
     cutsq = cutoff * cutoff;
 
-    extractNonbondedParameters(*solute_system);
+    extractNonbondedParameters(solute_system);
     buildAmberMatrix();
     pair_function = selectAmberPairFunction();
 }

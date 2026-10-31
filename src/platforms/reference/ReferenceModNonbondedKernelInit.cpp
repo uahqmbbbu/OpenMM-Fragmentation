@@ -24,6 +24,10 @@ auto Modify::ReferenceModNonbondedKernel::extractNonbondedParameters(
     nb_epsilon.assign(N, 0.0);
 
     amber_method = static_cast<std::uint8_t>(nonbonded->getNonbondedMethod());
+    if (amber_method > 5) {
+        throw OpenMM::OpenMMException(
+            "ModNonbonded: unknown AMBER nonbonded method");
+    }
     for (int i = 0; i < nonbonded->getNumParticles(); ++i) {
         nonbonded->getParticleParameters(i, nb_charge[i], nb_sigma[i],
                                          nb_epsilon[i]);

@@ -26,13 +26,11 @@ class ReferenceModNonbondedKernel : public ModNonbondedKernel {
 
   private:
     std::vector<int> solute_to_full;
-    const OpenMM::System *solute_system{nullptr};
-    double cutoff{0.0};
     double cutsq{0.0};
 
     int N{0};
-    std::vector<OpenMM::Vec3> solute_positions;
     const OpenMM::NonbondedForce *nonbonded{nullptr};
+    std::uint8_t amber_method{0};
     std::vector<int> nb_i;
     std::vector<int> nb_j;
 
@@ -55,8 +53,12 @@ class ReferenceModNonbondedKernel : public ModNonbondedKernel {
     std::vector<double> lj2;
     std::vector<double> lj3;
     std::vector<double> lj4;
-    std::uint8_t amber_method{0};
     auto buildAmberMatrix() -> void;
+
+    std::vector<OpenMM::Vec3> solute_positions;
+    double energy_nb{0.0};
+    std::vector<OpenMM::Vec3> forces_nb;
+
     using AmberPairFunction = nonbonded::PairResult (*)(const nonbonded::Vec3 &,
                                                         double, double, double,
                                                         double, double, double);
@@ -78,14 +80,12 @@ class ReferenceModNonbondedKernel : public ModNonbondedKernel {
                                double lj1, double lj2, double lj3, double lj4,
                                double cutsq) -> nonbonded::PairResult;
     static auto ComputePairCutoff(const nonbonded::Vec3 &r_ij, double qq,
-                                  double lj1, double lj2, double lj3, double lj4,
-                                  double cutsq) -> nonbonded::PairResult;
+                                  double lj1, double lj2, double lj3,
+                                  double lj4, double cutsq)
+        -> nonbonded::PairResult;
     static auto ComputePairEwaldPme(const nonbonded::Vec3 &r_ij, double qq,
                                     double lj1, double lj2, double lj3,
                                     double lj4, double cutsq)
         -> nonbonded::PairResult;
-
-    double energy_nb{0.0};
-    std::vector<OpenMM::Vec3> forces_nb;
 };
 } // namespace Modify

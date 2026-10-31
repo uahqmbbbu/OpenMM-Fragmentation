@@ -66,6 +66,7 @@ if(BUILD_MAIN)
             src/platforms/cuda/CudaModMMKernel.cpp
             src/platforms/cuda/CudaModMLPKernel.cpp
             src/platforms/cuda/CudaModNonbondedKernel.cpp
+            src/platforms/cuda/CudaModNonbondedKernelInit.cpp
             src/platforms/cuda/CudaModifyKernelFactory.cpp)
         target_include_directories(modifyforce_cuda PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include

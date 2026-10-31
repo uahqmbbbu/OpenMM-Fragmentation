@@ -30,9 +30,7 @@ auto main(int argc, char *argv[]) -> int {
     app.add_option("--batch", batch_size, "structures per forward");
     try {
         app.parse(argc, argv);
-    } catch (const CLI::ParseError &e) {
-        return app.exit(e);
-    }
+    } catch (const CLI::ParseError &e) { return app.exit(e); }
 
     const InpOptions inp = ParseInpFile(input_file);
     const std::string channel_name = inp.GetOne("shm", "mlp0");
@@ -61,8 +59,8 @@ auto main(int argc, char *argv[]) -> int {
               << " fragments, " << builder.input.z.size() << " model atoms)"
               << std::endl;
     std::cout << "model " << model_kind << ", r_max " << inferencer.r_max
-              << " A, " << precision << ", batch " << batch_size
-              << ", device " << device << std::endl;
+              << " A, " << precision << ", batch " << batch_size << ", device "
+              << device << std::endl;
 
     std::vector<double> positions(3 * atomic_numbers.size());
     bool first_request = true;

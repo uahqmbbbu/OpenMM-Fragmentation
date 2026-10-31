@@ -20,6 +20,7 @@ auto Modify::CudaModMMKernel::execute(OpenMM::ContextImpl &context,
                                       bool includeForces, bool includeEnergy,
                                       int) -> double {
     transfer.gather(*cu, atom_map.getDeviceArray(), device_positions, N);
+    
     device_positions.download(packed_positions);
     for (int i = 0; i < N; ++i) {
         solute_positions[i] =
