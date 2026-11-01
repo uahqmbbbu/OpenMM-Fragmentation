@@ -1,6 +1,7 @@
 1. 环境与编译
 
-需要 OpenMM 8.2.0（TinkerFiles 路线）、CMake 和 C++17 编译器。
+需要 CMake 和 C++17 编译器。PDB/PDBx/mmCIF + AMOEBA XML 路线支持 OpenMM 8.2；
+TinkerFiles 路线需要 OpenMM >= 8.4。
 主程序只读取 OpenMM XML，不内嵌 Python；Python 只用于体系转换脚本。
 
 ./compile.sh main     # 只编 main，需要 CONDA_PREFIX、CC、CXX
@@ -39,11 +40,16 @@ python script/prepare_system.py amoeba full.xyz full.prm \
     --long-range-system long-range-amber.xml \
     --state full-state.xml --integrator integrator.xml
 
+也可不使用 TinkerFiles，将 full.xyz full.prm 和 nucleic.xyz nucleic.prm 分别替换为
+full.pdb 和 nucleic.pdb（也支持 PDBx/mmCIF），并在 inp 中设置
+amoebaff = amoeba2018.xml。此路线支持 OpenMM 8.2；周期盒子优先使用结构文件中的值，
+缺失时才使用 inp 的 boxsize。
+
 --solute-amber 使用 PDB 时，脚本根据坐标唯一匹配并重排 Amber Topology，再检查
 AMOEBA/Amber 元素序列
 inp 的 ff 必须列出构建 Amber System 所需的力场 XML。
 也可使用 prmtop + rst7/inpcrd 校验顺序，但需要重排时应改用 PDB，不会静默生成
-错位参数。full-state 始终按 full Tinker 顺序生成，solute 不需要单独 state。
+错位参数。full-state 始终按 full AMOEBA 顺序生成，solute 不需要单独 state。
 
 3. 运行 main/client
 

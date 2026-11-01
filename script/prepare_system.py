@@ -169,8 +169,40 @@ def build_amber(files, config, options, periodic):
 def build_amoeba(files, config, options, periodic):
     from openmm import app
 
+    suffix = Path(files[0]).suffix.lower()
+    if suffix in (".pdb", ".pdbx", ".cif"):
+        if len(files) != 1:
+            raise ValueError(
+                "AMOEBA ForceField input requires exactly one PDB/PDBx/mmCIF file"
+            )
+        if not config.get("amoebaff"):
+            raise ValueError(
+                "AMOEBA ForceField input requires amoebaff in the inp file"
+            )
+        structure = (
+            app.PDBFile(files[0]) if suffix == ".pdb" else app.PDBxFile(files[0])
+        )
+        topology = structure.topology
+        if periodic and topology.getPeriodicBoxVectors() is None:
+            topology.setPeriodicBoxVectors(get_box(config))
+        system = app.ForceField(*config["amoebaff"]).createSystem(topology, **options)
+        return BuildResult(
+            system,
+            structure.positions,
+            box=topology.getPeriodicBoxVectors(),
+            topology=topology,
+        )
+
     if len(files) < 2:
-        raise ValueError("amoeba requires Tinker XYZ followed by PRM/KEY files")
+        raise ValueError(
+            "amoeba requires Tinker XYZ followed by PRM/KEY files, "
+            "or one PDB/PDBx/mmCIF file with amoebaff"
+        )
+    if not hasattr(app, "TinkerFiles"):
+        raise ValueError(
+            "TinkerFiles requires OpenMM >= 8.4; use PDB/PDBx/mmCIF with amoebaff "
+            "on older versions"
+        )
     box = get_box(config) if periodic else None
     structure = app.TinkerFiles(files[0], files[1:], periodicBoxVectors=box)
     system = structure.createSystem(**options)
@@ -434,7 +466,7 @@ def make_parser():
     commands = {
         "openmm": "PDB/PDBx/mmCIF with ff XML from inp",
         "amber": "Amber prmtop with optional rst7/inpcrd",
-        "amoeba": "Tinker XYZ with PRM/KEY files",
+        "amoeba": "Tinker XYZ with PRM/KEY, or PDB/PDBx/mmCIF with amoebaff XML",
     }
     for command, help_text in commands.items():
         subparser = subparsers.add_parser(command, help=help_text)
@@ -453,7 +485,7 @@ def make_parser():
         nargs="+",
         required=True,
         metavar="FILE",
-        help="solute Tinker XYZ followed by PRM/KEY files",
+        help="solute Tinker XYZ with PRM/KEY, or PDB/PDBx/mmCIF with amoebaff XML",
     )
     amoeba_parser.add_argument(
         "--solute-amber",
