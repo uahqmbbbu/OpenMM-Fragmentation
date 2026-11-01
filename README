@@ -1,6 +1,6 @@
 1. 环境与编译
 
-需要 OpenMM >= 8.4（TinkerFiles 路线）、CMake 和 C++17 编译器。
+需要 OpenMM 8.2.0（TinkerFiles 路线）、CMake 和 C++17 编译器。
 主程序只读取 OpenMM XML，不内嵌 Python；Python 只用于体系转换脚本。
 
 ./compile.sh main     # 只编 main，需要 CONDA_PREFIX、CC、CXX
@@ -11,7 +11,6 @@
 不需要 nvcc。可用 CUDAToolkit_ROOT（或 CUDA_HOME/CUDA_PATH）指定 CUDA 工具包根目录：
 CUDAToolkit_ROOT=/path/to/cuda ./compile.sh main
 
-CUDA 支持 ModMM、ModMLP 和 ModNonbonded，Reference 实现仍保留。
 将 full/solute 平台参数改为 -p CUDA Reference，并用 --cuda 0 -1 指定设备即可。
 当前自定义 Kernel 支持单 CUDA Context；ModAmoeba 的非键算法仍未实现。
 可运行 ctest --test-dir build-main --output-on-failure 和
@@ -32,9 +31,10 @@ amoeba 子命令一次生成 full AMOEBA、solute AMOEBA、full State
 与 solute 顺序对齐的 Amber long-range:
 
 python script/prepare_system.py amoeba full.xyz full.prm \
-    -i input.inp --system full-system.xml \
     --solute-amoeba nucleic.xyz nucleic.prm \
     --solute-amber nucleic.pdb \
+    -i input.inp \
+    --system full-system.xml \
     --solute-system solute-system.xml \
     --long-range-system long-range-amber.xml \
     --state full-state.xml --integrator integrator.xml

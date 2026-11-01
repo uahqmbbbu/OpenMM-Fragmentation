@@ -9,18 +9,27 @@ export TORCH_HOME="${TORCH_HOME:-$CONDA_PREFIX/lib/python3.10/site-packages/torc
 export LD_LIBRARY_PATH="$TORCH_HOME/lib:$CONDA_PREFIX/lib:${LD_LIBRARY_PATH:-}"
 export OPENMM_PLUGIN_DIR="$CONDA_PREFIX/lib/plugins"
 
-ROOT=$(cd "$(dirname "$0")/.."; pwd)
+ROOT=$(pwd)/../..
 MAIN="${MAIN:-$ROOT/release/main-nucleic}"
 CLIENT="${CLIENT:-$ROOT/release/client-nucleic}"
 
-PLAT=Reference                # 自定义 Force 目前只在 Reference 平台注册
-THREADS=8                     # 保留 CLI 参数；Reference 平台不使用 CPU 线程数设置
+PLAT=Reference
+THREADS=8
 
-INPUT=input.inp               # --md 要求 inp 中 steps > 0，可用 interval 设置输出间隔
-SYSTEM=(full-system.xml nucleic-system.xml)
-SOLUTE_SYSTEM=nucleic-system.xml # ModNonbonded/ModAmoeba 独立读取参数的 System
-STATE=full-state.xml
+NEED_PREPARE="${NEED_PREPARE:-1}" # 1：运行 prepare_system.py；0：跳过
+INPUT=input
+AMOEBA_PRM=amoebabio18.prm
+FULL_XYZ=full.xyz
+FULL_PDB=full.pdb
+SOLUTE_XYZ=nucleic.xyz
+SOLUTE_PDB=nucleic.pdb
+
+FULL_SYSTEM=full.xml
+SOLUTE_AMOEBA=nucleic.xml
+SOLUTE_AMBER=nucleic-amber.xml
+STATE=state.xml
 INTEGRATOR=integrator.xml
+
 TRAJ=traj.dcd                 # 也支持 .xyz 和 .extxyz
 RESTART=restart.xml
 
@@ -30,12 +39,25 @@ DEVICE=cuda:0                 # cpu、cuda:0 等
 PRECISION=fp32                # fp32 或 fp64
 BATCH=8
 
+if [ "$NEED_PREPARE" -eq 1 ]; then
+    python prepare_system.py amoeba $FULL_XYZ $AMOEBA_PRM \
+        --solute-amoeba $SOLUTE_XYZ $AMOEBA_PRM \
+        --solute-amber nucleic.pdb \
+        -i $INPUT \
+        --system $FULL_SYSTEM \
+        --solute-system $SOLUTE_AMOEBA \
+        --long-range-system $SOLUTE_AMBER \
+        --state $STATE --integrator $INTEGRATOR
+fi
+
 echo "workdir: $(pwd)"
 echo "main:    $MAIN"
 echo "client:  $CLIENT"
 
-"$MAIN" -p "$PLAT" "$PLAT" -j "$THREADS" "$THREADS" -i "$INPUT" \
-    --system "${SYSTEM[@]}" --solute-system "$SOLUTE_SYSTEM" \
+"$MAIN" -p "$PLAT" "$PLAT" -j "$THREADS" "$THREADS" \
+    -i "$INPUT" \
+    --system "$FULL_SYSTEM" "$SOLUTE_AMOEBA" \
+    --solute-system "$SOLUTE_AMBER" \
     --state "$STATE" --integrator "$INTEGRATOR" \
     --md -t "$TRAJ" -r "$RESTART" > log 2>&1 &
 main_pid=$!

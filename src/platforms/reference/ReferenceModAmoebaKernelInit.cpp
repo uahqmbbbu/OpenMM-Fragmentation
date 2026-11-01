@@ -4,6 +4,25 @@
 #include <openmm/AmoebaVdwForce.h>
 #include <openmm/OpenMMException.h>
 
+#include <utility>
+
+namespace {
+template <typename... Args>
+auto get_vdw_particle_parameters(const OpenMM::AmoebaVdwForce &vdw, int,
+                                 Args &...args)
+    -> decltype(vdw.getParticleParameters(args..., std::declval<double &>()),
+                void()) {
+    double scale_factor;
+    vdw.getParticleParameters(args..., scale_factor);
+}
+
+template <typename... Args>
+void get_vdw_particle_parameters(const OpenMM::AmoebaVdwForce &vdw, long,
+                                 Args &...args) {
+    vdw.getParticleParameters(args...);
+}
+} // namespace
+
 auto Modify::ReferenceModAmoebaKernel::extractNonbondedParameters(
     const OpenMM::System &system) -> void {
     for (int i = 0; i < system.getNumForces(); ++i) {
@@ -41,11 +60,10 @@ auto Modify::ReferenceModAmoebaKernel::extractAmoebaParameters(
             atom_x, atom_y, thole, damping_factor, polarity);
 
         int parent_index, type_index;
-        double sigma, epsilon, reduction_factor, scale_factor;
+        double sigma, epsilon, reduction_factor;
         bool is_alchemical;
-        vdw.getParticleParameters(i, parent_index, sigma, epsilon,
-                                  reduction_factor, is_alchemical, type_index,
-                                  scale_factor);
+        get_vdw_particle_parameters(vdw, 0, i, parent_index, sigma, epsilon,
+                                    reduction_factor, is_alchemical, type_index);
         if (vdw.getUseParticleTypes()) {
             vdw.getParticleTypeParameters(type_index, sigma, epsilon);
         }
