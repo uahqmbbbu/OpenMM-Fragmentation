@@ -252,8 +252,8 @@ if(BUILD_CLIENT)
     add_executable(client-nucleic
         ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/input_builder.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/infer.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/infer_init.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/torch_inferencer.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/torch_inferencer_init.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_os.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_channel.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_client.cpp)
@@ -285,5 +285,6 @@ if(BUILD_CLIENT)
         BUILD_RPATH "${LIBTORCH_LIB_DIR}"
         INSTALL_RPATH "${LIBTORCH_LIB_DIR}"
         DISABLE_PRECOMPILE_HEADERS ON)
+
     install(TARGETS client-nucleic DESTINATION release)
 endif()

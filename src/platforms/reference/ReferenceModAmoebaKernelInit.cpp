@@ -63,7 +63,8 @@ auto Modify::ReferenceModAmoebaKernel::extractAmoebaParameters(
         double sigma, epsilon, reduction_factor;
         bool is_alchemical;
         get_vdw_particle_parameters(vdw, 0, i, parent_index, sigma, epsilon,
-                                    reduction_factor, is_alchemical, type_index);
+                                    reduction_factor, is_alchemical,
+                                    type_index);
         if (vdw.getUseParticleTypes()) {
             vdw.getParticleTypeParameters(type_index, sigma, epsilon);
         }

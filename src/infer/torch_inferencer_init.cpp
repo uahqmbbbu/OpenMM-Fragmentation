@@ -1,6 +1,6 @@
 #include <cstring>
 
-#include "infer/infer.h"
+#include "infer/torch_inferencer.h"
 
 namespace {
 auto ParsePrecision(const std::string &precision) -> torch::ScalarType {
@@ -67,9 +67,11 @@ auto ParseModelKind(const std::string &name) -> ModelKind {
     throw std::runtime_error("unknown model kind: " + name);
 }
 
-Inferencer::Inferencer(ModelKind kind_in, const std::string &model_path,
-                       const std::string &device_name,
-                       const std::string &precision, int batch_size_in)
+TorchInferencer::TorchInferencer(ModelKind kind_in,
+                                 const std::string &model_path,
+                                 const std::string &device_name,
+                                 const std::string &precision,
+                                 int batch_size_in)
     : kind(kind_in), device(device_name), dtype(ParsePrecision(precision)),
       batch_size(batch_size_in) {
     if (model_path.empty()) {
@@ -119,7 +121,7 @@ Inferencer::Inferencer(ModelKind kind_in, const std::string &model_path,
     z_map_device = cpu_map.to(device);
 }
 
-auto Inferencer::CheckInput(const ModelInput &input) const -> void {
+auto TorchInferencer::CheckInput(const ModelInput &input) const -> void {
     if (input.ptr.empty() || input.ptr.front() != 0) {
         throw std::runtime_error("Inferencer: ptr must start at 0");
     }
@@ -138,8 +140,8 @@ auto Inferencer::CheckInput(const ModelInput &input) const -> void {
     }
 }
 
-auto Inferencer::BuildChunk(const ModelInput &input, std::int64_t begin,
-                            std::int64_t end) -> Chunk {
+auto TorchInferencer::BuildChunk(const ModelInput &input, std::int64_t begin,
+                                 std::int64_t end) -> Chunk {
     Chunk chunk;
     const std::int64_t count = end - begin;
     const std::int64_t atom0 = input.ptr[begin];
@@ -210,7 +212,7 @@ auto Inferencer::BuildChunk(const ModelInput &input, std::int64_t begin,
     return chunk;
 }
 
-auto Inferencer::Prepare(const ModelInput &input) -> void {
+auto TorchInferencer::Prepare(const ModelInput &input) -> void {
     CheckInput(input);
     chunks.clear();
     const auto count = static_cast<std::int64_t>(input.ptr.size()) - 1;

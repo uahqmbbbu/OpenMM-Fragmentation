@@ -6,8 +6,8 @@
 
 #include "CLI11.hpp"
 #include "fragment/serialize.h"
-#include "infer/infer.h"
 #include "infer/input_builder.h"
+#include "infer/torch_inferencer.h"
 #include "inp.h"
 #include "ipc/shm_channel.h"
 
@@ -49,8 +49,8 @@ auto main(int argc, char *argv[]) -> int {
 
     ModelInputBuilder builder;
     builder.Build(frags, atomic_numbers);
-    Inferencer inferencer(ParseModelKind(model_kind), model_path, device,
-                          precision, batch_size);
+    TorchInferencer inferencer(ParseModelKind(model_kind), model_path, device,
+                               precision, batch_size);
     inferencer.Prepare(builder.input);
     ch->MarkReady();
 

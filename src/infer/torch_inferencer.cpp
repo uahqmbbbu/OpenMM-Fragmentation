@@ -2,11 +2,11 @@
 #include <cstring>
 #include <stdexcept>
 
-#include "infer/infer.h"
+#include "infer/torch_inferencer.h"
 #include "unit.h"
 
-auto Inferencer::RunChunk(Chunk &chunk, const ModelInput &input,
-                          ModelOutput &output) -> void {
+auto TorchInferencer::RunChunk(Chunk &chunk, const ModelInput &input,
+                               ModelOutput &output) -> void {
     std::memcpy(chunk.pinned_pos.data_ptr<double>(),
                 input.positions.data() + 3 * chunk.atom_begin,
                 chunk.atoms * 3 * sizeof(double));
@@ -103,7 +103,7 @@ auto Inferencer::RunChunk(Chunk &chunk, const ModelInput &input,
                          force_values + chunk.atoms * 3);
 }
 
-auto Inferencer::Forward(const ModelInput &input) -> ModelOutput {
+auto TorchInferencer::Forward(const ModelInput &input) -> ModelOutput {
     CheckInput(input);
     if (!prepared || input.ptr != ptr_cache || input.z != z_cache) {
         throw std::runtime_error(

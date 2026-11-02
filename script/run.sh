@@ -1,4 +1,5 @@
 #! /usr/bin/bash
+set -ue
 
 # 显卡只在下面的 DEVICE 上用。通道名两边都读 inp 的 shm，不用再单独指定。
 # 同一台机器并行多个任务时，shm 不能重名。
@@ -24,25 +25,25 @@ FULL_PDB=full.pdb
 SOLUTE_XYZ=nucleic.xyz
 SOLUTE_PDB=nucleic.pdb
 
-FULL_SYSTEM=full.xml
-SOLUTE_AMOEBA=nucleic.xml
-SOLUTE_AMBER=nucleic-amber.xml
-STATE=state.xml
-INTEGRATOR=integrator.xml
+FULL_SYSTEM=ifull.xml
+SOLUTE_AMOEBA=inucleic.xml
+SOLUTE_AMBER=inucleic-amber.xml
+STATE=istate.xml
+INTEGRATOR=iintegrator.xml
 
-TRAJ=traj.dcd                 # 也支持 .xyz 和 .extxyz
-RESTART=restart.xml
+TRAJ=otraj.dcd
+RESTART=orestart.xml
 
-MODEL=model.pt                # TorchScript，需带 r_max 与 atomic_numbers
-MODEL_KIND=mace               # mace 或 mace-les（也可写 mace_les、maceles）
-DEVICE=cuda:0                 # cpu、cuda:0 等
-PRECISION=fp32                # fp32 或 fp64
+MODEL=model.pt
+MODEL_KIND=mace
+DEVICE=cuda:0
+PRECISION=fp32
 BATCH=8
 
 if [ "$NEED_PREPARE" -eq 1 ]; then
-    python prepare_system.py amoeba $FULL_XYZ $AMOEBA_PRM \
-        --solute-amoeba $SOLUTE_XYZ $AMOEBA_PRM \
-        --solute-amber nucleic.pdb \
+    python prepare_system.py amoeba $FULL_PDB \
+        --solute-amoeba $SOLUTE_PDB \
+        --solute-amber $SOLUTE_PDB \
         -i $INPUT \
         --system $FULL_SYSTEM \
         --solute-system $SOLUTE_AMOEBA \
