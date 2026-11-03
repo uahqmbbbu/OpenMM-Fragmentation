@@ -1,23 +1,22 @@
 # ----------------------------------------------------------------------------
-# OpenMM-Fragmentation: main 与 client 两个独立目标共用一个工程,
-# 由 BUILD_MAIN / BUILD_CLIENT 开关控制, 依赖查找相互隔离 ——
-# 只配 main 时不需要 libtorch 环境, 只配 client 时不需要 OpenMM/Python。
+# OpenMM-Fragmentation: main、libtorch client 与 Symmetrix client 共用工程,
+# 由 BUILD_MAIN / BUILD_CLIENT / BUILD_SYMMETRIX_CLIENT 开关隔离依赖。
 #
-#   cmake -S . -B build-main   -D BUILD_CLIENT=OFF   # 只编 main
-#   cmake -S . -B build-client -D BUILD_MAIN=OFF     # 只编 client
-#   cmake -S . -B build                               # 两个都编
+#   cmake -S . -B build/main   -D BUILD_CLIENT=OFF   # 只编 main
+#   cmake -S . -B build/client -D BUILD_MAIN=OFF     # 只编 libtorch client
 # ----------------------------------------------------------------------------
 cmake_minimum_required(VERSION 3.12)
 project(OpenMMMLP LANGUAGES CXX)
 
 option(BUILD_MAIN "Build main-nucleic (XML-only OpenMM)" ON)
 option(BUILD_CLIENT "Build client-nucleic (libtorch only)" ON)
-if(NOT BUILD_MAIN AND NOT BUILD_CLIENT)
-    message(FATAL_ERROR "nothing to build: BUILD_MAIN and BUILD_CLIENT are both OFF")
+option(BUILD_SYMMETRIX_CLIENT "Build client-nucleic-symmetrix" OFF)
+if(NOT BUILD_MAIN AND NOT BUILD_CLIENT AND NOT BUILD_SYMMETRIX_CLIENT)
+    message(FATAL_ERROR "nothing to build: all client options are OFF")
 endif()
 
 # 设置C++标准
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -287,4 +286,67 @@ if(BUILD_CLIENT)
         DISABLE_PRECOMPILE_HEADERS ON)
 
     install(TARGETS client-nucleic DESTINATION release)
+endif()
+
+# ----------------------------------------------------------------------------
+# client-nucleic-symmetrix: 独立的 Symmetrix/Kokkos 推理 client
+# ----------------------------------------------------------------------------
+if(BUILD_SYMMETRIX_CLIENT)
+    if(CMAKE_VERSION VERSION_LESS 3.27)
+        message(FATAL_ERROR "Symmetrix client requires CMake >= 3.27")
+    endif()
+    set(SYMMETRIX_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../symmetrix-xl" CACHE PATH
+        "Path to the symmetrix-xl source checkout")
+    set(SYMMETRIX_KOKKOS_ARCH "" CACHE STRING
+        "Kokkos GPU architecture, for example AMPERE86")
+    set(SYMMETRIX_CUDA_ARCHITECTURES "" CACHE STRING
+        "CUDA architecture number, for example 86")
+    if(NOT EXISTS "${SYMMETRIX_ROOT}/libsymmetrix/CMakeLists.txt")
+        message(FATAL_ERROR
+            "libsymmetrix not found under SYMMETRIX_ROOT=${SYMMETRIX_ROOT}")
+    endif()
+    if(SYMMETRIX_KOKKOS_ARCH STREQUAL "" OR
+       SYMMETRIX_CUDA_ARCHITECTURES STREQUAL "")
+        message(FATAL_ERROR
+            "Set SYMMETRIX_KOKKOS_ARCH and SYMMETRIX_CUDA_ARCHITECTURES, for example AMPERE86 and 86")
+    endif()
+
+    set(CMAKE_CUDA_STANDARD 20)
+    set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+    set(CMAKE_CUDA_ARCHITECTURES "${SYMMETRIX_CUDA_ARCHITECTURES}" CACHE STRING
+        "CUDA architectures for the Symmetrix client" FORCE)
+    enable_language(CUDA)
+    set(Kokkos_ENABLE_CUDA ON CACHE BOOL "" FORCE)
+    set("Kokkos_ARCH_${SYMMETRIX_KOKKOS_ARCH}" ON CACHE BOOL "" FORCE)
+    set(SYMMETRIX_SPHERICART_CUDA ON CACHE BOOL "" FORCE)
+    set(KokkosKernels_ENABLE_TPL_CUBLAS ON CACHE BOOL "" FORCE)
+    set(KokkosKernels_ENABLE_ALL_COMPONENTS OFF CACHE BOOL "" FORCE)
+    set(KokkosKernels_ENABLE_COMPONENT_BATCHED ON CACHE BOOL "" FORCE)
+    set(KokkosKernels_ENABLE_COMPONENT_BLAS ON CACHE BOOL "" FORCE)
+    set(KokkosKernels_ENABLE_COMPONENT_LAPACK OFF CACHE BOOL "" FORCE)
+    set(KokkosKernels_ENABLE_COMPONENT_GRAPH OFF CACHE BOOL "" FORCE)
+    set(KokkosKernels_ENABLE_COMPONENT_SPARSE OFF CACHE BOOL "" FORCE)
+    set(KokkosKernels_ENABLE_COMPONENT_ODE OFF CACHE BOOL "" FORCE)
+    add_subdirectory(
+        "${SYMMETRIX_ROOT}/libsymmetrix"
+        "${CMAKE_CURRENT_BINARY_DIR}/libsymmetrix")
+
+    add_executable(client-nucleic-symmetrix
+        src/client-nucleic-symmetrix.cpp
+        src/infer/input_builder.cpp
+        src/infer/symmetrix_inferencer.cpp
+        src/ipc/shm_os.cpp
+        src/ipc/shm_channel.cpp
+        src/ipc/shm_client.cpp)
+    target_include_directories(client-nucleic-symmetrix PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(client-nucleic-symmetrix PRIVATE
+        symmetrix Kokkos::kokkos Kokkos::kokkoskernels
+        Threads::Threads rt ${CMAKE_DL_LIBS})
+    target_link_options(client-nucleic-symmetrix PRIVATE -Wl,--enable-new-dtags)
+    set_target_properties(client-nucleic-symmetrix PROPERTIES
+        BUILD_RPATH "$ORIGIN;$ENV{CONDA_PREFIX}/lib;$ENV{CONDA_PREFIX}/targets/x86_64-linux/lib"
+        INSTALL_RPATH "$ORIGIN;$ENV{CONDA_PREFIX}/lib;$ENV{CONDA_PREFIX}/targets/x86_64-linux/lib"
+        DISABLE_PRECOMPILE_HEADERS ON)
+    install(TARGETS client-nucleic-symmetrix DESTINATION release)
 endif()

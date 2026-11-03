@@ -4,7 +4,10 @@ src.old
 COMMIT_MSG
 exist-env
 test/*
+dynamics/*
+valid/*
 compile_commands.json
 build-main/*
 build-client/*
+build/*
 release/*
