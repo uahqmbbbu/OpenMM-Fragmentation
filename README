@@ -6,10 +6,12 @@ TinkerFiles 路线需要 OpenMM >= 8.4。
 
 ./compile.sh main       # 只编 main，需要 CONDA_PREFIX、CC、CXX
 ./compile.sh client     # 只编共享内存 client，需要 LIBTORCH_ROOT/TORCH_HOME
+./compile.sh amoeba     # 只编 AMOEBA client，需要 CONDA_PREFIX、CC、CXX
 ./compile.sh symmetrix  # 只编 Symmetrix client，需要 CUDA >= 12.2、OpenBLAS
-./compile.sh all        # 三个目标都编
+./compile.sh all        # 四个目标都编
 
-三个构建目录统一位于 build/main、build/client 和 build/client-symmetrix。
+四个构建目录统一位于 build/main、build/client、build/client-amoeba 和
+build/client-symmetrix。
 所有目标共用根 CMakeLists.txt；Symmetrix 目标由 BUILD_SYMMETRIX_CLIENT 控制，
 通过 SYMMETRIX_ROOT、SYMMETRIX_KOKKOS_ARCH 和 SYMMETRIX_CUDA_ARCHITECTURES
 指定源码位置和 GPU 架构。Symmetrix 构建默认单并发，内存充足时可用
@@ -70,6 +72,14 @@ client-nucleic -i input.inp -m model.pt \
 client-nucleic-symmetrix -i input.inp -m model.json \
     --jit-artifact factorized_cuda_module.cubin \
     --model-kind mace --device cuda:0 --precision fp32 --batch 8
+
+client-amoeba -i input.inp -s solute-system.xml \
+    -p Reference -j 8
+
+client-amoeba 直接为共享内存中的完整溶质坐标建立 AMOEBA Context 计算，
+返回势能（kJ/mol）和逐原子力（kJ/mol/nm），不执行片段推理，也不需要模型。
+可用 --integrator 指定 Integrator XML；省略时使用仅用于 Context 的零步长
+VerletIntegrator。-p/-j/--cuda 的含义与 main-mm 相同。
 
 Symmetrix client 使用 compact MACE JSON；JIT artifact 必须与当前 Symmetrix 源码、
 模型、精度和 GPU 架构匹配，不能复用其他版本后端的旧缓存。

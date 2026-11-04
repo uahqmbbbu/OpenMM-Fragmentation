@@ -1,6 +1,7 @@
 # ----------------------------------------------------------------------------
-# OpenMM-Fragmentation: main、libtorch client 与 Symmetrix client 共用工程,
-# 由 BUILD_MAIN / BUILD_CLIENT / BUILD_SYMMETRIX_CLIENT 开关隔离依赖。
+# OpenMM-Fragmentation: main、libtorch/AMOEBA/Symmetrix client 共用工程,
+# 由 BUILD_MAIN / BUILD_CLIENT / BUILD_AMOEBA_CLIENT / BUILD_SYMMETRIX_CLIENT
+# 开关隔离依赖。
 #
 #   cmake -S . -B build/main   -D BUILD_CLIENT=OFF   # 只编 main
 #   cmake -S . -B build/client -D BUILD_MAIN=OFF     # 只编 libtorch client
@@ -11,7 +12,9 @@ project(OpenMMMLP LANGUAGES CXX)
 option(BUILD_MAIN "Build main-nucleic and main-mm (XML-only OpenMM)" ON)
 option(BUILD_CLIENT "Build client-nucleic (libtorch only)" ON)
 option(BUILD_SYMMETRIX_CLIENT "Build client-nucleic-symmetrix" OFF)
-if(NOT BUILD_MAIN AND NOT BUILD_CLIENT AND NOT BUILD_SYMMETRIX_CLIENT)
+option(BUILD_AMOEBA_CLIENT "Build client-amoeba (OpenMM AMOEBA)" OFF)
+if(NOT BUILD_MAIN AND NOT BUILD_CLIENT AND NOT BUILD_SYMMETRIX_CLIENT AND
+   NOT BUILD_AMOEBA_CLIENT)
     message(FATAL_ERROR "nothing to build: all client options are OFF")
 endif()
 
@@ -27,13 +30,15 @@ endif(APPLE)
 
 find_package(Threads REQUIRED)
 
+if(BUILD_MAIN OR BUILD_AMOEBA_CLIENT)
+    list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+    find_package(OpenMM REQUIRED)
+endif()
+
 # ----------------------------------------------------------------------------
 # main-nucleic / main-mm: XML-only OpenMM 主程序
 # ----------------------------------------------------------------------------
 if(BUILD_MAIN)
-    list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-    find_package(OpenMM REQUIRED)
-
     add_library(modifyforce STATIC
         src/nonbonded/buffered_vdw.cpp
         src/nonbonded/permanent_multipole.cpp
@@ -138,6 +143,33 @@ if(BUILD_MAIN)
     endif()
     set_target_properties(modifyforce-smoke PROPERTIES BUILD_RPATH "$ORIGIN")
     add_test(NAME modifyforce-reference COMMAND modifyforce-smoke Reference)
+endif()
+
+# ----------------------------------------------------------------------------
+# client-amoeba: 独立进程的 OpenMM AMOEBA 能量/力 client
+# ----------------------------------------------------------------------------
+if(BUILD_AMOEBA_CLIENT)
+    if(NOT TARGET OpenMM::OpenMMAmoeba)
+        message(FATAL_ERROR "client-amoeba requires the OpenMM AMOEBA library")
+    endif()
+    add_executable(client-amoeba
+        src/client-amoeba.cpp
+        src/ipc/shm_os.cpp
+        src/ipc/shm_channel.cpp
+        src/ipc/shm_client.cpp)
+    target_include_directories(client-amoeba PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(client-amoeba PRIVATE OPENMM_HAS_AMOEBA)
+    target_link_libraries(client-amoeba PRIVATE
+        OpenMM::OpenMM OpenMM::OpenMMAmoeba
+        Threads::Threads rt ${CMAKE_DL_LIBS})
+    set_target_properties(client-amoeba PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+        DISABLE_PRECOMPILE_HEADERS ON)
+    target_compile_options(client-amoeba PRIVATE ${EXTRA_COMPILE_FLAGS})
+    target_link_options(client-amoeba PRIVATE ${EXTRA_COMPILE_FLAGS})
+    install(TARGETS client-amoeba DESTINATION release)
 endif()
 
 # ----------------------------------------------------------------------------
