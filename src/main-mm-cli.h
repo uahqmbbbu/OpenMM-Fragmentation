@@ -43,8 +43,7 @@ inline auto ParseMMCLI(int argc, char *argv[]) -> MmCliOptions {
         ->required();
     app.add_option("--state", opt.state_file, "State or restart XML file")
         ->required();
-    app.add_option("--integrator", opt.integrator_file,
-                   "Integrator XML file")
+    app.add_option("--integrator", opt.integrator_file, "Integrator XML file")
         ->required();
     app.add_option("-t,--traj", opt.traj_file,
                    "Trajectory file (.dcd, .xyz or .extxyz)")

@@ -49,8 +49,7 @@ auto main(int argc, char *argv[]) -> int {
         OpenMM::Platform::getDefaultPluginsDirectory());
     registerAmoebaSerializationProxies();
     auto system = LoadXml<OpenMM::System>(system_file);
-    if (system->getNumParticles() !=
-        static_cast<int>(ch->header->num_atoms)) {
+    if (system->getNumParticles() != static_cast<int>(ch->header->num_atoms)) {
         throw std::runtime_error(
             "AMOEBA client: System and shm channel have different atom counts");
     }

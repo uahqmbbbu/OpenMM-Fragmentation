@@ -37,19 +37,20 @@ class SymmetrixInferencerImpl final : public Inferencer {
                 "SymmetrixInferencer: this build only supports CUDA devices");
         }
         if (batch_size < 1) {
-            throw std::runtime_error(
-                "SymmetrixInferencer: batch must be >= 1");
+            throw std::runtime_error("SymmetrixInferencer: batch must be >= 1");
         }
+
         model.set_streamed_edges("direct");
         model.load_jit_device_plugin(jit_artifact);
         if (!model.jit_device_plugin_ready()) {
             throw std::runtime_error(
                 "SymmetrixInferencer: CUDA JIT artifact is not ready");
         }
+
         model.set_execution_plan_request("direct", execution_profile);
         model.resolve_execution_plan();
-        r_max = model.r_cut;
 
+        r_max = model.r_cut;
         z_map.assign(119, -1);
         for (std::size_t index = 0; index < model.atomic_numbers_host.size();
              ++index) {
@@ -65,11 +66,13 @@ class SymmetrixInferencerImpl final : public Inferencer {
     auto Prepare(const ModelInput &input) -> void override {
         CheckInput(input);
         chunks.clear();
+
         const auto count = static_cast<std::int64_t>(input.ptr.size()) - 1;
         for (std::int64_t begin = 0; begin < count; begin += batch_size) {
             const std::int64_t end = std::min(begin + batch_size, count);
             chunks.push_back(BuildChunk(input, begin, end));
         }
+
         ptr_cache = input.ptr;
         z_cache = input.z;
         prepared = true;
@@ -82,12 +85,11 @@ class SymmetrixInferencerImpl final : public Inferencer {
             throw std::runtime_error(
                 "SymmetrixInferencer: input layout differs from Prepare");
         }
+
         ModelOutput output;
         output.energy.reserve(ptr_cache.size() - 1);
         output.forces.reserve(input.positions.size());
-        for (auto &chunk : chunks) {
-            RunChunk(chunk, input, output);
-        }
+        for (auto &chunk : chunks) { RunChunk(chunk, input, output); }
         return output;
     }
 
@@ -119,20 +121,23 @@ class SymmetrixInferencerImpl final : public Inferencer {
         SymmetrixChunk chunk;
         chunk.atom_begin = input.ptr[begin];
         chunk.atoms = input.ptr[end] - chunk.atom_begin;
+
         chunk.ptr.reserve(end - begin + 1);
         for (std::int64_t index = begin; index <= end; ++index) {
             chunk.ptr.push_back(input.ptr[index] - chunk.atom_begin);
         }
+
         chunk.node_types.reserve(chunk.atoms);
         for (std::int64_t atom = 0; atom < chunk.atoms; ++atom) {
             const int z = input.z[chunk.atom_begin + atom];
             if (z < 0 || z >= static_cast<int>(z_map.size()) || z_map[z] < 0) {
-                throw std::runtime_error(
-                    "SymmetrixInferencer: atomic number " + std::to_string(z) +
-                    " is not in the model");
+                throw std::runtime_error("SymmetrixInferencer: atomic number " +
+                                         std::to_string(z) +
+                                         " is not in the model");
             }
             chunk.node_types.push_back(z_map[z]);
         }
+
         return chunk;
     }
 
@@ -147,10 +152,12 @@ class SymmetrixInferencerImpl final : public Inferencer {
         const double cutoff_squared = r_max * r_max;
         const auto structure_count =
             static_cast<std::int64_t>(chunk.ptr.size()) - 1;
+
         for (std::int64_t structure = 0; structure < structure_count;
              ++structure) {
             const auto begin = chunk.ptr[structure];
             const auto end = chunk.ptr[structure + 1];
+
             for (std::int64_t i = begin; i < end; ++i) {
                 for (std::int64_t j = begin; j < end; ++j) {
                     if (i == j) { continue; }
@@ -168,6 +175,7 @@ class SymmetrixInferencerImpl final : public Inferencer {
                         unit::NANOMETER2ANGSTROM;
                     const double distance_squared = dx * dx + dy * dy + dz * dz;
                     if (distance_squared >= cutoff_squared) { continue; }
+
                     neigh_indices.push_back(static_cast<int>(j));
                     neigh_types.push_back(chunk.node_types[j]);
                     xyz.push_back(dx);
@@ -190,6 +198,7 @@ class SymmetrixInferencerImpl final : public Inferencer {
             Kokkos::HostSpace(), model.node_energies);
         const auto atom_forces = Kokkos::create_mirror_view_and_copy(
             Kokkos::HostSpace(), model.atom_forces);
+
         for (std::int64_t structure = 0; structure < structure_count;
              ++structure) {
             double energy = 0.0;
@@ -199,9 +208,10 @@ class SymmetrixInferencerImpl final : public Inferencer {
             }
             output.energy.push_back(energy * unit::EV2KJ);
         }
+
         for (std::int64_t atom = 0; atom < 3 * chunk.atoms; ++atom) {
-            output.forces.push_back(
-                atom_forces(atom) * unit::EV_ANGSTROM2KJ_NANOMETER);
+            output.forces.push_back(atom_forces(atom) *
+                                    unit::EV_ANGSTROM2KJ_NANOMETER);
         }
     }
 
@@ -214,8 +224,8 @@ class SymmetrixInferencerImpl final : public Inferencer {
     bool prepared{false};
 };
 
-auto IsPrecision(const std::string &precision,
-                 const std::string &name) -> bool {
+auto IsPrecision(const std::string &precision, const std::string &name)
+    -> bool {
     std::string key = precision;
     std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));

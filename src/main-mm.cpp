@@ -58,8 +58,8 @@ auto main(int argc, char *argv[]) -> int {
             AtomicNumberFromMass(full.system->getParticleMass(atom), atom);
     }
 
-    auto &platform = SetupPlatform(opt.platform_name, opt.threads,
-                                   opt.cuda_device);
+    auto &platform =
+        SetupPlatform(opt.platform_name, opt.threads, opt.cuda_device);
     full.context = std::make_unique<OpenMM::Context>(
         *full.system, *full.integrator, platform);
     ApplyFullState(*full.context, *full_state);
@@ -69,8 +69,7 @@ auto main(int argc, char *argv[]) -> int {
     if (opt.sp) {
         md::SinglePoint(*full.context, run, atomic_numbers);
     } else {
-        md::Dynamics(full.integrator.get(), *full.context, run,
-                     atomic_numbers);
+        md::Dynamics(full.integrator.get(), *full.context, run, atomic_numbers);
     }
     return 0;
 }

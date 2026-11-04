@@ -33,8 +33,9 @@ auto main(int argc, char *argv[]) -> int {
         ->required();
     app.add_option("-m,--model", model_path, "Symmetrix compact JSON model")
         ->required();
-    app.add_option("--jit-artifact", jit_artifact,
-                   "CUDA JIT artifact; defaults to SYMMETRIX_JIT_DEVICE_ARTIFACT");
+    app.add_option(
+        "--jit-artifact", jit_artifact,
+        "CUDA JIT artifact; defaults to SYMMETRIX_JIT_DEVICE_ARTIFACT");
     app.add_option("--model-kind", model_kind, "model kind: mace");
     app.add_option("--device", device, "CUDA device: cuda, cuda:0, ...");
     app.add_option("--precision", precision, "model dtype: fp32 or fp64");
@@ -51,12 +52,12 @@ auto main(int argc, char *argv[]) -> int {
         return 1;
     }
     if (jit_artifact.empty()) {
-        const char *environment =
-            std::getenv("SYMMETRIX_JIT_DEVICE_ARTIFACT");
+        const char *environment = std::getenv("SYMMETRIX_JIT_DEVICE_ARTIFACT");
         if (environment != nullptr) { jit_artifact = environment; }
     }
     if (jit_artifact.empty()) {
-        std::cerr << "--jit-artifact or SYMMETRIX_JIT_DEVICE_ARTIFACT is required\n";
+        std::cerr
+            << "--jit-artifact or SYMMETRIX_JIT_DEVICE_ARTIFACT is required\n";
         return 1;
     }
 
@@ -78,9 +79,9 @@ auto main(int argc, char *argv[]) -> int {
     ModelInputBuilder builder;
     builder.Build(frags, atomic_numbers);
     SymmetrixKokkosSession session;
-    auto inferencer = MakeSymmetrixInferencer(
-        model_path, jit_artifact, device, precision, execution_profile, head,
-        batch_size);
+    auto inferencer =
+        MakeSymmetrixInferencer(model_path, jit_artifact, device, precision,
+                                execution_profile, head, batch_size);
     inferencer->Prepare(builder.input);
     ch->MarkReady();
 
