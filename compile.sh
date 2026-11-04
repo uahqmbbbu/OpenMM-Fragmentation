@@ -1,9 +1,9 @@
 #! /usr/bin/bash
 # 编译入口。所有构建目录统一位于 build/ 下：
-#   ./compile.sh main        只编 main-nucleic
+#   ./compile.sh main        只编 main-nucleic 和 main-mm
 #   ./compile.sh client      只编 libtorch client-nucleic
 #   ./compile.sh symmetrix   只编 client-nucleic-symmetrix
-#   ./compile.sh all         三个都编（默认）
+#   ./compile.sh all         全部编译（默认）
 
 set -e
 

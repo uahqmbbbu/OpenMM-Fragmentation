@@ -81,6 +81,17 @@ main-nucleic \
     -i input.inp -p Reference Reference -j 8 8 \
     --md -t traj.dcd -r restart.xml
 
+纯力场模拟使用 main-mm，只需完整 System，不创建溶质 Context，也不添加任何
+ModMM、ModMLP 或 long-range 自定义力：
+
+main-mm \
+    --system full-system.xml --state full-state.xml \
+    --integrator integrator.xml -i input.inp \
+    -p Reference -j 8 --md -t traj.dcd -r restart.xml
+
+main-mm 的 inp 只需 steps、interval 和可选最小化参数，不需要 regions。
+其 -p/-j/--cuda 分别接收单个平台、线程数和 CUDA 设备序号。
+
 -t 指定 .dcd、.xyz 或 .extxyz 轨迹。
 --md 从 inp 读取 steps 和 interval（默认 1），steps 必须为正；
 minimize=1 可在步进前最小化，minimize_tol 和 minimize_steps 分别控制容差与最大迭代数。

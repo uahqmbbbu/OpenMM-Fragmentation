@@ -8,7 +8,7 @@
 cmake_minimum_required(VERSION 3.12)
 project(OpenMMMLP LANGUAGES CXX)
 
-option(BUILD_MAIN "Build main-nucleic (XML-only OpenMM)" ON)
+option(BUILD_MAIN "Build main-nucleic and main-mm (XML-only OpenMM)" ON)
 option(BUILD_CLIENT "Build client-nucleic (libtorch only)" ON)
 option(BUILD_SYMMETRIX_CLIENT "Build client-nucleic-symmetrix" OFF)
 if(NOT BUILD_MAIN AND NOT BUILD_CLIENT AND NOT BUILD_SYMMETRIX_CLIENT)
@@ -28,7 +28,7 @@ endif(APPLE)
 find_package(Threads REQUIRED)
 
 # ----------------------------------------------------------------------------
-# main-nucleic: XML-only OpenMM 主程序
+# main-nucleic / main-mm: XML-only OpenMM 主程序
 # ----------------------------------------------------------------------------
 if(BUILD_MAIN)
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -107,6 +107,23 @@ if(BUILD_MAIN)
     target_compile_options(main-nucleic PRIVATE ${EXTRA_COMPILE_FLAGS})
     target_link_options(main-nucleic PRIVATE ${EXTRA_COMPILE_FLAGS})
     install(TARGETS main-nucleic DESTINATION release)
+
+    add_executable(main-mm ${CMAKE_CURRENT_SOURCE_DIR}/src/main-mm.cpp)
+    target_include_directories(main-mm PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(main-mm PRIVATE
+        OpenMM::OpenMM Threads::Threads rt ${CMAKE_DL_LIBS})
+    if(TARGET OpenMM::OpenMMAmoeba)
+        target_link_libraries(main-mm PRIVATE OpenMM::OpenMMAmoeba)
+        target_compile_definitions(main-mm PRIVATE OPENMM_HAS_AMOEBA)
+    endif()
+    set_target_properties(main-mm PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+        DISABLE_PRECOMPILE_HEADERS ON)
+    target_compile_options(main-mm PRIVATE ${EXTRA_COMPILE_FLAGS})
+    target_link_options(main-mm PRIVATE ${EXTRA_COMPILE_FLAGS})
+    install(TARGETS main-mm DESTINATION release)
 
     enable_testing()
     add_executable(modifyforce-smoke
