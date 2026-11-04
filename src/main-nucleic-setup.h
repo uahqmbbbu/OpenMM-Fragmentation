@@ -17,7 +17,7 @@
 #include "fragment/serialize.h"
 #include "inp.h"
 #include "ipc/shm_channel.h"
-#include "main-cli.h"
+#include "main-nucleic-cli.h"
 #include "md/md.h"
 #include "system-prepare.h"
 

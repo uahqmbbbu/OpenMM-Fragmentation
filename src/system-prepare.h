@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "inp.h"
-#include "main-cli.h"
+#include "main-nucleic-cli.h"
 
 #include <openmm/Context.h>
 #include <openmm/Integrator.h>

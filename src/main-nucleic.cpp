@@ -3,7 +3,7 @@
 
 #include "fragment/nucleic.h"
 #include "inp.h"
-#include "main-cli.h"
+#include "main-nucleic-cli.h"
 #include "main-nucleic-setup.h"
 #include "md/md.h"
 #include "system-prepare.h"
