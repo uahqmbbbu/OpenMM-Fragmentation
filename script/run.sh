@@ -17,7 +17,7 @@ CLIENT="${CLIENT:-$ROOT/release/client-nucleic}"
 PLAT=Reference
 THREADS=8
 
-NEED_PREPARE="${NEED_PREPARE:-1}" # 1：运行 prepare_system.py；0：跳过
+NEED_PREPARE="${NEED_PREPARE:-0}" # 1：运行 prepare_system.py；0：跳过
 INPUT=input
 AMOEBA_PRM=amoebabio18.prm
 FULL_XYZ=full.xyz

@@ -1,6 +1,7 @@
 1. 环境与编译
-
-python=3.10 gxx_linux-64=12 gcc_linux-64=12 cuda-version=12.2 openmm=8.2.0
+-c conda-forge
+python=3.10 gxx_linux-64=12 gcc_linux-64=12 openmm=8.2.0 \
+cuda-version=12.2 cuda-cudart-dev=12.2 cuda-nvrtc-12.2 cuda-nvcc=12.2 libcublas-dev=12.2 libcusparse-dev=12.1 libcusolver-dev=11.5.2.141 openblas 
 torch==2.5.1 --index-url https://download.pytorch.org/whl/cu121
 
 需要 CMake 和支持 C++20 的编译器。PDB/PDBx/mmCIF + AMOEBA XML 路线支持 OpenMM 8.2；

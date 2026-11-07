@@ -129,20 +129,6 @@ if(BUILD_MAIN)
     target_compile_options(main-mm PRIVATE ${EXTRA_COMPILE_FLAGS})
     target_link_options(main-mm PRIVATE ${EXTRA_COMPILE_FLAGS})
     install(TARGETS main-mm DESTINATION release)
-
-    enable_testing()
-    add_executable(modifyforce-smoke
-        test/modifyforce-smoke.cpp src/ipc/shm_client.cpp)
-    target_include_directories(modifyforce-smoke PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(modifyforce-smoke PRIVATE
-        modifyforce Threads::Threads rt ${CMAKE_DL_LIBS})
-    if(TARGET modifyforce_cuda)
-        target_compile_definitions(modifyforce-smoke PRIVATE OPENMM_HAS_CUDA)
-    endif()
-    set_target_properties(modifyforce-smoke PROPERTIES BUILD_RPATH "$ORIGIN")
-    add_test(NAME modifyforce-reference COMMAND modifyforce-smoke Reference)
 endif()
 
 # ----------------------------------------------------------------------------

@@ -1,0 +1,51 @@
+通过python wheel进行
+I 安装
+python -m pip install symmetrix-xl
+symmetrix backend install --arch auto / python -m pip install symmetrix-xl-cuda12-sm80
+symmetrix backend list
+symmetrix backend show --probe
+
+II 检测源码版本，查看source
+python - <<'PY'
+import json
+import symmetrix
+
+for backend in symmetrix.available_backends():
+    print(json.dumps(backend, indent=2, default=str))
+PY
+
+III 下载源码并准备依赖
+export SRC_COMMIT=... 
+git clone https://github.com/bonan-group/symmetrix-xl.git
+cd symmetrix-xl
+git checkout $SRC_COMMIT
+git submodule update --init --recursive
+
+IV 编译
+要求nvcc nvrtc cudart openblas
+3080 AMPERE86 / 86
+A100 AMPERE80 / 80
+4090 ADA89 / 89
+export SYMMETRIX_KOKKOS_ARCH=ADA89
+export SYMMETRIX_CUDA_ARCHITECTURES=89
+BUILD_JOBS=1 ./compile.sh symmetrix
+
+V 生成json与JIT artifact
+symmetrix_extract_mace \
+    --model 24m10_stagetwo.model \
+    --output 24m10_stagetwo.json
+
+# Symmetrix 拒绝在不安全目录中创建缓存，防止 artifact 被其他用户替换
+export JIT_CACHE="$HOME/.cache/symmetrix/execution-jit"
+mkdir -p "$JIT_CACHE"
+chmod 700 "$JIT_CACHE"
+
+artifact="$(
+    symmetrix_prepare_jit_device_artifact \
+        --model 24m10_stagetwo.json \
+        --precision float32 \
+        --backend cuda \
+        --cache-root "$JIT_CACHE" \
+        --path-only
+)"
+cp "$artifact" .

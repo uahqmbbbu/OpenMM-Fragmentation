@@ -97,7 +97,7 @@ CC / CXX (GCC 12.x)
 CUDACXX (nvcc)\n"
 
     local symmetrix_prefix=${SYMMETRIX_CONDA_PREFIX:-$CONDA_PREFIX}
-    export PATH="$symmetrix_prefix/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    export PATH="$symmetrix_prefix/bin:$PATH"
 
     local cuda_cxx=${CUDACXX:-$symmetrix_prefix/bin/nvcc}
     local symmetrix_root=${SYMMETRIX_ROOT:-$TARGET_DIR/../symmetrix-xl}
