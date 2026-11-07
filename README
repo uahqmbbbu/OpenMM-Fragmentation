@@ -1,5 +1,8 @@
 1. 环境与编译
 
+python=3.10 gxx_linux-64=12 gcc_linux-64=12 cuda-version=12.2 openmm=8.2.0
+torch==2.5.1 --index-url https://download.pytorch.org/whl/cu121
+
 需要 CMake 和支持 C++20 的编译器。PDB/PDBx/mmCIF + AMOEBA XML 路线支持 OpenMM 8.2；
 TinkerFiles 路线需要 OpenMM >= 8.4。
 主程序只读取 OpenMM XML，不内嵌 Python；Python 只用于体系转换脚本。
