@@ -1,5 +1,6 @@
 #include "CudaAtomMapping.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <openmm/OpenMMException.h>
@@ -24,6 +25,11 @@ auto Modify::CudaAtomMapping::initialize(OpenMM::CudaContext &context,
     solute_to_full = std::move(mapping);
     device_map.initialize<int>(*cu, solute_to_full.size(),
                                "modifySoluteToDevice");
+    cell_offsets.assign(3 * solute_to_full.size(), 0);
+    device_cell_offsets.initialize<int>(
+        *cu, std::max<std::size_t>(cell_offsets.size(), 1),
+        "modifySoluteCellOffsets");
+    device_cell_offsets.upload(std::vector<int>(device_cell_offsets.getSize()));
 
     uploadMapping();
     cu->addReorderListener(new CudaAtomMappingReorderListener(*this));
@@ -54,4 +60,25 @@ auto Modify::CudaAtomMapping::uploadMapping() -> void {
         mapped[i] = original_to_device[original];
     }
     device_map.upload(mapped);
+    solute_to_device = std::move(mapped);
+}
+
+auto Modify::CudaAtomMapping::updateCellOffsets() -> OpenMM::CudaArray & {
+    const auto &offsets = cu->getPosCellOffsets();
+    bool changed = false;
+    for (std::size_t i = 0; i < solute_to_device.size(); ++i) {
+        const auto &offset = offsets[solute_to_device[i]];
+        const int values[3] = {offset.x, offset.y, offset.z};
+        for (std::size_t k = 0; k < 3; ++k) {
+            if (cell_offsets[3 * i + k] != values[k]) {
+                cell_offsets[3 * i + k] = values[k];
+                changed = true;
+            }
+        }
+    }
+    if (changed) {
+        cu->setAsCurrent();
+        device_cell_offsets.upload(cell_offsets);
+    }
+    return device_cell_offsets;
 }

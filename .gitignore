@@ -1,10 +1,11 @@
 .cache/*
 .clangd
 src.old
-COMMIT_MSG
+COMMIT_MSG*
 exist-env
 test/*
 !test/amoeba-longrange/
+!test/nonbonded-cuda/
 dynamics/*
 valid/*
 compile_commands.json

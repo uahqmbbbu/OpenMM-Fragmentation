@@ -27,6 +27,17 @@ auto Modify::GetCudaPrecisionDefines(const OpenMM::CudaContext &context)
     return defines;
 }
 
+auto Modify::GetCudaBoxVectors(const OpenMM::CudaContext &context)
+    -> CudaBoxVectors {
+    OpenMM::Vec3 a;
+    OpenMM::Vec3 b;
+    OpenMM::Vec3 c;
+    context.getPeriodicBoxVectors(a, b, c);
+    return {.a = {.x = a[0], .y = a[1], .z = a[2], .w = 0.0},
+            .b = {.x = b[0], .y = b[1], .z = b[2], .w = 0.0},
+            .c = {.x = c[0], .y = c[1], .z = c[2], .w = 0.0}};
+}
+
 auto Modify::GetCudaModifyCommonSource() -> std::string {
     return R"CUDA(
 #ifdef USE_DOUBLE_PRECISION
@@ -48,11 +59,26 @@ __device__ inline unsigned long long modifyRealToFixedPoint(double value) {
         static_cast<long long>(value * 4294967296.0));
 }
 
+// 扣除 OpenMM 重排原子时施加的周期像平移（posCellOffsets，按溶质编号），
+// 与 CommonUpdateStateDataKernel::getPositions 的还原方式一致
+__device__ inline double3 modifyUnwrapPosition(
+        double x, double y, double z, const int* __restrict__ cellOffsets,
+        int index, double4 boxA, double4 boxB, double4 boxC) {
+    const double ox = cellOffsets[3*index];
+    const double oy = cellOffsets[3*index+1];
+    const double oz = cellOffsets[3*index+2];
+    return make_double3(x - (ox*boxA.x + oy*boxB.x + oz*boxC.x),
+                        y - (ox*boxA.y + oy*boxB.y + oz*boxC.y),
+                        z - (ox*boxA.z + oy*boxB.z + oz*boxC.z));
+}
+
 extern "C" __global__ void modifyGatherPositions(
         const real4* __restrict__ posq,
         const float4* __restrict__ posqCorrection,
         const int* __restrict__ atomMap,
-        double* __restrict__ positions, int numAtoms) {
+        const int* __restrict__ cellOffsets,
+        double* __restrict__ positions, int numAtoms,
+        double4 boxA, double4 boxB, double4 boxC) {
     const int index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index >= numAtoms)
         return;
@@ -67,6 +93,11 @@ extern "C" __global__ void modifyGatherPositions(
     y += static_cast<double>(correction.y);
     z += static_cast<double>(correction.z);
 #endif
+    const double3 unwrapped =
+        modifyUnwrapPosition(x, y, z, cellOffsets, index, boxA, boxB, boxC);
+    x = unwrapped.x;
+    y = unwrapped.y;
+    z = unwrapped.z;
     positions[4*index] = x;
     positions[4*index+1] = y;
     positions[4*index+2] = z;

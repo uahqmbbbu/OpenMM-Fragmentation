@@ -18,14 +18,21 @@ auto Modify::CudaTransferKernels::initialize(OpenMM::CudaContext &context)
 }
 
 auto Modify::CudaTransferKernels::gather(OpenMM::CudaContext &context,
-                                         OpenMM::CudaArray &atom_map,
+                                         CudaAtomMapping &atom_map,
                                          OpenMM::CudaArray &positions,
                                          int num_atoms) -> void {
     if (num_atoms == 0) { return; }
+    auto &cell_offsets = atom_map.updateCellOffsets();
+    auto box = GetCudaBoxVectors(context);
     void *args[] = {&context.getPosq().getDevicePointer(),
                     &context.getPosqCorrection().getDevicePointer(),
-                    &atom_map.getDevicePointer(), &positions.getDevicePointer(),
-                    &num_atoms};
+                    &atom_map.getDeviceArray().getDevicePointer(),
+                    &cell_offsets.getDevicePointer(),
+                    &positions.getDevicePointer(),
+                    &num_atoms,
+                    &box.a,
+                    &box.b,
+                    &box.c};
     context.executeKernel(gather_kernel, args, num_atoms, thread_block_size);
 }
 

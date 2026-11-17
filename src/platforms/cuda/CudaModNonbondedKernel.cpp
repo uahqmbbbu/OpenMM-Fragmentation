@@ -24,6 +24,7 @@ extern "C" __global__ void computeModNonbondedPairs(
         mixed* __restrict__ energyBuffer,
         const real4* __restrict__ posq,
         const int* __restrict__ atomMap,
+        const int* __restrict__ cellOffsets,
         const int2* __restrict__ pairIndices,
         const real* __restrict__ qq,
         const real* __restrict__ lj1,
@@ -31,7 +32,8 @@ extern "C" __global__ void computeModNonbondedPairs(
         const real* __restrict__ lj3,
         const real* __restrict__ lj4,
         int numPairs, int paddedNumAtoms, double cutoffSquared,
-        int amberMethod, int includeForces, int includeEnergy) {
+        int amberMethod, int includeForces, int includeEnergy,
+        double4 boxA, double4 boxB, double4 boxC) {
     const int threadIndex = blockIdx.x * blockDim.x + threadIdx.x;
     const int stride = blockDim.x * gridDim.x;
     real threadEnergy = 0.0;
@@ -39,11 +41,16 @@ extern "C" __global__ void computeModNonbondedPairs(
         const int2 pair = pairIndices[index];
         const int fullI = atomMap[pair.x];
         const int fullJ = atomMap[pair.y];
-        const real4 positionI = posq[fullI];
-        const real4 positionJ = posq[fullJ];
-        const real rx = positionI.x - positionJ.x;
-        const real ry = positionI.y - positionJ.y;
-        const real rz = positionI.z - positionJ.z;
+        const real4 rawI = posq[fullI];
+        const real4 rawJ = posq[fullJ];
+        // 两端可能属于不同分子，被 OpenMM 平移到不同的周期像
+        const double3 positionI = modifyUnwrapPosition(
+            rawI.x, rawI.y, rawI.z, cellOffsets, pair.x, boxA, boxB, boxC);
+        const double3 positionJ = modifyUnwrapPosition(
+            rawJ.x, rawJ.y, rawJ.z, cellOffsets, pair.y, boxA, boxB, boxC);
+        const real rx = (real) (positionI.x - positionJ.x);
+        const real ry = (real) (positionI.y - positionJ.y);
+        const real rz = (real) (positionI.z - positionJ.z);
         const real r2 = rx*rx + ry*ry + rz*rz;
         const real r2inv = 1.0/r2;
         const real r6inv = r2inv*r2inv*r2inv;
@@ -128,10 +135,13 @@ auto Modify::CudaModNonbondedKernel::execute(OpenMM::ContextImpl &context,
     int method = amber_method;
     int include_forces = includeForces ? 1 : 0;
     int include_energy = includeEnergy ? 1 : 0;
+    auto &cell_offsets = atom_map.updateCellOffsets();
+    auto box = GetCudaBoxVectors(*cu);
     void *args[] = {&cu->getForce().getDevicePointer(),
                     &cu->getEnergyBuffer().getDevicePointer(),
                     &cu->getPosq().getDevicePointer(),
                     &atom_map.getDeviceArray().getDevicePointer(),
+                    &cell_offsets.getDevicePointer(),
                     &pairs.getDevicePointer(),
                     &qq.getDevicePointer(),
                     &lj1.getDevicePointer(),
@@ -143,7 +153,10 @@ auto Modify::CudaModNonbondedKernel::execute(OpenMM::ContextImpl &context,
                     &cutsq,
                     &method,
                     &include_forces,
-                    &include_energy};
+                    &include_energy,
+                    &box.a,
+                    &box.b,
+                    &box.c};
 
     const int energy_work_units =
         static_cast<int>(cu->getEnergyBuffer().getSize()) / thread_block_size *
