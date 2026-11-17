@@ -124,6 +124,17 @@ inline void AddModMLP(OpenMM::System &full_system,
     full_system.addForce(mod_mlp);
 }
 
+inline void BindAmoebaFullContext(OpenMM::System &full_system,
+                                  OpenMM::Context &full_context) {
+    for (int i = 0; i < full_system.getNumForces(); ++i) {
+        auto *mod_amoeba =
+            dynamic_cast<Modify::ModAmoeba *>(&full_system.getForce(i));
+        if (mod_amoeba != nullptr) {
+            mod_amoeba->setFullContext(&full_context);
+        }
+    }
+}
+
 inline void CreateFullContext(PreparedContext &full, const CliOptions &opt,
                               const OpenMM::State &full_state) {
     auto &platform = SetupPlatform(opt.platform_names[0], opt.threads[0],

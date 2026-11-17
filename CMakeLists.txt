@@ -60,6 +60,8 @@ if(BUILD_MAIN)
         src/platforms/reference/ReferenceModNonbondedKernelInit.cpp
         src/platforms/reference/ReferenceModAmoebaKernel.cpp
         src/platforms/reference/ReferenceModAmoebaKernelInit.cpp
+        src/platforms/reference/ReferenceModAmoebaKernelMultipole.cpp
+        src/platforms/reference/ReferenceModAmoebaKernelFrame.cpp
         src/platforms/reference/ReferenceModifyKernelFactory.cpp)
     set_target_properties(modifyforce PROPERTIES POSITION_INDEPENDENT_CODE ON)
     if(TARGET OpenMM::OpenMMCUDA)
@@ -112,6 +114,27 @@ if(BUILD_MAIN)
     target_compile_options(main-nucleic PRIVATE ${EXTRA_COMPILE_FLAGS})
     target_link_options(main-nucleic PRIVATE ${EXTRA_COMPILE_FLAGS})
     install(TARGETS main-nucleic DESTINATION release)
+
+    add_executable(main-nucleic-amoeba
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/main-nucleic-amoeba.cpp)
+    target_include_directories(main-nucleic-amoeba PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(main-nucleic-amoeba PRIVATE
+        modifyforce Threads::Threads rt ${CMAKE_DL_LIBS})
+    if(TARGET OpenMM::OpenMMAmoeba)
+        target_link_libraries(main-nucleic-amoeba PRIVATE OpenMM::OpenMMAmoeba)
+        target_compile_definitions(main-nucleic-amoeba PRIVATE OPENMM_HAS_AMOEBA)
+    endif()
+    if(TARGET modifyforce_cuda)
+        target_compile_definitions(main-nucleic-amoeba PRIVATE OPENMM_HAS_CUDA)
+    endif()
+    set_target_properties(main-nucleic-amoeba PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+        DISABLE_PRECOMPILE_HEADERS ON)
+    target_compile_options(main-nucleic-amoeba PRIVATE ${EXTRA_COMPILE_FLAGS})
+    target_link_options(main-nucleic-amoeba PRIVATE ${EXTRA_COMPILE_FLAGS})
+    install(TARGETS main-nucleic-amoeba DESTINATION release)
 
     add_executable(main-mm ${CMAKE_CURRENT_SOURCE_DIR}/src/main-mm.cpp)
     target_include_directories(main-mm PRIVATE

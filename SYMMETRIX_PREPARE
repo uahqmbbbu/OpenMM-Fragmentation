@@ -1,4 +1,4 @@
-通过python wheel进行
+A 通过python wheel进行
 I 安装
 python -m pip install symmetrix-xl
 symmetrix backend install --arch auto / python -m pip install symmetrix-xl-cuda12-sm80
@@ -36,7 +36,89 @@ symmetrix_extract_mace \
     --output 24m10_stagetwo.json
 
 # Symmetrix 拒绝在不安全目录中创建缓存，防止 artifact 被其他用户替换
-export JIT_CACHE="$HOME/.cache/symmetrix/execution-jit"
+export JIT_CACHE="/tmp/symmetrix-jit"
+mkdir -p "$JIT_CACHE"
+chmod 700 "$JIT_CACHE"
+
+artifact="$(
+    symmetrix_prepare_jit_device_artifact \
+        --model 24m10_stagetwo.json \
+        --precision float32 \
+        --backend cuda \
+        --cache-root "$JIT_CACHE" \
+        --path-only
+)"
+cp "$artifact" .
+
+B 通过纯源码包进行
+I 下载源码
+git clone https://github.com/bonan-group/symmetrix-xl.git
+cd symmetrix-xl
+git submodule update --init --recursive
+
+II 补足依赖，指定好编译器
+conda install -c conda-forge uv gfortran_linux-64=12 \
+      cuda-nvrtc=12.2.140 cuda-nvrtc-dev=12.2.140
+# CXX 环境变量无用，从PATH中找c++ -> g++ -> clang++，建议显式指定
+# FC 只通过PATH查找 gfortrain -> flang
+# FORTRAN 仅环境变量无用，得直接指定pATH
+# CC 环境变量会被传递，尽量保持一致
+# 可通过软链接的方式统一搞定
+export CC="$CONDA_PREFIX/bin/x86_64-conda-linux-gnu-gcc"
+export CXX="$CONDA_PREFIX/bin/x86_64-conda-linux-gnu-c++"
+export FC="$CONDA_PREFIX/bin/x86_64-conda-linux-gnu-gfortran"
+
+III 编译CPU后端
+# 先检测
+python tools/symmetrix_build.py install --backend cpu --cpu-target native --blas openblas --openblas-root "$CONDA_PREFIX"
+
+# 再编译
+python tools/symmetrix_build.py install --backend cpu --cpu-target native \
+       --blas openblas --openblas-root "$CONDA_PREFIX" \
+	   --build-root "$PWD/build-cpu" --jobs 8
+
+
+IV 编译CUDA后端
+# 定架构
+nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader
+
+# 统一编译环境
+export ARCH=sm86
+export CUDA_ROOT="$CONDA_PREFIX"
+export CUDACXX="$CONDA_PREFIX/bin/nvcc"
+export PATH="$CONDA_PREFIX/bin:$PATH"
+hash -r
+
+# 检测确认 
+# C++ compiler: nvcc_wrapper
+# Toolkit: $CONDA_PREFIX
+# 架构与目标 GPU 一致
+# 不传 --cxx "$CXX"。
+python tools/symmetrix_build.py detect --backend cuda --arch "$ARCH" --cuda-root "$CONDA_PREFIX" --host-cxx "$CXX"
+
+# 构建
+python tools/symmetrix_build.py install --backend cuda --arch "$ARCH" \
+       --cuda-root "$CONDA_PREFIX" --host-cxx "$CXX" \
+	   --build-root "$PWD/build-cuda12-$ARCH" --jobs 8
+
+
+V 生成json与JIT artifact
+# 需要Python Symmetrix 前端； PyTorch； mace-torch；
+symmetrix_extract_mace \
+    --model 24m10_stagetwo.model \
+    --output 24m10_stagetwo.json
+
+# JIT要:
+# 匹配的symmetrix源码版本
+# Python CPU 前端
+# 与目标 GPU 完全匹配的 Python CUDA 后端，例如 cuda12-sm89
+# 匹配的 model compact JSON；
+# 匹配的 FP32/FP64
+# 匹配的 GPU 架构
+# 可用的目标 GPU 和 NVIDIA 驱动；
+# libnvrtc.so；
+# 一个当前用户可写、其他用户不可写的 JIT 缓存目录。
+export JIT_CACHE="/tmp/symmetrix-jit"
 mkdir -p "$JIT_CACHE"
 chmod 700 "$JIT_CACHE"
 

@@ -7,6 +7,10 @@
 #include <openmm/Force.h>
 #include <openmm/System.h>
 
+namespace OpenMM {
+class Context;
+}
+
 namespace Modify {
 class ModAmoebaImpl;
 
@@ -37,6 +41,9 @@ class ModAmoeba : public OpenMM::Force {
     [[nodiscard]] auto getSoluteSystem() const -> const OpenMM::System &;
     auto setSoluteSystem(std::unique_ptr<OpenMM::System> solute_system) -> void;
 
+    [[nodiscard]] auto getFullContext() const -> OpenMM::Context *;
+    auto setFullContext(OpenMM::Context *full_context) -> void;
+
   private:
     std::vector<int> solute_to_full;
     double cut_coul{0.0};
@@ -44,6 +51,7 @@ class ModAmoeba : public OpenMM::Force {
     std::vector<int> nb_i;
     std::vector<int> nb_j;
     std::unique_ptr<OpenMM::System> solute_system;
+    OpenMM::Context *full_context{nullptr};
 };
 
 inline auto ModAmoeba::getSoluteToFull() const -> const std::vector<int> & {
@@ -91,6 +99,14 @@ inline auto
 ModAmoeba::setSoluteSystem(std::unique_ptr<OpenMM::System> solute_system)
     -> void {
     this->solute_system = std::move(solute_system);
+}
+
+inline auto ModAmoeba::getFullContext() const -> OpenMM::Context * {
+    return full_context;
+}
+
+inline auto ModAmoeba::setFullContext(OpenMM::Context *full_context) -> void {
+    this->full_context = full_context;
 }
 
 } // namespace Modify

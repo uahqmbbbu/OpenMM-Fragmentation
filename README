@@ -1,7 +1,7 @@
 1. 环境与编译
--c conda-forge
+-c conda-forge \
 python=3.10 gxx_linux-64=12 gcc_linux-64=12 openmm=8.2.0 \
-cuda-version=12.2 cuda-cudart-dev=12.2 cuda-nvrtc-12.2 cuda-nvcc=12.2 libcublas-dev=12.2 libcusparse-dev=12.1 libcusolver-dev=11.5.2.141 openblas 
+cuda-version=12.2 cuda-cudart-dev=12.2 cuda-nvcc=12.2 cuda-nvrtc=12.2 libcublas-dev=12.2 libcusparse-dev=12.1 libcusolver-dev=11.5.2.141 openblas
 torch==2.5.1 --index-url https://download.pytorch.org/whl/cu121
 
 需要 CMake 和支持 C++20 的编译器。PDB/PDBx/mmCIF + AMOEBA XML 路线支持 OpenMM 8.2；
@@ -27,8 +27,6 @@ CUDAToolkit_ROOT=/path/to/cuda ./compile.sh main
 
 将 full/solute 平台参数改为 -p CUDA Reference，并用 --cuda 0 -1 指定设备即可。
 当前自定义 Kernel 支持单 CUDA Context；ModAmoeba 的非键算法仍未实现。
-可运行 ctest --test-dir build/main --output-on-failure 和
-./build/main/modifyforce-smoke CUDA 验证 Reference/CUDA 能量与逐原子力。
 
 2. 准备 OpenMM XML
 
@@ -94,6 +92,11 @@ main-nucleic \
     --state full-state.xml --integrator integrator.xml \
     -i input.inp -p Reference Reference -j 8 8 \
     --md -t traj.dcd -r restart.xml
+
+实验性的 AMOEBA long-range 使用独立入口 `main-nucleic-amoeba`：
+将 `--solute-system` 改为 `long-range-amoeba.xml`，Full 与 Nucleic 平台均使用
+Reference。该入口从 Full Context 读取当前坐标下已 SCF 的诱导偶极，用于固定偶极
+LongRange；Nucleic 减项仍由独立 Context 计算。Full System 必须使用 mutual polarization。
 
 纯力场模拟使用 main-mm，只需完整 System，不创建溶质 Context，也不添加任何
 ModMM、ModMLP 或 long-range 自定义力：
