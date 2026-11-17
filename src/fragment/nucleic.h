@@ -71,7 +71,7 @@ class NucleicFragment : public Fragment {
         const int count = static_cast<int>(chain.groups.size());
 
         for (int ii = 1; ii <= count - 2; ++ii) {
-            FragUnit frag{FragmentType::CHAIN_MAIN, region, {}, {}};
+            FragUnit frag{.type = FragmentType::CHAIN_MAIN, .region = region};
             AppendGroup(frag, offset + ii - 1);
             AppendGroup(frag, offset + ii);
             AppendGroup(frag, offset + ii + 1);
@@ -89,7 +89,8 @@ class NucleicFragment : public Fragment {
         }
 
         for (int ii = 1; ii <= count - 3; ++ii) {
-            FragUnit frag{FragmentType::CHAIN_OVERLAP, region, {}, {}};
+            FragUnit frag{.type = FragmentType::CHAIN_OVERLAP,
+                          .region = region};
             AppendGroup(frag, offset + ii);
             AppendGroup(frag, offset + ii + 1);
             frag.addh.push_back({chain.boundary_atoms[ii].o3,

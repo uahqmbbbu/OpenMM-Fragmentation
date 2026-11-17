@@ -45,7 +45,8 @@ auto TorchInferencer::RunChunk(Chunk &chunk, const ModelInput &input,
 
     const torch::Tensor positions = chunk.positions.detach();
     positions.requires_grad_(true);
-    c10::Dict<std::string, torch::Tensor> data;
+    // c10::Dict 是引用语义，insert 为 const 成员，const 句柄仍可写入
+    const c10::Dict<std::string, torch::Tensor> data;
     data.insert("ptr", chunk.ptr);
     data.insert("batch", chunk.batch);
     data.insert("positions", positions);

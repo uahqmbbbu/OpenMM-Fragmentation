@@ -12,15 +12,15 @@ struct ElementMass {
 };
 
 constexpr std::array<ElementMass, 9> kElementMasses{{
-    {1.008, 1},
-    {12.011, 6},
-    {14.007, 7},
-    {15.999, 8},
-    {22.99, 11},
-    {30.974, 15},
-    {32.06, 16},
-    {35.45, 17},
-    {39.0983, 19},
+    {.mass = 1.008, .atomic_number = 1},
+    {.mass = 12.011, .atomic_number = 6},
+    {.mass = 14.007, .atomic_number = 7},
+    {.mass = 15.999, .atomic_number = 8},
+    {.mass = 22.99, .atomic_number = 11},
+    {.mass = 30.974, .atomic_number = 15},
+    {.mass = 32.06, .atomic_number = 16},
+    {.mass = 35.45, .atomic_number = 17},
+    {.mass = 39.0983, .atomic_number = 19},
 }};
 
 inline const std::vector<std::string> kElementSymbols = {

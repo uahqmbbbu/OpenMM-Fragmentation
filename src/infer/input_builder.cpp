@@ -53,8 +53,10 @@ auto ModelInputBuilder::Build(const std::vector<FragUnit> &frags,
         }
         for (const auto &cap : unit.addh) {
             for (const int con : cap.con) {
-                mfrag.caps.push_back(
-                    ModelCapH{cap.root, con, cap.blength, local});
+                mfrag.caps.push_back(ModelCapH{.root = cap.root,
+                                               .con = con,
+                                               .length = cap.blength,
+                                               .local = local});
                 input.z.push_back(1);
                 ++local;
             }

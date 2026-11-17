@@ -45,8 +45,8 @@ struct InpOptions {
     }
 
     [[nodiscard]] static auto Lower(std::string value) -> std::string {
-        std::transform(value.begin(), value.end(), value.begin(),
-                       [](unsigned char c) { return std::tolower(c); });
+        std::ranges::transform(value, value.begin(),
+                               [](unsigned char c) { return std::tolower(c); });
         return value;
     }
 };
@@ -84,11 +84,9 @@ inline auto ParseInpFile(const std::string &path) -> InpOptions {
         body += '\n';
     }
 
-    std::replace(body.begin(), body.end(), ',', '\n');
-    body.erase(std::remove_if(
-                   body.begin(), body.end(),
-                   [](char c) { return c == ' ' || c == '\t' || c == '\r'; }),
-               body.end());
+    std::ranges::replace(body, ',', '\n');
+    std::erase_if(body,
+                  [](char c) { return c == ' ' || c == '\t' || c == '\r'; });
 
     InpOptions options;
     for (const auto &entry : Split(body, '\n')) {

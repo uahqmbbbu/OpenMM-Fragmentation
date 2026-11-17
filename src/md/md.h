@@ -34,8 +34,8 @@ struct RunOptions {
 
 inline auto FormatFromTraj(const std::string &path) -> traj::Format {
     std::string ext = std::filesystem::path(path).extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return std::tolower(c); });
+    std::ranges::transform(ext, ext.begin(),
+                           [](unsigned char c) { return std::tolower(c); });
     if (ext == ".dcd") { return traj::Format::DCD; }
     if (ext == ".extxyz") { return traj::Format::ExtXYZ; }
     if (ext == ".xyz") { return traj::Format::XYZ; }

@@ -172,10 +172,10 @@ inline auto ChainBuilder::BuildChain(int region) -> Chain {
     Chain chain;
     chain.groups.resize(order.size());
     chain.boundary_atoms.resize(order.size());
-    std::transform(order.begin(), order.end(), chain.groups.begin(),
-                   [&](int group) { return std::move(groups[group]); });
-    std::transform(order.begin(), order.end(), chain.boundary_atoms.begin(),
-                   [&](int group) { return boundary_atoms[group]; });
+    std::ranges::transform(order, chain.groups.begin(),
+                           [&](int group) { return std::move(groups[group]); });
+    std::ranges::transform(order, chain.boundary_atoms.begin(),
+                           [&](int group) { return boundary_atoms[group]; });
     return chain;
 }
 
@@ -249,7 +249,7 @@ inline auto ChainBuilder::BuildGroups(const std::vector<char> &selected,
                 bfs_queue.push(neighbor);
             }
         }
-        std::sort(group.begin(), group.end());
+        std::ranges::sort(group);
         groups.push_back(std::move(group));
     }
 

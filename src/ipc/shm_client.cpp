@@ -12,7 +12,8 @@ auto Attach(const std::string &name, int retries, long sleep_ms)
     -> std::unique_ptr<Channel> {
     auto ch = std::make_unique<Channel>();
     ch->name = shm::NormalizeName(name);
-    const struct timespec ts{sleep_ms / 1000, (sleep_ms % 1000) * 1000000L};
+    const struct timespec ts{.tv_sec = sleep_ms / 1000,
+                             .tv_nsec = (sleep_ms % 1000) * 1000000L};
 
     for (int i = 0; i < retries; ++i) {
         ch->fd = shm::Open(ch->name);

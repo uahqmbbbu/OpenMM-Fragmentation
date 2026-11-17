@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 
 #include "infer/torch_inferencer.h"
@@ -5,7 +6,7 @@
 namespace {
 auto ParsePrecision(const std::string &precision) -> torch::ScalarType {
     std::string key = precision;
-    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) {
+    std::ranges::transform(key, key.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
     if (key == "fp32" || key == "float32") { return torch::kFloat32; }
@@ -57,7 +58,7 @@ auto ReadAtomicNumbers(const torch::jit::script::Module &model)
 
 auto ParseModelKind(const std::string &name) -> ModelKind {
     std::string key = name;
-    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) {
+    std::ranges::transform(key, key.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
     if (key == "mace") { return ModelKind::MACE; }
