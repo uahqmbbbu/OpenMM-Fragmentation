@@ -22,6 +22,7 @@ constexpr double NANOMETER2CENTIMETER = 1 / CENTIMETER2NANOMETER;
 constexpr double HATREE2J = 4.3597447222060e-18;
 constexpr double EV2J = 1.602176634e-19;
 constexpr double KCAL2KJ = 4.184;
+constexpr double INV_4PI_EPSILON0 = 138.93545764438198;
 
 constexpr double HATREE2EV = 27.211386245981;
 constexpr double EV2HATREE = 1.0 / HATREE2EV;

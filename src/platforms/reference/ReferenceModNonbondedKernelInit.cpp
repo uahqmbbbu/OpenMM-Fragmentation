@@ -65,8 +65,7 @@ auto Modify::ReferenceModNonbondedKernel::buildAmberMatrix() -> void {
         const double sigma6 = sigma2 * sigma2 * sigma2;
         const double sigma12 = sigma6 * sigma6;
 
-        qq[k] = nb_charge[i] * nb_charge[j] * unit::HATREE2KJ /
-                unit::NANOMETER2BOHR;
+        qq[k] = nb_charge[i] * nb_charge[j] * unit::INV_4PI_EPSILON0;
         lj1[k] = 48.0 * epsilon * sigma12;
         lj2[k] = 24.0 * epsilon * sigma6;
         lj3[k] = 4.0 * epsilon * sigma12;
