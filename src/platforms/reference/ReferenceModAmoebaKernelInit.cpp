@@ -30,8 +30,8 @@ void GetVdwParticleParameters(const OpenMM::AmoebaVdwForce &vdw, long,
 auto Modify::ReferenceModAmoebaKernel::extractParameters(
     const OpenMM::System &solute_system) -> void {
     const auto *multipole =
-        findForce<OpenMM::AmoebaMultipoleForce>(solute_system);
-    const auto *vdw = findForce<OpenMM::AmoebaVdwForce>(solute_system);
+        amoeba::FindForce<OpenMM::AmoebaMultipoleForce>(solute_system);
+    const auto *vdw = amoeba::FindForce<OpenMM::AmoebaVdwForce>(solute_system);
     if (multipole == nullptr || vdw == nullptr) {
         throw OpenMM::OpenMMException("ModAmoeba: Multipole and Vdw forces are "
                                       "required in solute System");
@@ -60,9 +60,8 @@ auto Modify::ReferenceModAmoebaKernel::extractParameters(
             i, site.local.charge, dipole, quadrupole, site.axis_type,
             site.atom_z, site.atom_x, site.atom_y, site.thole,
             site.damping_factor, polarity);
-        std::copy(dipole.begin(), dipole.end(), site.local.dipole.begin());
-        std::copy(quadrupole.begin(), quadrupole.end(),
-                  site.local.quadrupole.begin());
+        std::ranges::copy(dipole, site.local.dipole.begin());
+        std::ranges::copy(quadrupole, site.local.quadrupole.begin());
 
         auto &vdw_site = vdw_sites[i];
         double sigma, epsilon;
@@ -101,7 +100,9 @@ auto Modify::ReferenceModAmoebaKernel::extractParameters(
             throw OpenMM::OpenMMException(
                 "ModAmoeba: invalid nonbonded pair index");
         }
-        pairs[k] = {i, j, sigma_matrix[vdw_type[i]][vdw_type[j]],
-                    epsilon_matrix[vdw_type[i]][vdw_type[j]]};
+        pairs[k] = {.i = i,
+                    .j = j,
+                    .sigma = sigma_matrix[vdw_type[i]][vdw_type[j]],
+                    .epsilon = epsilon_matrix[vdw_type[i]][vdw_type[j]]};
     }
 }

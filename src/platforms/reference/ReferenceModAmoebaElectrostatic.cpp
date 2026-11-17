@@ -8,17 +8,20 @@
 //   - 诱导偶极取自全体系 SCF，direct 与 polar 相同（Uind == Uinp）；
 //   - 恒按 mutual 极化计算诱导偶极间的相互作用。
 
-#include "ReferenceModAmoebaKernel.h"
+#include "ReferenceModAmoebaElectrostatic.h"
 #include "unit.h"
 
 #include <array>
 #include <cmath>
+#include <numbers>
 
 namespace {
 using OpenMM::Vec3;
 
-constexpr double sqrtThree = 1.7320508075688772;
+constexpr double sqrtThree = std::numbers::sqrt3;
 constexpr double sqrtFourThirds = 1.1547005383792515;
+// 与 OpenMM 上游取值一致；std::numbers::inv_sqrt3 相差 1 ulp，会改变结果
+// NOLINTNEXTLINE(modernize-use-std-numbers)
 constexpr double sqrtOneThird = 0.5773502691896258;
 
 auto Normalize(Vec3 &value) -> void { value /= std::sqrt(value.dot(value)); }
@@ -33,8 +36,8 @@ struct SphericalMultipole {
     double thole;
 };
 
-template <typename LabMultipole>
-auto ToSpherical(const LabMultipole &particle) -> SphericalMultipole {
+auto ToSpherical(const Modify::amoeba::LabMultipole &particle)
+    -> SphericalMultipole {
     SphericalMultipole data;
     data.position = particle.position;
     data.charge = particle.multipole.charge;
@@ -107,8 +110,9 @@ auto buildSphericalQuadrupoleRotationMatrix(const double (&D1)[3][3],
 
 } // namespace
 
-auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
-    const LabMultipole &labI, const LabMultipole &labJ) -> MultipolePairResult {
+auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
+                                          const LabMultipole &labJ)
+    -> MultipolePairResult {
     const auto particleI = ToSpherical(labI);
     const auto particleJ = ToSpherical(labJ);
 
@@ -183,46 +187,48 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
         qiQJ[ii + 4] = valJ;
     }
 
-    double qiQIX[9] = {0.0,
-                       qiQI[3],
-                       0.0,
-                       -qiQI[1],
-                       sqrtThree * qiQI[6],
-                       qiQI[8],
-                       -sqrtThree * qiQI[4] - qiQI[7],
-                       qiQI[6],
-                       -qiQI[5]};
-    double qiQIY[9] = {0.0,
-                       -qiQI[2],
-                       qiQI[1],
-                       0.0,
-                       -sqrtThree * qiQI[5],
-                       sqrtThree * qiQI[4] - qiQI[7],
-                       -qiQI[8],
-                       qiQI[5],
-                       qiQI[6]};
-    double qiQIZ[9] = {0.0,      0.0,     -qiQI[3],       qiQI[2],      0.0,
-                       -qiQI[6], qiQI[5], -2.0 * qiQI[8], 2.0 * qiQI[7]};
-    double qiQJX[9] = {0.0,
-                       qiQJ[3],
-                       0.0,
-                       -qiQJ[1],
-                       sqrtThree * qiQJ[6],
-                       qiQJ[8],
-                       -sqrtThree * qiQJ[4] - qiQJ[7],
-                       qiQJ[6],
-                       -qiQJ[5]};
-    double qiQJY[9] = {0.0,
-                       -qiQJ[2],
-                       qiQJ[1],
-                       0.0,
-                       -sqrtThree * qiQJ[5],
-                       sqrtThree * qiQJ[4] - qiQJ[7],
-                       -qiQJ[8],
-                       qiQJ[5],
-                       qiQJ[6]};
-    double qiQJZ[9] = {0.0,      0.0,     -qiQJ[3],       qiQJ[2],      0.0,
-                       -qiQJ[6], qiQJ[5], -2.0 * qiQJ[8], 2.0 * qiQJ[7]};
+    const double qiQIX[9] = {0.0,
+                             qiQI[3],
+                             0.0,
+                             -qiQI[1],
+                             sqrtThree * qiQI[6],
+                             qiQI[8],
+                             -sqrtThree * qiQI[4] - qiQI[7],
+                             qiQI[6],
+                             -qiQI[5]};
+    const double qiQIY[9] = {0.0,
+                             -qiQI[2],
+                             qiQI[1],
+                             0.0,
+                             -sqrtThree * qiQI[5],
+                             sqrtThree * qiQI[4] - qiQI[7],
+                             -qiQI[8],
+                             qiQI[5],
+                             qiQI[6]};
+    const double qiQIZ[9] = {0.0,          0.0,      -qiQI[3], qiQI[2],
+                             0.0,          -qiQI[6], qiQI[5],  -2.0 * qiQI[8],
+                             2.0 * qiQI[7]};
+    const double qiQJX[9] = {0.0,
+                             qiQJ[3],
+                             0.0,
+                             -qiQJ[1],
+                             sqrtThree * qiQJ[6],
+                             qiQJ[8],
+                             -sqrtThree * qiQJ[4] - qiQJ[7],
+                             qiQJ[6],
+                             -qiQJ[5]};
+    const double qiQJY[9] = {0.0,
+                             -qiQJ[2],
+                             qiQJ[1],
+                             0.0,
+                             -sqrtThree * qiQJ[5],
+                             sqrtThree * qiQJ[4] - qiQJ[7],
+                             -qiQJ[8],
+                             qiQJ[5],
+                             qiQJ[6]};
+    const double qiQJZ[9] = {0.0,          0.0,      -qiQJ[3], qiQJ[2],
+                             0.0,          -qiQJ[6], qiQJ[5],  -2.0 * qiQJ[8],
+                             2.0 * qiQJ[7]};
 
     double Vij[9], Vji[9], VjiR[9], VijR[9];
     double Vijp[3], Vijd[3], Vjip[3], Vjid[3];
@@ -231,24 +237,25 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     rInvVec[1] = unit::INV_4PI_EPSILON0 * rInv;
     for (int i = 2; i < 7; ++i) { rInvVec[i] = rInvVec[i - 1] * rInv; }
 
-    double dmp = particleI.dampingFactor * particleJ.dampingFactor;
-    double a =
+    const double dmp = particleI.dampingFactor * particleJ.dampingFactor;
+    const double a =
         particleI.thole < particleJ.thole ? particleI.thole : particleJ.thole;
-    double u = r / dmp;
-    double au3 = std::fabs(dmp) > 1.0e-5f ? a * u * u * u : 0.0;
-    double expau3 = std::fabs(dmp) > 1.0e-5f ? std::exp(-au3) : 0.0;
-    double a2u6 = au3 * au3;
-    double a3u9 = a2u6 * au3;
-    double thole_c = 1.0 - expau3;
-    double thole_d0 = 1.0 - expau3 * (1.0 + 1.5 * au3);
-    double thole_d1 = 1.0 - expau3;
-    double thole_q0 = 1.0 - expau3 * (1.0 + au3 + a2u6);
-    double thole_q1 = 1.0 - expau3 * (1.0 + au3);
-    double dthole_c = 1.0 - expau3 * (1.0 + 1.5 * au3);
-    double dthole_d0 = 1.0 - expau3 * (1.0 + au3 + 1.5 * a2u6);
-    double dthole_d1 = 1.0 - expau3 * (1.0 + au3);
-    double dthole_q0 = 1.0 - expau3 * (1.0 + au3 + 0.25 * a2u6 + 0.75 * a3u9);
-    double dthole_q1 = 1.0 - expau3 * (1.0 + au3 + 0.75 * a2u6);
+    const double u = r / dmp;
+    const double au3 = std::fabs(dmp) > 1.0e-5f ? a * u * u * u : 0.0;
+    const double expau3 = std::fabs(dmp) > 1.0e-5f ? std::exp(-au3) : 0.0;
+    const double a2u6 = au3 * au3;
+    const double a3u9 = a2u6 * au3;
+    const double thole_c = 1.0 - expau3;
+    const double thole_d0 = 1.0 - expau3 * (1.0 + 1.5 * au3);
+    const double thole_d1 = 1.0 - expau3;
+    const double thole_q0 = 1.0 - expau3 * (1.0 + au3 + a2u6);
+    const double thole_q1 = 1.0 - expau3 * (1.0 + au3);
+    const double dthole_c = 1.0 - expau3 * (1.0 + 1.5 * au3);
+    const double dthole_d0 = 1.0 - expau3 * (1.0 + au3 + 1.5 * a2u6);
+    const double dthole_d1 = 1.0 - expau3 * (1.0 + au3);
+    const double dthole_q0 =
+        1.0 - expau3 * (1.0 + au3 + 0.25 * a2u6 + 0.75 * a3u9);
+    const double dthole_q1 = 1.0 - expau3 * (1.0 + au3 + 0.75 * a2u6);
 
     double ePermCoef, dPermCoef, eUIndCoef, dUIndCoef, eUInpCoef, dUInpCoef;
     ePermCoef = rInvVec[1];
@@ -477,10 +484,10 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
                         qiUinpJ[2] * qiUindI[2] + qiUindJ[2] * qiUinpI[2]);
     }
 
-    double qiForce[3] = {rInv * (EIY + EJY + iEIY + iEJY),
-                         -rInv * (EIX + EJX + iEIX + iEJX), -(fJZ + fIZ)};
-    double qiTorqueI[3] = {-EIX, -EIY, -EIZ};
-    double qiTorqueJ[3] = {-EJX, -EJY, -EJZ};
+    const double qiForce[3] = {rInv * (EIY + EJY + iEIY + iEJY),
+                               -rInv * (EIX + EJX + iEIX + iEJX), -(fJZ + fIZ)};
+    const double qiTorqueI[3] = {-EIX, -EIY, -EIZ};
+    const double qiTorqueJ[3] = {-EJX, -EJY, -EJZ};
 
     MultipolePairResult result;
     result.energy = energy;

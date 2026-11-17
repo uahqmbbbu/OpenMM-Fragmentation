@@ -40,9 +40,6 @@ endif()
 # ----------------------------------------------------------------------------
 if(BUILD_MAIN)
     add_library(modifyforce STATIC
-        src/nonbonded/buffered_vdw.cpp
-        src/nonbonded/permanent_multipole.cpp
-        src/nonbonded/induced_dipole.cpp
         src/ipc/shm_os.cpp
         src/ipc/shm_channel.cpp
         src/ipc/shm_server.cpp
@@ -60,8 +57,10 @@ if(BUILD_MAIN)
         src/platforms/reference/ReferenceModNonbondedKernelInit.cpp
         src/platforms/reference/ReferenceModAmoebaKernel.cpp
         src/platforms/reference/ReferenceModAmoebaKernelInit.cpp
-        src/platforms/reference/ReferenceModAmoebaKernelMultipole.cpp
-        src/platforms/reference/ReferenceModAmoebaKernelFrame.cpp
+        src/platforms/reference/ReferenceModAmoebaKernelCompute.cpp
+        src/platforms/reference/ReferenceModAmoebaLocalFrame.cpp
+        src/platforms/reference/ReferenceModAmoebaElectrostatic.cpp
+        src/platforms/reference/ReferenceModAmoebaVdw.cpp
         src/platforms/reference/ReferenceModifyKernelFactory.cpp)
     set_target_properties(modifyforce PROPERTIES POSITION_INDEPENDENT_CODE ON)
     if(TARGET OpenMM::OpenMMCUDA)

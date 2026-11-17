@@ -1,13 +1,18 @@
+#include "ReferenceModAmoebaVdw.h"
+
 #include <cmath>
 
-#include "nonbonded/buffered_vdw.h"
+namespace {
+// AMOEBA buffered 14-7：delta = 0.07，gamma = 0.12
+constexpr double one_plus_delta_7 =
+    1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07;
+} // namespace
 
-namespace nonbonded {
-constexpr double t1_coeff = 1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07;
-
-auto ComputeBuffered147(const Vec3 &r_ij, double epsilon, double sigma)
-    -> PairResult {
+auto Modify::amoeba::ComputeBuffered147(const OpenMM::Vec3 &r_ij,
+                                        double epsilon, double sigma,
+                                        double cutoff_sq) -> PairResult {
     const double r2 = r_ij[0] * r_ij[0] + r_ij[1] * r_ij[1] + r_ij[2] * r_ij[2];
+    if (r2 > cutoff_sq) { return {}; }
     const double r = std::sqrt(r2);
 
     const double rho = r / sigma;
@@ -18,8 +23,7 @@ auto ComputeBuffered147(const Vec3 &r_ij, double epsilon, double sigma)
     const double rho_plus2 = rho_plus * rho_plus;
     const double rho_plus6 = rho_plus2 * rho_plus2 * rho_plus2;
 
-    const double t1 =
-        1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07 * 1.07 / (rho_plus6 * rho_plus);
+    const double t1 = one_plus_delta_7 / (rho_plus6 * rho_plus);
     const double t2 = 1.12 / (rho7 + 0.12);
     const double dt1 = -7.0 * t1 / rho_plus;
     const double dt2 = -7.0 * t2 * rho6 / (rho7 + 0.12);
@@ -33,12 +37,3 @@ auto ComputeBuffered147(const Vec3 &r_ij, double epsilon, double sigma)
     }
     return result;
 }
-
-auto ComputeBuffered147(const Vec3 &r_ij, double epsilon, double sigma,
-                        double cutsq) -> PairResult {
-    const double r2 = r_ij[0] * r_ij[0] + r_ij[1] * r_ij[1] + r_ij[2] * r_ij[2];
-    if (r2 > cutsq) { return {}; }
-    return ComputeBuffered147(r_ij, epsilon, sigma);
-}
-
-} // namespace nonbonded

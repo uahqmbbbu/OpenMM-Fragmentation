@@ -108,15 +108,15 @@ struct Result {
 
 auto Evaluate(Context &c, int groups) -> Result {
     auto st = c.getState(State::Energy | State::Forces, false, groups);
-    return {st.getPotentialEnergy(), st.getForces()};
+    return {.energy = st.getPotentialEnergy(), .forces = st.getForces()};
 }
 
 // 返回 0 表示通过
 using PairFilter = std::function<bool(int, int)>;
 
-int CompareImpl(const char *name, const std::string &xml,
-                const std::vector<Vec3> &pos, double tol,
-                const PairFilter &keep) {
+auto CompareImpl(const char *name, const std::string &xml,
+                 const std::vector<Vec3> &pos, double tol,
+                 const PairFilter &keep) -> int {
     auto full = FromXml(xml);
     auto solute = FromXml(xml);
     const int n = full->getNumParticles();
@@ -171,9 +171,9 @@ int CompareImpl(const char *name, const std::string &xml,
     return ok ? 0 : 1;
 }
 
-int Compare(const char *name, const std::string &xml,
-            const std::vector<Vec3> &pos, double tol,
-            const PairFilter &keep = {}) {
+auto Compare(const char *name, const std::string &xml,
+             const std::vector<Vec3> &pos, double tol,
+             const PairFilter &keep = {}) -> int {
     try {
         return CompareImpl(name, xml, pos, tol, keep);
     } catch (const std::exception &e) {
@@ -187,24 +187,27 @@ auto BuildSmall(const std::vector<std::array<int, 4>> &frames,
     auto *s = new System();
     auto *mp = new AmoebaMultipoleForce();
     auto *vdw = new AmoebaVdwForce();
-    for (std::size_t i = 0; i < frames.size(); ++i) {
+    const int n = static_cast<int>(frames.size());
+    for (int i = 0; i < n; ++i) {
+        const auto x = static_cast<double>(i);
+        const auto &frame = frames[static_cast<std::size_t>(i)];
         s->addParticle(12.0);
-        const double k = 0.1 * (i + 1);
-        const double polarity = 0.0008 + 0.0002 * i;
-        std::vector<double> dipole{0.010 * k, -0.006, 0.014 - 0.002 * i};
+        const double k = 0.1 * (x + 1.0);
+        const double polarity = 0.0008 + 0.0002 * x;
+        std::vector<double> dipole{0.010 * k, -0.006, 0.014 - 0.002 * x};
         // 对称、无迹
         std::vector<double> quad{0.0012,     0.0003 * k, -0.0002,
                                  0.0003 * k, -0.0005,    0.0004,
                                  -0.0002,    0.0004,     -0.0007};
-        if (static_cast<int>(i) == axisymmetric) { // 绕局部 z 轴对称
+        if (i == axisymmetric) { // 绕局部 z 轴对称
             dipole = {0.0, 0.0, 0.012};
             quad = {0.0004, 0, 0, 0, 0.0004, 0, 0, 0, -0.0008};
         }
-        mp->addMultipole((i % 2 ? -0.25 : 0.3) + 0.01 * i, dipole, quad,
-                         frames[i][0], frames[i][1], frames[i][2], frames[i][3],
-                         0.39, std::pow(polarity, 1.0 / 6.0), polarity);
-        const int parent = i == 1 ? 0 : static_cast<int>(i);
-        vdw->addParticle(parent, 0.35 + 0.01 * i, 0.4 + 0.05 * i,
+        mp->addMultipole((i % 2 ? -0.25 : 0.3) + 0.01 * x, dipole, quad,
+                         frame[0], frame[1], frame[2], frame[3], 0.39,
+                         std::pow(polarity, 1.0 / 6.0), polarity);
+        const int parent = i == 1 ? 0 : i;
+        vdw->addParticle(parent, 0.35 + 0.01 * x, 0.4 + 0.05 * x,
                          i == 1 ? 0.91 : 0.0);
     }
     mp->setNonbondedMethod(AmoebaMultipoleForce::NoCutoff);
@@ -221,7 +224,7 @@ auto Xml(const System &s) -> std::string {
 }
 } // namespace
 
-int main(int argc, char **argv) {
+auto main(int argc, char **argv) -> int {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     Platform::loadPluginsFromDirectory(Platform::getDefaultPluginsDirectory());
     registerReferenceModifyKernelFactories();
@@ -280,7 +283,8 @@ int main(int argc, char **argv) {
         std::ifstream st_in(run01 + "/istate.xml");
         std::unique_ptr<State> st(XmlSerializer::deserialize<State>(st_in));
         const auto &all = st->getPositions();
-        std::vector<Vec3> pos(all.begin(), all.begin() + s->getNumParticles());
+        const std::vector<Vec3> pos(all.begin(),
+                                    all.begin() + s->getNumParticles());
         const std::string original = Xml(*s);
         {
             auto t = FromXml(original);
@@ -308,7 +312,7 @@ int main(int argc, char **argv) {
             for (int i = 0; i < vdw.getNumParticles(); ++i) {
                 std::vector<int> e;
                 vdw.getParticleExclusions(i, e);
-                for (int j : e) {
+                for (const int j : e) {
                     excl[i].insert(j);
                     excl[j].insert(i);
                 }

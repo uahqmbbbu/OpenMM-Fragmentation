@@ -1,4 +1,4 @@
-#include "ReferenceModAmoebaKernel.h"
+#include "ReferenceModAmoebaLocalFrame.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,9 +33,8 @@ auto SinBetween(const Vec3 &a, const Vec3 &b) -> double {
 }
 } // namespace
 
-// 按轴类型构造局部坐标系，把局部多极矩旋转到实验室坐标系
-auto Modify::ReferenceModAmoebaKernel::rotateToLabFrame(
-    const MultipoleSite &site, int particle, const std::vector<Vec3> &positions)
+auto Modify::amoeba::RotateToLabFrame(const MultipoleSite &site, int particle,
+                                      const std::vector<Vec3> &positions)
     -> Multipole {
     auto result = site.local;
     if (site.axis_type == AmoebaMultipoleForce::ZThenX && site.atom_y >= 0) {
@@ -111,16 +110,15 @@ auto Modify::ReferenceModAmoebaKernel::rotateToLabFrame(
     return result;
 }
 
-// 把作用在多极矩上的扭矩转换为轴原子与中心原子上的力
-auto Modify::ReferenceModAmoebaKernel::mapTorqueToForces(
-    const MultipoleSite &site, int particle, const std::vector<Vec3> &positions,
-    const Vec3 &torque, std::vector<Vec3> &forces) -> void {
+auto Modify::amoeba::MapTorqueToForces(const MultipoleSite &site, int particle,
+                                       const std::vector<Vec3> &positions,
+                                       const Vec3 &torque,
+                                       std::vector<Vec3> &forces) -> void {
     if (site.axis_type == AmoebaMultipoleForce::NoAxisType) { return; }
 
     auto vector_u = positions[site.atom_z] - positions[particle];
-    // ZOnly 可能没有 x 轴原子（atom_x == -1，OpenMM Reference
-    // 此时会越界读取）， 改用与 rotateToLabFrame
-    // 相同的参考方向；轴对称多极矩下结果与 V 的选取无关
+    // ZOnly 可能没有 x 轴原子（atom_x == -1，OpenMM Reference 会越界读取），
+    // 改用与 RotateToLabFrame 相同的参考方向；轴对称多极矩下结果与 V 的选取无关
     auto vector_v =
         site.atom_x < 0
             ? ZOnlyReferenceAxis(vector_u / std::sqrt(vector_u.dot(vector_u)))
