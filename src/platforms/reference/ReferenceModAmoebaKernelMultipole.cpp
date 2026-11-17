@@ -1,68 +1,68 @@
+// 单对多极静电作用，移植自 OpenMM 的
+// AmoebaReferenceMultipoleForce::calculateElectrostaticPairIxn
+// （非周期、无 PME 版本，quasi-internal 坐标系）。
+// 函数内部变量名保持与上游一致，便于逐行对照。
+//
+// 与上游的差异：
+//   - m/d/p/u scale 恒为 1：只处理片段间长程对，无 1-2 ~ 1-5 排除；
+//   - 诱导偶极取自全体系 SCF，direct 与 polar 相同（Uind == Uinp）；
+//   - 恒按 mutual 极化计算诱导偶极间的相互作用。
+
 #include "ReferenceModAmoebaKernel.h"
+#include "unit.h"
 
 #include <array>
 #include <cmath>
 
 namespace {
+using OpenMM::Vec3;
 
 constexpr double sqrtThree = 1.7320508075688772;
 constexpr double sqrtFourThirds = 1.1547005383792515;
 constexpr double sqrtOneThird = 0.5773502691896258;
 
-auto Dot(const OpenMM::Vec3 &a, const OpenMM::Vec3 &b) -> double {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
+auto Normalize(Vec3 &value) -> void { value /= std::sqrt(value.dot(value)); }
 
-auto Cross(const OpenMM::Vec3 &a, const OpenMM::Vec3 &b) -> OpenMM::Vec3 {
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0]};
-}
-
-auto Normalize(OpenMM::Vec3 &value) -> void {
-    value /= std::sqrt(Dot(value, value));
-}
-
-struct MultipoleParticleData {
-    OpenMM::Vec3 position;
+// 偶极与四极矩的实球谐表示，分量顺序为 (z, x, y)
+struct SphericalMultipole {
+    Vec3 position;
     double charge;
-    std::array<double, 3> sphericalDipole;
-    std::array<double, 5> sphericalQuadrupole;
+    std::array<double, 3> dipole;
+    std::array<double, 5> quadrupole;
     double dampingFactor;
     double thole;
 };
 
-template <typename T>
-auto MakeParticleData(const T &particle) -> MultipoleParticleData {
-    MultipoleParticleData data;
+template <typename LabMultipole>
+auto ToSpherical(const LabMultipole &particle) -> SphericalMultipole {
+    SphericalMultipole data;
     data.position = particle.position;
-    data.charge = particle.charge;
+    data.charge = particle.multipole.charge;
     data.dampingFactor = particle.damping_factor;
     data.thole = particle.thole;
-    data.sphericalDipole = {particle.dipole[2], particle.dipole[0],
-                            particle.dipole[1]};
-    const auto &q = particle.quadrupole;
-    data.sphericalQuadrupole = {
+    const auto &d = particle.multipole.dipole;
+    data.dipole = {d[2], d[0], d[1]};
+    const auto &q = particle.multipole.quadrupole;
+    data.quadrupole = {
         3.0 * q[8], 3.0 * sqrtFourThirds * q[2], 3.0 * sqrtFourThirds * q[5],
         3.0 * sqrtOneThird * (q[0] - q[4]), 3.0 * sqrtFourThirds * q[1]};
     return data;
 }
 
-auto formQIRotationMatrix(const OpenMM::Vec3 &iPosition,
-                          const OpenMM::Vec3 &jPosition,
-                          const OpenMM::Vec3 &deltaR, double r,
+// 以 i→j 为 z 轴的 quasi-internal 坐标系旋转矩阵（球谐分量顺序）
+auto formQIRotationMatrix(const Vec3 &iPosition, const Vec3 &jPosition,
+                          const Vec3 &deltaR, double r,
                           double (&rotationMatrix)[3][3]) -> void {
-    OpenMM::Vec3 vectorZ = {deltaR[0] / r, deltaR[1] / r, deltaR[2] / r};
+    Vec3 vectorZ = {deltaR[0] / r, deltaR[1] / r, deltaR[2] / r};
     auto vectorX = vectorZ;
     if (iPosition[1] != jPosition[1] || iPosition[2] != jPosition[2]) {
         vectorX[0] += 1.0;
     } else {
         vectorX[1] += 1.0;
     }
-    const double dot = vectorZ[0] * vectorX[0] + vectorZ[1] * vectorX[1] +
-                       vectorZ[2] * vectorX[2];
-    vectorX -= vectorZ * dot;
+    vectorX -= vectorZ * vectorZ.dot(vectorX);
     Normalize(vectorX);
-    const auto vectorY = Cross(vectorZ, vectorX);
+    const auto vectorY = vectorZ.cross(vectorX);
     rotationMatrix[0][0] = vectorZ[2];
     rotationMatrix[0][1] = vectorZ[0];
     rotationMatrix[0][2] = vectorZ[1];
@@ -74,6 +74,7 @@ auto formQIRotationMatrix(const OpenMM::Vec3 &iPosition,
     rotationMatrix[2][2] = vectorY[1];
 }
 
+// 由偶极旋转矩阵 D1 构造四极矩（l = 2）的旋转矩阵 D2
 auto buildSphericalQuadrupoleRotationMatrix(const double (&D1)[3][3],
                                             double (&D2)[5][5]) -> void {
     D2[0][0] = 0.5 * (3.0 * D1[0][0] * D1[0][0] - 1.0);
@@ -107,23 +108,15 @@ auto buildSphericalQuadrupoleRotationMatrix(const double (&D1)[3][3],
 } // namespace
 
 auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
-    const LabMultipole &inputI, const LabMultipole &inputJ,
-    const OpenMM::Vec3 &inducedI, const OpenMM::Vec3 &inducedJ,
-    double coupling) const -> MultipolePairResult {
-    const bool include_mutual = true;
-    const auto particleI = MakeParticleData(inputI);
-    const auto particleK = MakeParticleData(inputJ);
-    const OpenMM::Vec3 inducedDipoleI = inducedI;
-    const OpenMM::Vec3 inducedDipoleJ = inducedJ;
-    const OpenMM::Vec3 inducedDipolePolarI = inducedDipoleI;
-    const OpenMM::Vec3 inducedDipolePolarJ = inducedDipoleJ;
+    const LabMultipole &labI, const LabMultipole &labJ) -> MultipolePairResult {
+    const auto particleI = ToSpherical(labI);
+    const auto particleJ = ToSpherical(labJ);
 
-    OpenMM::Vec3 deltaR = particleK.position - particleI.position;
-    double r2 = Dot(deltaR, deltaR);
-    double r = std::sqrt(r2);
+    const Vec3 deltaR = particleJ.position - particleI.position;
+    const double r = std::sqrt(deltaR.dot(deltaR));
 
     double qiRotationMatrix1[3][3];
-    formQIRotationMatrix(particleI.position, particleK.position, deltaR, r,
+    formQIRotationMatrix(particleI.position, particleJ.position, deltaR, r,
                          qiRotationMatrix1);
     double qiRotationMatrix2[5][5];
     buildSphericalQuadrupoleRotationMatrix(qiRotationMatrix1,
@@ -149,35 +142,32 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     inducedDipoleRotationMatrix[2][1] = 0.5 * qiRotationMatrix1[2][2];
     inducedDipoleRotationMatrix[2][2] = 0.5 * qiRotationMatrix1[2][0];
 
-    double qiUindI[3], qiUindJ[3], qiUinpI[3], qiUinpJ[3];
-    for (int ii = 0; ii < 3; ii++) {
-        double valIP = 0.0;
-        double valID = 0.0;
-        double valJP = 0.0;
-        double valJD = 0.0;
-        for (int jj = 0; jj < 3; jj++) {
-            valIP +=
-                inducedDipoleRotationMatrix[ii][jj] * inducedDipolePolarI[jj];
-            valID += inducedDipoleRotationMatrix[ii][jj] * inducedDipoleI[jj];
-            valJP +=
-                inducedDipoleRotationMatrix[ii][jj] * inducedDipolePolarJ[jj];
-            valJD += inducedDipoleRotationMatrix[ii][jj] * inducedDipoleJ[jj];
-        }
-        qiUindI[ii] = valID;
-        qiUinpI[ii] = valIP;
-        qiUindJ[ii] = valJD;
-        qiUinpJ[ii] = valJP;
-    }
-
-    double qiQI[9], qiQJ[9];
-    qiQI[0] = particleI.charge;
-    qiQJ[0] = particleK.charge;
+    double qiUindI[3], qiUindJ[3];
     for (int ii = 0; ii < 3; ii++) {
         double valI = 0.0;
         double valJ = 0.0;
         for (int jj = 0; jj < 3; jj++) {
-            valI += qiRotationMatrix1[ii][jj] * particleI.sphericalDipole[jj];
-            valJ += qiRotationMatrix1[ii][jj] * particleK.sphericalDipole[jj];
+            valI +=
+                inducedDipoleRotationMatrix[ii][jj] * labI.induced_dipole[jj];
+            valJ +=
+                inducedDipoleRotationMatrix[ii][jj] * labJ.induced_dipole[jj];
+        }
+        qiUindI[ii] = valI;
+        qiUindJ[ii] = valJ;
+    }
+    // direct 与 polar 诱导偶极相同
+    const auto &qiUinpI = qiUindI;
+    const auto &qiUinpJ = qiUindJ;
+
+    double qiQI[9], qiQJ[9];
+    qiQI[0] = particleI.charge;
+    qiQJ[0] = particleJ.charge;
+    for (int ii = 0; ii < 3; ii++) {
+        double valI = 0.0;
+        double valJ = 0.0;
+        for (int jj = 0; jj < 3; jj++) {
+            valI += qiRotationMatrix1[ii][jj] * particleI.dipole[jj];
+            valJ += qiRotationMatrix1[ii][jj] * particleJ.dipole[jj];
         }
         qiQI[ii + 1] = valI;
         qiQJ[ii + 1] = valJ;
@@ -186,10 +176,8 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
         double valI = 0.0;
         double valJ = 0.0;
         for (int jj = 0; jj < 5; jj++) {
-            valI +=
-                qiRotationMatrix2[ii][jj] * particleI.sphericalQuadrupole[jj];
-            valJ +=
-                qiRotationMatrix2[ii][jj] * particleK.sphericalQuadrupole[jj];
+            valI += qiRotationMatrix2[ii][jj] * particleI.quadrupole[jj];
+            valJ += qiRotationMatrix2[ii][jj] * particleJ.quadrupole[jj];
         }
         qiQI[ii + 4] = valI;
         qiQJ[ii + 4] = valJ;
@@ -239,18 +227,13 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     double Vij[9], Vji[9], VjiR[9], VijR[9];
     double Vijp[3], Vijd[3], Vjip[3], Vjid[3];
     double rInvVec[7];
-    double prefac = coupling;
-    double rInv = 1.0 / r;
-    rInvVec[1] = prefac * rInv;
+    const double rInv = 1.0 / r;
+    rInvVec[1] = unit::INV_4PI_EPSILON0 * rInv;
     for (int i = 2; i < 7; ++i) { rInvVec[i] = rInvVec[i - 1] * rInv; }
 
-    double mScale = 1.0;
-    double dScale = 1.0;
-    double pScale = 1.0;
-    double uScale = 1.0;
-    double dmp = particleI.dampingFactor * particleK.dampingFactor;
+    double dmp = particleI.dampingFactor * particleJ.dampingFactor;
     double a =
-        particleI.thole < particleK.thole ? particleI.thole : particleK.thole;
+        particleI.thole < particleJ.thole ? particleI.thole : particleJ.thole;
     double u = r / dmp;
     double au3 = std::fabs(dmp) > 1.0e-5f ? a * u * u * u : 0.0;
     double expau3 = std::fabs(dmp) > 1.0e-5f ? std::exp(-au3) : 0.0;
@@ -268,19 +251,19 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     double dthole_q1 = 1.0 - expau3 * (1.0 + au3 + 0.75 * a2u6);
 
     double ePermCoef, dPermCoef, eUIndCoef, dUIndCoef, eUInpCoef, dUInpCoef;
-    ePermCoef = rInvVec[1] * mScale;
-    dPermCoef = -0.5 * mScale * rInvVec[2];
+    ePermCoef = rInvVec[1];
+    dPermCoef = -0.5 * rInvVec[2];
     Vij[0] = ePermCoef * qiQJ[0];
     Vji[0] = ePermCoef * qiQI[0];
     VijR[0] = dPermCoef * qiQJ[0];
     VjiR[0] = dPermCoef * qiQI[0];
 
-    ePermCoef = rInvVec[2] * mScale;
-    eUIndCoef = rInvVec[2] * pScale * thole_c;
-    eUInpCoef = rInvVec[2] * dScale * thole_c;
-    dPermCoef = -rInvVec[3] * mScale;
-    dUIndCoef = -2.0 * rInvVec[3] * pScale * dthole_c;
-    dUInpCoef = -2.0 * rInvVec[3] * dScale * dthole_c;
+    ePermCoef = rInvVec[2];
+    eUIndCoef = rInvVec[2] * thole_c;
+    eUInpCoef = rInvVec[2] * thole_c;
+    dPermCoef = -rInvVec[3];
+    dUIndCoef = -2.0 * rInvVec[3] * dthole_c;
+    dUInpCoef = -2.0 * rInvVec[3] * dthole_c;
     Vij[0] += -(ePermCoef * qiQJ[1] + eUIndCoef * qiUindJ[0] +
                 eUInpCoef * qiUinpJ[0]);
     Vji[1] = -(ePermCoef * qiQI[0]);
@@ -298,12 +281,12 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     Vijp[0] = eUInpCoef * qiQJ[0];
     Vijd[0] = eUIndCoef * qiQJ[0];
 
-    ePermCoef = -2.0 * rInvVec[3] * mScale;
-    eUIndCoef = -2.0 * rInvVec[3] * pScale * thole_d0;
-    eUInpCoef = -2.0 * rInvVec[3] * dScale * thole_d0;
-    dPermCoef = 3.0 * rInvVec[4] * mScale;
-    dUIndCoef = 6.0 * rInvVec[4] * pScale * dthole_d0;
-    dUInpCoef = 6.0 * rInvVec[4] * dScale * dthole_d0;
+    ePermCoef = -2.0 * rInvVec[3];
+    eUIndCoef = -2.0 * rInvVec[3] * thole_d0;
+    eUInpCoef = -2.0 * rInvVec[3] * thole_d0;
+    dPermCoef = 3.0 * rInvVec[4];
+    dUIndCoef = 6.0 * rInvVec[4] * dthole_d0;
+    dUInpCoef = 6.0 * rInvVec[4] * dthole_d0;
     Vij[1] +=
         ePermCoef * qiQJ[1] + eUIndCoef * qiUindJ[0] + eUInpCoef * qiUinpJ[0];
     Vji[1] +=
@@ -317,12 +300,12 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     Vjip[0] += eUInpCoef * qiQI[1];
     Vjid[0] += eUIndCoef * qiQI[1];
 
-    ePermCoef = rInvVec[3] * mScale;
-    eUIndCoef = rInvVec[3] * pScale * thole_d1;
-    eUInpCoef = rInvVec[3] * dScale * thole_d1;
-    dPermCoef = -1.5 * rInvVec[4] * mScale;
-    dUIndCoef = -3.0 * rInvVec[4] * pScale * dthole_d1;
-    dUInpCoef = -3.0 * rInvVec[4] * dScale * dthole_d1;
+    ePermCoef = rInvVec[3];
+    eUIndCoef = rInvVec[3] * thole_d1;
+    eUInpCoef = rInvVec[3] * thole_d1;
+    dPermCoef = -1.5 * rInvVec[4];
+    dUIndCoef = -3.0 * rInvVec[4] * dthole_d1;
+    dUInpCoef = -3.0 * rInvVec[4] * dthole_d1;
     Vij[2] =
         ePermCoef * qiQJ[2] + eUIndCoef * qiUindJ[1] + eUInpCoef * qiUinpJ[1];
     Vji[2] =
@@ -348,8 +331,8 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     Vjip[2] = eUInpCoef * qiQI[3];
     Vjid[2] = eUIndCoef * qiQI[3];
 
-    ePermCoef = mScale * rInvVec[3];
-    dPermCoef = -1.5 * mScale * rInvVec[4];
+    ePermCoef = rInvVec[3];
+    dPermCoef = -1.5 * rInvVec[4];
     Vij[0] += ePermCoef * qiQJ[4];
     Vji[4] = ePermCoef * qiQI[0];
     VijR[0] += dPermCoef * qiQJ[4];
@@ -359,12 +342,12 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     VijR[4] = dPermCoef * qiQJ[0];
     VjiR[0] += dPermCoef * qiQI[4];
 
-    ePermCoef = rInvVec[4] * 3.0 * mScale;
-    eUIndCoef = rInvVec[4] * 3.0 * pScale * thole_q0;
-    eUInpCoef = rInvVec[4] * 3.0 * dScale * thole_q0;
-    dPermCoef = -6.0 * rInvVec[5] * mScale;
-    dUIndCoef = -12.0 * rInvVec[5] * pScale * dthole_q0;
-    dUInpCoef = -12.0 * rInvVec[5] * dScale * dthole_q0;
+    ePermCoef = rInvVec[4] * 3.0;
+    eUIndCoef = rInvVec[4] * 3.0 * thole_q0;
+    eUInpCoef = rInvVec[4] * 3.0 * thole_q0;
+    dPermCoef = -6.0 * rInvVec[5];
+    dUIndCoef = -12.0 * rInvVec[5] * dthole_q0;
+    dUInpCoef = -12.0 * rInvVec[5] * dthole_q0;
     Vij[1] += ePermCoef * qiQJ[4];
     Vji[4] +=
         ePermCoef * qiQI[1] + eUIndCoef * qiUindI[0] + eUInpCoef * qiUinpI[0];
@@ -382,12 +365,12 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     Vjip[0] += -(eUInpCoef * qiQI[4]);
     Vjid[0] += -(eUIndCoef * qiQI[4]);
 
-    ePermCoef = -sqrtThree * rInvVec[4] * mScale;
-    eUIndCoef = -sqrtThree * rInvVec[4] * pScale * thole_q1;
-    eUInpCoef = -sqrtThree * rInvVec[4] * dScale * thole_q1;
-    dPermCoef = 2.0 * sqrtThree * rInvVec[5] * mScale;
-    dUIndCoef = 4.0 * sqrtThree * rInvVec[5] * pScale * dthole_q1;
-    dUInpCoef = 4.0 * sqrtThree * rInvVec[5] * dScale * dthole_q1;
+    ePermCoef = -sqrtThree * rInvVec[4];
+    eUIndCoef = -sqrtThree * rInvVec[4] * thole_q1;
+    eUInpCoef = -sqrtThree * rInvVec[4] * thole_q1;
+    dPermCoef = 2.0 * sqrtThree * rInvVec[5];
+    dUIndCoef = 4.0 * sqrtThree * rInvVec[5] * dthole_q1;
+    dUInpCoef = 4.0 * sqrtThree * rInvVec[5] * dthole_q1;
     Vij[2] += ePermCoef * qiQJ[5];
     Vji[5] =
         ePermCoef * qiQI[2] + eUIndCoef * qiUindI[1] + eUInpCoef * qiUinpI[1];
@@ -421,14 +404,14 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     Vjip[2] += -(eUInpCoef * qiQI[6]);
     Vjid[2] += -(eUIndCoef * qiQI[6]);
 
-    ePermCoef = 6.0 * rInvVec[5] * mScale;
-    dPermCoef = -15.0 * rInvVec[6] * mScale;
+    ePermCoef = 6.0 * rInvVec[5];
+    dPermCoef = -15.0 * rInvVec[6];
     Vij[4] += ePermCoef * qiQJ[4];
     Vji[4] += ePermCoef * qiQI[4];
     VijR[4] += dPermCoef * qiQJ[4];
     VjiR[4] += dPermCoef * qiQI[4];
-    ePermCoef = -4.0 * rInvVec[5] * mScale;
-    dPermCoef = 10.0 * rInvVec[6] * mScale;
+    ePermCoef = -4.0 * rInvVec[5];
+    dPermCoef = 10.0 * rInvVec[6];
     Vij[5] += ePermCoef * qiQJ[5];
     Vji[5] += ePermCoef * qiQI[5];
     VijR[5] += dPermCoef * qiQJ[5];
@@ -437,8 +420,8 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     Vji[6] += ePermCoef * qiQI[6];
     VijR[6] += dPermCoef * qiQJ[6];
     VjiR[6] += dPermCoef * qiQI[6];
-    ePermCoef = rInvVec[5] * mScale;
-    dPermCoef = -2.5 * rInvVec[6] * mScale;
+    ePermCoef = rInvVec[5];
+    dPermCoef = -2.5 * rInvVec[6];
     Vij[7] = ePermCoef * qiQJ[7];
     Vji[7] = ePermCoef * qiQI[7];
     VijR[7] = dPermCoef * qiQJ[7];
@@ -473,17 +456,17 @@ auto Modify::ReferenceModAmoebaKernel::computeMultipolePair(
     double iEJY = qiUinpJ[0] * Vjip[1] + qiUindJ[0] * Vjid[1] -
                   qiUinpJ[1] * Vjip[0] - qiUindJ[1] * Vjid[0];
 
-    if (include_mutual) {
-        double eCoef = -4.0 * rInvVec[3] * uScale * thole_d0;
-        double dCoef = 6.0 * rInvVec[4] * uScale * dthole_d0;
+    { // 诱导偶极之间的 mutual 极化项
+        double eCoef = -4.0 * rInvVec[3] * thole_d0;
+        double dCoef = 6.0 * rInvVec[4] * dthole_d0;
         iEIX += eCoef * (qiUinpI[2] * qiUindJ[0] + qiUindI[2] * qiUinpJ[0]);
         iEJX += eCoef * (qiUinpJ[2] * qiUindI[0] + qiUindJ[2] * qiUinpI[0]);
         iEIY -= eCoef * (qiUinpI[1] * qiUindJ[0] + qiUindI[1] * qiUinpJ[0]);
         iEJY -= eCoef * (qiUinpJ[1] * qiUindI[0] + qiUindJ[1] * qiUinpI[0]);
         fIZ += dCoef * (qiUinpI[0] * qiUindJ[0] + qiUindI[0] * qiUinpJ[0]);
         fJZ += dCoef * (qiUinpJ[0] * qiUindI[0] + qiUindJ[0] * qiUinpI[0]);
-        eCoef = 2.0 * rInvVec[3] * uScale * thole_d1;
-        dCoef = -3.0 * rInvVec[4] * uScale * dthole_d1;
+        eCoef = 2.0 * rInvVec[3] * thole_d1;
+        dCoef = -3.0 * rInvVec[4] * dthole_d1;
         iEIX -= eCoef * (qiUinpI[0] * qiUindJ[2] + qiUindI[0] * qiUinpJ[2]);
         iEJX -= eCoef * (qiUinpJ[0] * qiUindI[2] + qiUindJ[0] * qiUinpI[2]);
         iEIY += eCoef * (qiUinpI[0] * qiUindJ[1] + qiUindI[0] * qiUinpJ[1]);

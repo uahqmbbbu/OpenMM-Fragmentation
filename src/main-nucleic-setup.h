@@ -96,18 +96,18 @@ inline void AddLongRangeForce(OpenMM::System &full_system,
         force.setNonbondedJ(fragment.nb_j);
         force.setSoluteSystem(std::move(long_range_system));
     };
-    const double cut_coul = inp.GetDouble("cutoff", 0.8);
+    const double cutoff = inp.GetDouble("cutoff", 0.8);
     if (has_amoeba_multipole && has_amoeba_vdw) {
-        const double cut_vdwl = inp.GetDouble("vdwcutoff", cut_coul);
+        const double vdw_cutoff = inp.GetDouble("vdwcutoff", cutoff);
         auto *mod_amoeba = new Modify::ModAmoeba();
         configure(*mod_amoeba);
-        mod_amoeba->setCutCoul(cut_coul);
-        mod_amoeba->setCutVdwl(cut_vdwl);
+        mod_amoeba->setCutoff(cutoff);
+        mod_amoeba->setVdwCutoff(vdw_cutoff);
         full_system.addForce(mod_amoeba);
     } else if (has_nonbonded) {
         auto *mod_nonbonded = new Modify::ModNonbonded();
         configure(*mod_nonbonded);
-        mod_nonbonded->setCutoff(cut_coul);
+        mod_nonbonded->setCutoff(cutoff);
         full_system.addForce(mod_nonbonded);
     } else {
         throw std::runtime_error(

@@ -4,6 +4,7 @@ src.old
 COMMIT_MSG
 exist-env
 test/*
+!test/amoeba-longrange/
 dynamics/*
 valid/*
 compile_commands.json

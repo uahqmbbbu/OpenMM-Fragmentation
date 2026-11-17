@@ -26,11 +26,11 @@ class ModAmoeba : public OpenMM::Force {
     [[nodiscard]] auto getSoluteToFull() const -> const std::vector<int> &;
     auto setSoluteToFull(const std::vector<int> &solute_to_full) -> void;
 
-    [[nodiscard]] auto getCutCoul() const -> double;
-    auto setCutCoul(double cut_coul) -> void;
+    [[nodiscard]] auto getCutoff() const -> double;
+    auto setCutoff(double cutoff) -> void;
 
-    [[nodiscard]] auto getCutVdwl() const -> double;
-    auto setCutVdwl(double cut_vdwl) -> void;
+    [[nodiscard]] auto getVdwCutoff() const -> double;
+    auto setVdwCutoff(double vdw_cutoff) -> void;
 
     [[nodiscard]] auto getNonbondedI() const -> const std::vector<int> &;
     auto setNonbondedI(const std::vector<int> &nb_i) -> void;
@@ -46,8 +46,8 @@ class ModAmoeba : public OpenMM::Force {
 
   private:
     std::vector<int> solute_to_full;
-    double cut_coul{0.0};
-    double cut_vdwl{0.0};
+    double cutoff{0.0};
+    double vdw_cutoff{0.0};
     std::vector<int> nb_i;
     std::vector<int> nb_j;
     std::unique_ptr<OpenMM::System> solute_system;
@@ -63,16 +63,16 @@ inline auto ModAmoeba::setSoluteToFull(const std::vector<int> &solute_to_full)
     this->solute_to_full = solute_to_full;
 }
 
-inline auto ModAmoeba::getCutCoul() const -> double { return cut_coul; }
+inline auto ModAmoeba::getCutoff() const -> double { return cutoff; }
 
-inline auto ModAmoeba::setCutCoul(double cut_coul) -> void {
-    this->cut_coul = cut_coul;
+inline auto ModAmoeba::setCutoff(double cutoff) -> void {
+    this->cutoff = cutoff;
 }
 
-inline auto ModAmoeba::getCutVdwl() const -> double { return cut_vdwl; }
+inline auto ModAmoeba::getVdwCutoff() const -> double { return vdw_cutoff; }
 
-inline auto ModAmoeba::setCutVdwl(double cut_vdwl) -> void {
-    this->cut_vdwl = cut_vdwl;
+inline auto ModAmoeba::setVdwCutoff(double vdw_cutoff) -> void {
+    this->vdw_cutoff = vdw_cutoff;
 }
 
 inline auto ModAmoeba::getNonbondedI() const -> const std::vector<int> & {

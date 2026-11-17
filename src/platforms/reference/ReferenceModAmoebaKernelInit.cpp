@@ -9,9 +9,11 @@
 #include <utility>
 
 namespace {
+// 新版 OpenMM 的 AmoebaVdwForce::getParticleParameters 末尾多了 scaleFactor
+// 参数；按重载优先级（int 优于 long）自动选择可用的签名。
 template <typename... Args>
-auto get_vdw_particle_parameters(const OpenMM::AmoebaVdwForce &vdw, int,
-                                 Args &...args)
+auto GetVdwParticleParameters(const OpenMM::AmoebaVdwForce &vdw, int,
+                              Args &...args)
     -> decltype(vdw.getParticleParameters(args..., std::declval<double &>()),
                 void()) {
     double scale_factor;
@@ -19,90 +21,79 @@ auto get_vdw_particle_parameters(const OpenMM::AmoebaVdwForce &vdw, int,
 }
 
 template <typename... Args>
-void get_vdw_particle_parameters(const OpenMM::AmoebaVdwForce &vdw, long,
-                                 Args &...args) {
+void GetVdwParticleParameters(const OpenMM::AmoebaVdwForce &vdw, long,
+                              Args &...args) {
     vdw.getParticleParameters(args...);
 }
 } // namespace
 
-auto Modify::ReferenceModAmoebaKernel::extractNonbondedParameters(
-    const OpenMM::System &system) -> void {
-    for (int i = 0; i < system.getNumForces(); ++i) {
-        const auto &force = system.getForce(i);
-        if (solute_multipole == nullptr) {
-            solute_multipole =
-                dynamic_cast<const OpenMM::AmoebaMultipoleForce *>(&force);
-        }
-        if (amoeba_vdw == nullptr) {
-            amoeba_vdw = dynamic_cast<const OpenMM::AmoebaVdwForce *>(&force);
-        }
-    }
-    if (solute_multipole == nullptr || amoeba_vdw == nullptr) {
+auto Modify::ReferenceModAmoebaKernel::extractParameters(
+    const OpenMM::System &solute_system) -> void {
+    const auto *multipole =
+        findForce<OpenMM::AmoebaMultipoleForce>(solute_system);
+    const auto *vdw = findForce<OpenMM::AmoebaVdwForce>(solute_system);
+    if (multipole == nullptr || vdw == nullptr) {
         throw OpenMM::OpenMMException("ModAmoeba: Multipole and Vdw forces are "
                                       "required in solute System");
     }
-    if (solute_multipole->getNumMultipoles() != N ||
-        amoeba_vdw->getNumParticles() != N) {
+    if (multipole->getNumMultipoles() != N || vdw->getNumParticles() != N) {
         throw OpenMM::OpenMMException(
             "ModAmoeba: AMOEBA particle counts do not match solute System");
     }
-    if (amoeba_vdw->getPotentialFunction() !=
-        OpenMM::AmoebaVdwForce::Buffered147) {
+    if (vdw->getPotentialFunction() != OpenMM::AmoebaVdwForce::Buffered147) {
         throw OpenMM::OpenMMException(
             "ModAmoeba: only buffered 14-7 vdW is supported");
     }
+    if (vdw->getAlchemicalMethod() != OpenMM::AmoebaVdwForce::None) {
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: alchemical vdW is not supported");
+    }
 
-    frames.resize(N);
-    lab_multipoles.resize(N);
-    nb_thole.resize(N);
-    nb_damping.resize(N);
-    vdw_parent.resize(N);
-    vdw_reduction.resize(N);
-    vdw_positions.resize(N);
-
-    std::vector<int> vdw_type;
-    std::vector<std::vector<double>> sigma_matrix;
-    std::vector<std::vector<double>> epsilon_matrix;
-
-    OpenMM::AmoebaVdwForceImpl::createParameterMatrix(
-        vdw, vdw_type, sigma_matrix, epsilon_matrix);
-
+    multipole_sites.resize(N);
+    vdw_sites.resize(N);
     for (int i = 0; i < N; ++i) {
+        auto &site = multipole_sites[i];
         double polarity;
-        std::vector<double> local_dipole;
-        std::vector<double> local_quadrupole;
-        multipole.getMultipoleParameters(
-            i, frames[i].local.charge, local_dipole, local_quadrupole,
-            frames[i].axis_type, frames[i].atom_z, frames[i].atom_x,
-            frames[i].atom_y, nb_thole[i], nb_damping[i], polarity);
-        std::copy(local_dipole.begin(), local_dipole.end(),
-                  frames[i].local.dipole.begin());
-        std::copy(local_quadrupole.begin(), local_quadrupole.end(),
-                  frames[i].local.quadrupole.begin());
+        std::vector<double> dipole;
+        std::vector<double> quadrupole;
+        multipole->getMultipoleParameters(
+            i, site.local.charge, dipole, quadrupole, site.axis_type,
+            site.atom_z, site.atom_x, site.atom_y, site.thole,
+            site.damping_factor, polarity);
+        std::copy(dipole.begin(), dipole.end(), site.local.dipole.begin());
+        std::copy(quadrupole.begin(), quadrupole.end(),
+                  site.local.quadrupole.begin());
 
+        auto &vdw_site = vdw_sites[i];
         double sigma, epsilon;
         bool is_alchemical;
         int type_index;
-        get_vdw_particle_parameters(vdw, 0, i, vdw_parent[i], sigma, epsilon,
-                                    vdw_reduction[i], is_alchemical,
-                                    type_index);
-        if (is_alchemical ||
-            vdw.getAlchemicalMethod() != OpenMM::AmoebaVdwForce::None) {
+        GetVdwParticleParameters(*vdw, 0, i, vdw_site.parent, sigma, epsilon,
+                                 vdw_site.reduction, is_alchemical, type_index);
+        if (is_alchemical) {
             throw OpenMM::OpenMMException(
                 "ModAmoeba: alchemical vdW is not supported");
         }
-        if (vdw_parent[i] < 0 || vdw_parent[i] >= N) {
+        if (vdw_site.parent < 0 || vdw_site.parent >= N) {
             throw OpenMM::OpenMMException(
                 "ModAmoeba: vdW parent index is out of range");
         }
     }
 
+    // 按组合规则生成类型对的 sigma/epsilon，vdw_type 返回每个粒子的类型下标
+    std::vector<int> vdw_type;
+    std::vector<std::vector<double>> sigma_matrix;
+    std::vector<std::vector<double>> epsilon_matrix;
+    OpenMM::AmoebaVdwForceImpl::createParameterMatrix(
+        *vdw, vdw_type, sigma_matrix, epsilon_matrix);
+
+    const auto &nb_i = mod_amoeba->getNonbondedI();
+    const auto &nb_j = mod_amoeba->getNonbondedJ();
     if (nb_i.size() != nb_j.size()) {
         throw OpenMM::OpenMMException(
             "ModAmoeba: nonbonded pair lists differ in length");
     }
-    pair_sigma.resize(nb_i.size());
-    pair_epsilon.resize(nb_i.size());
+    pairs.resize(nb_i.size());
     for (std::size_t k = 0; k < nb_i.size(); ++k) {
         const int i = nb_i[k];
         const int j = nb_j[k];
@@ -110,7 +101,7 @@ auto Modify::ReferenceModAmoebaKernel::extractNonbondedParameters(
             throw OpenMM::OpenMMException(
                 "ModAmoeba: invalid nonbonded pair index");
         }
-        pair_sigma[k] = sigma_matrix[vdw_type[i]][vdw_type[j]];
-        pair_epsilon[k] = epsilon_matrix[vdw_type[i]][vdw_type[j]];
+        pairs[k] = {i, j, sigma_matrix[vdw_type[i]][vdw_type[j]],
+                    epsilon_matrix[vdw_type[i]][vdw_type[j]]};
     }
 }
