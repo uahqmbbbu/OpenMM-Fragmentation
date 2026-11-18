@@ -7,6 +7,8 @@ test/*
 !test/amoeba-longrange/
 !test/nonbonded-cuda/
 !test/nonbonded-longrange/
+!test/run01/
+!test/sp/
 dynamics/*
 valid/*
 compile_commands.json

@@ -1,0 +1,45 @@
+Nucleic: 252 particles, 13 forces, platform CUDA, periodic yes
+Mapped solute atoms: 252
+MLP shm channel ready: /dev/shm/2oj7mlp01 (252 atoms). Waiting for client attach...
+terminate called after throwing an instance of 'OpenMM::OpenMMException'
+  what():  ModMLP could not create kernel: ModMLP: no client attached to /dev/shm/2oj7mlp01 within timeout
+    Time            1.0000 ps     Cost             83.96 seconds
+Ek           7.5837841 Eh     Ep      -11115.7114277 Eh     Et      -11108.1276436 Eh     
+Temp       251.3402339 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              2000        Time            2.0000 ps     Cost             64.52 seconds
+Ek           8.4701059 Eh     Ep      -11114.6181033 Eh     Et      -11106.1479974 Eh     
+Temp       280.7145328 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              3000        Time            3.0000 ps     Cost             63.96 seconds
+Ek           8.6885459 Eh     Ep      -11114.3235741 Eh     Et      -11105.6350282 Eh     
+Temp       287.9540263 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              4000        Time            4.0000 ps     Cost             63.87 seconds
+Ek           8.8822762 Eh     Ep      -11114.0176120 Eh     Et      -11105.1353357 Eh     
+Temp       294.3745988 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              5000        Time            5.0000 ps     Cost             66.45 seconds
+Ek           9.0894465 Eh     Ep      -11114.0246174 Eh     Et      -11104.9351708 Eh     
+Temp       301.2405942 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              6000        Time            6.0000 ps     Cost             65.60 seconds
+Ek           9.0365346 Eh     Ep      -11113.7135362 Eh     Et      -11104.6770016 Eh     
+Temp       299.4869974 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              7000        Time            7.0000 ps     Cost             64.78 seconds
+Ek           9.1611929 Eh     Ep      -11113.3348290 Eh     Et      -11104.1736361 Eh     
+Temp       303.6183964 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              8000        Time            8.0000 ps     Cost             64.67 seconds
+Ek           9.0166536 Eh     Ep      -11113.2981671 Eh     Et      -11104.2815135 Eh     
+Temp       298.8281071 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              9000        Time            9.0000 ps     Cost             65.01 seconds
+Ek           9.1993254 Eh     Ep      -11113.3659481 Eh     Et      -11104.1666227 Eh     
+Temp       304.8821784 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step             10000        Time           10.0000 ps     Cost             64.64 seconds
+Ek           9.0008456 Eh     Ep      -11113.4184664 Eh     Et      -11104.4176208 Eh     
+Temp       298.3041999 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+

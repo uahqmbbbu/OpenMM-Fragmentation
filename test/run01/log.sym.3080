@@ -1,0 +1,48 @@
+Nucleic: 252 particles, 13 forces, platform CUDA, periodic yes
+Mapped solute atoms: 252
+MLP shm channel ready: /dev/shm/2oj7mlp01 (252 atoms). Waiting for client attach...
+MLP shm client attached.
+Full: 6352 particles, 16 forces, platform CUDA, periodic yes
+
+-------     OpenMM Molecular Dynamics     -------
+Running Dynamics
+Step              1000        Time            1.0000 ps     Cost             22.30 seconds
+Ek           7.5805994 Eh     Ep      -11115.7474002 Eh     Et      -11108.1668008 Eh     
+Temp       251.2346893 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              2000        Time            2.0000 ps     Cost             14.58 seconds
+Ek           8.3108386 Eh     Ep      -11114.5640091 Eh     Et      -11106.2531705 Eh     
+Temp       275.4361294 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              3000        Time            3.0000 ps     Cost             14.63 seconds
+Ek           8.6249421 Eh     Ep      -11113.9915310 Eh     Et      -11105.3665889 Eh     
+Temp       285.8460832 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              4000        Time            4.0000 ps     Cost             14.77 seconds
+Ek           8.9214473 Eh     Ep      -11113.7257320 Eh     Et      -11104.8042847 Eh     
+Temp       295.6727967 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              5000        Time            5.0000 ps     Cost             14.83 seconds
+Ek           8.8591714 Eh     Ep      -11113.5411398 Eh     Et      -11104.6819684 Eh     
+Temp       293.6088616 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              6000        Time            6.0000 ps     Cost             14.99 seconds
+Ek           8.9654792 Eh     Ep      -11113.6660474 Eh     Et      -11104.7005682 Eh     
+Temp       297.1320925 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              7000        Time            7.0000 ps     Cost             15.10 seconds
+Ek           8.9835566 Eh     Ep      -11113.8035962 Eh     Et      -11104.8200396 Eh     
+Temp       297.7312120 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              8000        Time            8.0000 ps     Cost             15.09 seconds
+Ek           9.0183689 Eh     Ep      -11113.6721311 Eh     Et      -11104.6537622 Eh     
+Temp       298.8849539 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              9000        Time            9.0000 ps     Cost             16.70 seconds
+Ek           9.0912469 Eh     Ep      -11113.5332408 Eh     Et      -11104.4419939 Eh     
+Temp       301.3002605 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step             10000        Time           10.0000 ps     Cost             15.42 seconds
+Ek           9.1811378 Eh     Ep      -11113.4475163 Eh     Et      -11104.2663785 Eh     
+Temp       304.2794076 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+

@@ -1,0 +1,32 @@
+Nucleic: 252 particles, 13 forces, platform CUDA, periodic yes
+Mapped solute atoms: 252
+MLP shm channel ready: /dev/shm/2oj7mlp01 (252 atoms). Waiting for client attach...
+MLP shm client attached.
+Full: 6352 particles, 16 forces, platform CUDA, periodic yes
+
+-------     OpenMM Molecular Dynamics     -------
+Running Dynamics
+Step              1000        Time            1.0000 ps     Cost            135.12 seconds
+Ek           7.4679303 Eh     Ep      -11115.7721335 Eh     Et      -11108.3042032 Eh     
+Temp       247.5006307 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              2000        Time            2.0000 ps     Cost            115.99 seconds
+Ek           8.4557346 Eh     Ep      -11114.7339462 Eh     Et      -11106.2782115 Eh     
+Temp       280.2382429 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              3000        Time            3.0000 ps     Cost            118.27 seconds
+Ek           8.8986746 Eh     Ep      -11114.3837677 Eh     Et      -11105.4850931 Eh     
+Temp       294.9180697 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              4000        Time            4.0000 ps     Cost            116.24 seconds
+Ek           8.8911915 Eh     Ep      -11114.2990116 Eh     Et      -11105.4078201 Eh     
+Temp       294.6700679 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              5000        Time            5.0000 ps     Cost            115.43 seconds
+Ek           8.7606924 Eh     Ep      -11113.9788615 Eh     Et      -11105.2181691 Eh     
+Temp       290.3450922 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
+Step              6000        Time            6.0000 ps     Cost            117.33 seconds
+Ek           9.0481115 Eh     Ep      -11113.8843991 Eh     Et      -11104.8362876 Eh     
+Temp       299.8706769 K      Volume      62.7852323 nm^3   Density      1.0379713 g*cm-3 
+
