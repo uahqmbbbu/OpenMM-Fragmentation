@@ -199,26 +199,29 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
         }
     }
 
-    // getInducedDipoles() 是非 const 接口，但只读取 Context 中的结果
-    for (int i = 0; i < system.getNumForces(); ++i) {
-        if (const auto *multipole =
-                dynamic_cast<const OpenMM::AmoebaMultipoleForce *>(
-                    &system.getForce(i))) {
-            setup.full_multipole =
-                const_cast<OpenMM::AmoebaMultipoleForce *>(multipole);
-            setup.full_multipole_index = i;
-            break;
-        }
-    }
-    if (setup.full_multipole == nullptr) {
+    // 溶质 Context 提供 -E_sol、-F_sol 与诱导偶极 mu_sol；multipole/vdW
+    // 参数仍取自 setSoluteSystem 传入的 System，两者须逐原子对应
+    setup.solute_context = &force.getSoluteContext();
+    const auto &context_system = setup.solute_context->getSystem();
+    if (context_system.getNumParticles() != setup.N) {
         throw OpenMM::OpenMMException(
-            "ModAmoeba: no AmoebaMultipoleForce found in full System");
+            "ModAmoeba: solute Context and solute System particle counts "
+            "differ");
     }
-    if (setup.full_multipole->getPolarizationType() !=
+    // getInducedDipoles() 是非 const 接口，但只读取 Context 中的结果
+    const auto *solute_multipole =
+        FindForce<OpenMM::AmoebaMultipoleForce>(context_system);
+    if (solute_multipole == nullptr) {
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: no AmoebaMultipoleForce found in solute Context");
+    }
+    if (solute_multipole->getPolarizationType() !=
         OpenMM::AmoebaMultipoleForce::Mutual) {
         throw OpenMM::OpenMMException(
-            "ModAmoeba: full System must use mutual polarization");
+            "ModAmoeba: solute Context must use mutual polarization");
     }
+    setup.solute_multipole =
+        const_cast<OpenMM::AmoebaMultipoleForce *>(solute_multipole);
 
     ExtractParameters(setup, solute_system, force);
     return setup;

@@ -52,11 +52,13 @@ if(BUILD_MAIN)
         src/openmmapi/ModAmoeba.cpp
         src/openmmapi/ModAmoebaImpl.cpp
         src/platforms/reference/ReferenceModMMKernel.cpp
+        src/platforms/reference/ReferenceSoluteContext.cpp
         src/platforms/reference/ReferenceModMLPKernel.cpp
         src/platforms/reference/ReferenceModNonbondedKernel.cpp
         src/platforms/reference/ReferenceModAmoebaKernel.cpp
         src/platforms/common/ModNonbondedSetup.cpp
         src/platforms/common/ModAmoebaSetup.cpp
+        src/platforms/common/SoluteContext.cpp
         src/platforms/reference/ReferenceModAmoebaKernelCompute.cpp
         src/platforms/reference/ReferenceModAmoebaLocalFrame.cpp
         src/platforms/reference/ReferenceModAmoebaElectrostatic.cpp
@@ -68,6 +70,7 @@ if(BUILD_MAIN)
             src/platforms/cuda/CudaModifyCommon.cpp
             src/platforms/cuda/CudaAtomMapping.cpp
             src/platforms/cuda/CudaTransferKernels.cpp
+            src/platforms/cuda/CudaSoluteContext.cpp
             src/platforms/cuda/CudaModMMKernel.cpp
             src/platforms/cuda/CudaModMLPKernel.cpp
             src/platforms/cuda/CudaModNonbondedKernel.cpp

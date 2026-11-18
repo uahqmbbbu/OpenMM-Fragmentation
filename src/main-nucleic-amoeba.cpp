@@ -39,14 +39,10 @@ auto main(int argc, char *argv[]) -> int {
 #ifdef OPENMM_HAS_CUDA
     if (opt.platform_names[0] == "CUDA") { RegisterCudaModifyKernels(); }
 #endif
-    main_setup::AddModMM(*full.system, solute_context, prepared.solute_to_full);
-
-    if (!opt.no_long_range) {
-        auto long_range_system = LoadXml<OpenMM::System>(opt.solute_system);
-        main_setup::AddLongRangeForce(*full.system,
-                                      std::move(long_range_system),
-                                      prepared.solute_to_full, fragment);
-    }
+    // ModAmoeba 同时计算溶质扣除与片段间长程项，诱导偶极取自溶质 Context
+    main_setup::AddModAmoeba(
+        *full.system, LoadXml<OpenMM::System>(opt.solute_system),
+        solute_context, prepared.solute_to_full, fragment, !opt.no_long_range);
     if (!opt.no_mlp) {
         main_setup::AddModMLP(
             *full.system,

@@ -10,6 +10,7 @@
 
 namespace OpenMM {
 class AmoebaMultipoleForce;
+class Context;
 } // namespace OpenMM
 
 namespace Modify::amoeba {
@@ -86,9 +87,10 @@ auto FindForce(const OpenMM::System &system) -> const ForceType * {
 struct Setup {
     int N{0};
     std::vector<int> solute_to_full;
-    // getInducedDipoles() 不是 const 成员，只能保存非 const 指针
-    OpenMM::AmoebaMultipoleForce *full_multipole{nullptr};
-    int full_multipole_index{-1};
+    OpenMM::Context *solute_context{nullptr};
+    // 溶质 Context 中的 AmoebaMultipoleForce；getInducedDipoles() 不是
+    // const 成员，只能保存非 const 指针
+    OpenMM::AmoebaMultipoleForce *solute_multipole{nullptr};
 
     VdwSettings vdw;
     std::vector<MultipoleSite> multipole_sites;
@@ -96,7 +98,7 @@ struct Setup {
     std::vector<Pair> pairs;
 };
 
-// 校验 ModAmoeba 与 full System，抽取溶质的多极、vdW 参数及非键对
+// 校验 ModAmoeba、full System 与溶质 Context，抽取溶质的多极、vdW 参数及非键对
 auto LoadSetup(const OpenMM::System &system, const ModAmoeba &force) -> Setup;
 
 } // namespace Modify::amoeba

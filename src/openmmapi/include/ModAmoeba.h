@@ -4,14 +4,20 @@
 #include <utility>
 #include <vector>
 
+#include <openmm/Context.h>
 #include <openmm/Force.h>
+#include <openmm/OpenMMException.h>
 #include <openmm/System.h>
 
 namespace Modify {
 class ModAmoebaImpl;
 
-// multipole 与诱导偶极静电对指定原子对不截断；vdW 的势函数与截断方式
-// 取自溶质 System 的 AmoebaVdwForce
+// 溶质 AMOEBA 扣除与片段间长程修正，返回 -E_sol + E_LR：
+//   - E_sol：溶质 Context 的全部作用（溶质自己做 SCF，诱导偶极为 mu_sol）
+//   - E_LR：指定原子对上的 multipole + 诱导偶极（mu_sol）静电与 vdW。
+//     静电不截断；vdW 的势函数与截断方式取自溶质 System 的 AmoebaVdwForce
+// 溶质 Context 为 NoCutoff 时，原子对取全部片段间对即得 -E_sol + E_LR =
+// -E_intra
 class ModAmoeba : public OpenMM::Force {
   public:
     ModAmoeba() = default;
@@ -33,7 +39,13 @@ class ModAmoeba : public OpenMM::Force {
     [[nodiscard]] auto getSoluteSystem() const -> const OpenMM::System &;
     auto setSoluteSystem(std::unique_ptr<OpenMM::System> solute_system) -> void;
 
+    [[nodiscard]] auto getSoluteContext() const -> OpenMM::Context &;
+    auto
+    setSoluteContext(const std::shared_ptr<OpenMM::Context> &solute_context)
+        -> void;
+
   private:
+    std::shared_ptr<OpenMM::Context> solute_context;
     std::vector<int> solute_to_full;
     std::vector<int> nb_i;
     std::vector<int> nb_j;
@@ -73,6 +85,18 @@ inline auto
 ModAmoeba::setSoluteSystem(std::unique_ptr<OpenMM::System> solute_system)
     -> void {
     this->solute_system = std::move(solute_system);
+}
+
+inline auto ModAmoeba::getSoluteContext() const -> OpenMM::Context & {
+    if (!solute_context) {
+        throw OpenMM::OpenMMException("ModAmoeba: solute Context is not set");
+    }
+    return *solute_context;
+}
+
+inline auto ModAmoeba::setSoluteContext(
+    const std::shared_ptr<OpenMM::Context> &solute_context) -> void {
+    this->solute_context = solute_context;
 }
 
 } // namespace Modify

@@ -1,10 +1,12 @@
 #include "ReferenceModAmoebaKernel.h"
+#include "ReferenceSoluteContext.h"
 #include "platforms/common/ModAmoebaSetup.h"
 
 #include <utility>
 
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/Context.h>
+#include <openmm/State.h>
 #include <openmm/internal/ContextImpl.h>
 #include <openmm/reference/ReferencePlatform.h>
 
@@ -14,7 +16,8 @@ auto Modify::ReferenceModAmoebaKernel::initialize(const OpenMM::System &system,
     auto setup = amoeba::LoadSetup(system, force);
     N = setup.N;
     solute_to_full = std::move(setup.solute_to_full);
-    full_multipole = setup.full_multipole;
+    solute_context = setup.solute_context;
+    solute_multipole = setup.solute_multipole;
     vdw_settings = setup.vdw;
     vdw_potential = amoeba::SelectVdwPotential(vdw_settings.potential);
     multipole_sites = std::move(setup.multipole_sites);
@@ -33,27 +36,32 @@ auto Modify::ReferenceModAmoebaKernel::execute(OpenMM::ContextImpl &context,
                                                bool includeForces,
                                                bool includeEnergy, int)
     -> double {
-    // ModAmoeba 挂在 full System 上，所在 Context 即 full Context
-    full_multipole->getInducedDipoles(context.getOwner(), full_induced_dipoles);
+    // 溶质扣除：-E_sol、-F_sol，溶质 Context 自己做 SCF
+    UpdateSoluteContext(context, solute_to_full, solute_positions,
+                        *solute_context);
+    const OpenMM::State solute_state =
+        solute_context->getState(OpenMM::State::Energy | OpenMM::State::Forces);
+    const double solute_energy = solute_state.getPotentialEnergy();
+    const auto &solute_forces = solute_state.getForces();
 
-    const auto &data =
-        *reinterpret_cast<OpenMM::ReferencePlatform::PlatformData *>(
-            context.getPlatformData());
-    const auto &full_positions = *data.positions;
-    auto &full_forces = *data.forces;
-
-    for (int i = 0; i < N; ++i) {
-        solute_positions[i] = full_positions[solute_to_full[i]];
-        solute_induced_dipoles[i] = full_induced_dipoles[solute_to_full[i]];
+    // 片段间修正：E_LR、F_LR，诱导偶极固定为溶质 SCF 的 mu_sol
+    energy = 0.0;
+    if (!pairs.empty()) {
+        solute_multipole->getInducedDipoles(*solute_context,
+                                            solute_induced_dipoles);
+        computeInteractions();
     }
-
-    computeInteractions();
 
     if (includeForces) {
+        const auto &data =
+            *reinterpret_cast<OpenMM::ReferencePlatform::PlatformData *>(
+                context.getPlatformData());
+        auto &full_forces = *data.forces;
+        // 没有原子对时 forces 保持初始化时的零
 #pragma omp parallel for
         for (int i = 0; i < N; ++i) {
-            full_forces[solute_to_full[i]] += forces[i];
+            full_forces[solute_to_full[i]] += forces[i] - solute_forces[i];
         }
     }
-    return includeEnergy ? energy : 0.0;
+    return includeEnergy ? energy - solute_energy : 0.0;
 }

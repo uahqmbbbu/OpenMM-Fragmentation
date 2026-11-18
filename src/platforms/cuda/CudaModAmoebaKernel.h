@@ -6,6 +6,7 @@
 
 #include "CudaAtomMapping.h"
 #include "CudaModifyCommon.h"
+#include "CudaSoluteContext.h"
 #include "ModAmoebaKernel.h"
 #include "platforms/common/ModAmoebaSetup.h"
 
@@ -13,14 +14,14 @@
 
 namespace OpenMM {
 class AmoebaMultipoleForce;
+class Context;
 } // namespace OpenMM
 
 namespace Modify {
 
-// ReferenceModAmoebaKernel 的 CUDA 实现：溶质片段间非键对上的
-// permanent multipole + 全体系诱导偶极静电，以及 buffered 14-7 vdW。
-// 诱导偶极经 getInducedDipoles() 从同一 Context 的 AMOEBA SCF 结果下载，
-// 因此 ModAmoeba 必须排在 AmoebaMultipoleForce 之后执行。
+// ReferenceModAmoebaKernel 的 CUDA 实现：溶质 Context 给出 -E_sol、-F_sol
+// 与 SCF 诱导偶极 mu_sol；溶质片段间非键对上的 permanent multipole + mu_sol
+// 静电以及 vdW 在本卡上计算。溶质 Context 可在 Reference 或另一张卡上。
 class CudaModAmoebaKernel : public ModAmoebaKernel {
   public:
     CudaModAmoebaKernel(std::string name, const OpenMM::Platform &platform,
@@ -35,13 +36,14 @@ class CudaModAmoebaKernel : public ModAmoebaKernel {
 
   private:
     OpenMM::CudaContext *cu{nullptr};
-    OpenMM::AmoebaMultipoleForce *full_multipole{nullptr};
-    bool in_execute{false};
+    OpenMM::Context *solute_context{nullptr};
+    // getInducedDipoles() 不是 const 成员，只能保存非 const 指针
+    OpenMM::AmoebaMultipoleForce *solute_multipole{nullptr};
 
     int N{0};
     int num_pairs{0};
-    std::vector<int> solute_to_full;
     CudaAtomMapping atom_map;
+    CudaSoluteContext solute;
 
     // 初始化后不变的参数（溶质编号）
     OpenMM::CudaArray site_axes;        // int4: axis_type, z, x, y
@@ -53,7 +55,7 @@ class CudaModAmoebaKernel : public ModAmoebaKernel {
     OpenMM::CudaArray pair_vdw;         // real[2P]: sigma, epsilon
 
     // 每步更新的工作区
-    std::vector<OpenMM::Vec3> full_induced_dipoles;
+    std::vector<OpenMM::Vec3> solute_induced_dipoles;
     std::vector<double> induced_host;
     OpenMM::CudaArray positions;       // real4[N]
     OpenMM::CudaArray vdw_positions;   // real4[N]
@@ -67,6 +69,7 @@ class CudaModAmoebaKernel : public ModAmoebaKernel {
     CUfunction pair_kernel{nullptr};
     CUfunction map_torque_kernel{nullptr};
     auto compileKernels(const amoeba::VdwSettings &vdw) -> void;
+    auto computePairs(bool includeForces, bool includeEnergy) -> void;
 };
 
 } // namespace Modify

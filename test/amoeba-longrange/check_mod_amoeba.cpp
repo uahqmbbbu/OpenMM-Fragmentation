@@ -1,18 +1,25 @@
-// ModAmoeba LongRange 与 OpenMM 原生 AMOEBA 的对照测试（Full = Nucleic）。
+// ModAmoeba 与 OpenMM 原生 AMOEBA 的对照测试（Full = Solute）。
 //
-// 做法：清空 multipole covalent map，NoCutoff，pair 列表取全部 i<j，
-// 此时 LongRange（force group 1）应等于 OpenMM 原生 AMOEBA（group 0）。
+// ModAmoeba 返回 -E_sol + E_LR：E_sol 来自溶质 Context（溶质自己做 SCF，
+// 诱导偶极 mu_sol），E_LR 是指定原子对上用 mu_sol 计算的 multipole + vdW。
+// 做法：清空 multipole covalent map，NoCutoff，pair 列表取全部 i<j，此时
+//   - ModAmoeba（force group 1）的能量与力应为 0（-E_sol + E_LR 严格对消）
+//   - E_LR = ModAmoeba + E_sol 应等于 OpenMM 原生 AMOEBA（group 0）
 //
 // 用例：
 //   1. 两粒子 NoAxisType：检查 multipole pair 公式本身
 //   2. 6 粒子覆盖全部坐标轴类型（含 vdW 缩减位点），及其镜像构型（ZThenX 手性）
-//   3. run01 的 252 个溶质原子：multipole only / vdW only，vdW 另覆盖 taper
+//   3. 跨越盒边界的周期 full System（溶质 Context 为 NoCutoff）
+//   4. 非法坐标轴原子与溶质 Context 的初始化校验
+//   5. run01 的 252 个溶质原子：multipole only / vdW only，vdW 另覆盖 taper
 //      截断与 LennardJones 势函数（ModAmoeba 从 AmoebaVdwForce 读出）
-// 每个用例先在 Reference 上与 OpenMM 原生 AMOEBA 对照，再在 CUDA（double，
-// mixed 仅作参考）上与 Reference 平台的 ModAmoeba 结果对照：OpenMM 原生 CUDA
-// AMOEBA 与原生 Reference 自身就相差 ~1e-7（相对），不适合作 CUDA 的基准，
-// 其差异只作为 dE_native 输出。CUDA 用例按相对误差判定，并额外检查一次全部
-// force group 同时求值（ModAmoeba 读取诱导偶极时不得递归）。
+// 每个用例先在 Reference 上检查，再在 CUDA（double，mixed 仅作参考）上与
+// Reference 平台的 E_LR 对照：OpenMM 原生 CUDA AMOEBA 与原生 Reference 自身
+// 就相差 ~1e-7（相对），不适合作 CUDA 的基准，其差异只作为 dE_native 输出。
+// 溶质 Context 默认放在 Reference 上，CUDA 用例因此只检验 ModAmoeba 自身；
+// 另有一行溶质 Context 也在 CUDA 上的用例仅作参考。CUDA 用例按相对误差判定。
+// 每个平台另检查全部 force group 一次求值、以及新坐标下单独求 ModAmoeba
+// 所在 force group 的结果一致。
 //
 // 注意：
 //   - AmoebaVdwForce::setParticleExclusions 是追加而非覆盖，无法清空 vdW 排除，
@@ -57,7 +64,23 @@ struct PlatformCase {
     // 0：按绝对误差 tol 判定；否则按相对误差判定
     double rel_tol{0.0};
     bool informational{false};
+    // 溶质 Context 所在平台
+    std::string solute_name{"Reference"};
+    std::map<std::string, std::string> solute_properties;
 };
+
+auto Label(const PlatformCase &platform) -> std::string {
+    const auto precision = [](const auto &properties) {
+        const auto it = properties.find("Precision");
+        return it == properties.end() ? std::string() : "/" + it->second;
+    };
+    std::string label = platform.name + precision(platform.properties);
+    if (platform.solute_name != "Reference") {
+        label +=
+            "+" + platform.solute_name + precision(platform.solute_properties);
+    }
+    return label;
+}
 
 auto FromXml(const std::string &xml) -> std::unique_ptr<System> {
     std::istringstream in(xml);
@@ -128,21 +151,60 @@ auto Evaluate(Context &c, int groups) -> Result {
     return {.energy = st.getPotentialEnergy(), .forces = st.getForces()};
 }
 
+auto MaxNorm(const std::vector<Vec3> &forces) -> double {
+    double result = 0.0;
+    for (const auto &f : forces) result = std::max(result, f.dot(f));
+    return std::sqrt(result);
+}
+
+auto MaxDiff(const std::vector<Vec3> &a, const std::vector<Vec3> &b) -> double {
+    double result = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        result = std::max(result, (a[i] - b[i]).dot(a[i] - b[i]));
+    return std::sqrt(result);
+}
+
+// 测试用的 System 与溶质 Context 一并创建；溶质 Context 须比 full Context
+// 活得久，由 shared_ptr 交给 ModAmoeba 持有
+auto MakeSoluteContext(const std::string &xml, const PlatformCase &platform)
+    -> std::shared_ptr<Context> {
+    struct Holder {
+        std::unique_ptr<System> system;
+        VerletIntegrator integrator{0.001};
+        std::unique_ptr<Context> context;
+    };
+    auto holder = std::make_shared<Holder>();
+    holder->system = FromXml(xml);
+    // XML 不保存 useDispersionCorrection，反序列化后恢复为默认的 true；
+    // 色散校正是与坐标无关的整体项，不属于原子对，对照时关闭
+    for (int i = 0; i < holder->system->getNumForces(); ++i)
+        if (auto *v =
+                dynamic_cast<AmoebaVdwForce *>(&holder->system->getForce(i)))
+            v->setUseDispersionCorrection(false);
+    holder->context = std::make_unique<Context>(
+        *holder->system, holder->integrator,
+        Platform::getPlatformByName(platform.solute_name),
+        platform.solute_properties);
+    return {holder, holder->context.get()};
+}
+
 // 返回 0 表示通过
 using PairFilter = std::function<bool(int, int)>;
 
-// baseline 为空时与同平台的 OpenMM 原生 AMOEBA 对照，并输出本平台的
-// ModAmoeba 结果；否则与 baseline（Reference 平台的 ModAmoeba）对照
+// baseline 为空时（Reference）检查 ModAmoeba 为零、E_LR 与同平台的 OpenMM
+// 原生 AMOEBA 一致，并记录 E_LR 作为 baseline；否则与 baseline 对照 E_LR。
+// solute_xml 为溶质 Context 的 System，空串表示与 xml 相同
 auto CompareImpl(const char *name, const std::string &xml,
-                 const std::vector<Vec3> &pos, double tol,
-                 const PairFilter &keep, const PlatformCase &platform,
-                 Result &baseline, bool native_check) -> int {
+                 const std::string &solute_xml, const std::vector<Vec3> &pos,
+                 double tol, const PairFilter &keep,
+                 const PlatformCase &platform, Result &baseline,
+                 bool native_check) -> int {
     auto full = FromXml(xml);
     auto solute = FromXml(xml);
     const int n = full->getNumParticles();
-    // XML 不保存 useDispersionCorrection，反序列化后恢复为默认的 true；
-    // 色散校正是与坐标无关的整体项，不属于原子对，对照时关闭
     Vdw(*full).setUseDispersionCorrection(false);
+    auto solute_context =
+        MakeSoluteContext(solute_xml.empty() ? xml : solute_xml, platform);
 
     std::vector<int> map(n), nb_i, nb_j;
     for (int i = 0; i < n; ++i) {
@@ -158,6 +220,7 @@ auto CompareImpl(const char *name, const std::string &xml,
     mod->setNonbondedI(nb_i);
     mod->setNonbondedJ(nb_j);
     mod->setSoluteSystem(std::move(solute));
+    mod->setSoluteContext(solute_context);
     mod->setForceGroup(1);
     full->addForce(mod);
 
@@ -167,81 +230,78 @@ auto CompareImpl(const char *name, const std::string &xml,
     ctx.setPositions(pos);
 
     const auto native = Evaluate(ctx, 1 << 0);
-    const auto lr = Evaluate(ctx, 1 << 1);
+    const auto modified = Evaluate(ctx, 1 << 1);
+    // ModAmoeba 求值时已把当前坐标设置到溶质 Context
+    const auto sol = Evaluate(*solute_context, -1);
+    Result lr{.energy = modified.energy + sol.energy, .forces = sol.forces};
+    for (int i = 0; i < n; ++i) lr.forces[i] += modified.forces[i];
+
     const bool against_native = baseline.forces.empty();
     const auto &ref = against_native ? native : baseline;
     const double native_err = std::fabs(native.energy - lr.energy);
     if (against_native) baseline = lr;
-    double ferr = 0.0, fmax = 0.0;
-    for (int i = 0; i < n; ++i) {
-        ferr = std::max(
-            ferr,
-            (lr.forces[i] - ref.forces[i]).dot(lr.forces[i] - ref.forces[i]));
-        fmax = std::max(fmax, ref.forces[i].dot(ref.forces[i]));
-    }
-    ferr = std::sqrt(ferr);
+    const double ferr = MaxDiff(lr.forces, ref.forces);
+    const double fmax = MaxNorm(ref.forces);
+    const double eerr = std::fabs(lr.energy - ref.energy);
     if (n <= 10 && platform.rel_tol == 0.0) {
         for (int i = 0; i < n; ++i) {
             const auto d = lr.forces[i] - ref.forces[i];
-            std::printf("    atom %d |dF| = %.3e\n", i, std::sqrt(d.dot(d)));
+            std::printf("    atom %d |dF_lr| = %.3e  |F_mod| = %.3e\n", i,
+                        std::sqrt(d.dot(d)),
+                        std::sqrt(modified.forces[i].dot(modified.forces[i])));
         }
     }
-    fmax = std::sqrt(fmax);
-    const double eerr = std::fabs(lr.energy - ref.energy);
+
+    // -E_sol + E_LR 严格对消
+    const double zero_e = std::fabs(modified.energy);
+    const double zero_f = MaxNorm(modified.forces);
     bool ok;
-    if (!native_check && against_native) {
-        ok = true; // 原生 AMOEBA 为 PME，与 ModAmoeba 不可比，仅产生 baseline
-    } else if (platform.rel_tol == 0.0) {
-        ok = eerr < tol && ferr < tol;
+    if (platform.rel_tol == 0.0) {
+        ok = zero_e < tol && zero_f < tol;
+        // 原生 AMOEBA 为 PME 时与 E_LR 不可比，只检查对消并产生 baseline
+        if (native_check) ok = ok && eerr < tol && ferr < tol;
     } else {
         const double erel = eerr / std::max(1.0, std::fabs(ref.energy));
         const double frel = ferr / std::max(1.0, fmax);
-        ok = erel < platform.rel_tol && frel < platform.rel_tol;
+        const double zrel_e = zero_e / std::max(1.0, std::fabs(sol.energy));
+        const double zrel_f = zero_f / std::max(1.0, MaxNorm(sol.forces));
+        ok = erel < platform.rel_tol && frel < platform.rel_tol &&
+             zrel_e < platform.rel_tol && zrel_f < platform.rel_tol;
     }
 
-    // 全部 force group 一次求值：AmoebaMultipoleForce 先于 ModAmoeba 执行，
-    // ModAmoeba 读取诱导偶极时不得触发递归求值
-    if (platform.rel_tol != 0.0) {
+    // 全部 force group 一次求值应等于分组求值之和；新坐标下单独求 ModAmoeba
+    // 的 group 也须给出同样结果（不再依赖同一次求值中的其他 Force）
+    {
+        const double rel_tol =
+            platform.rel_tol == 0.0 ? 1e-10 : platform.rel_tol;
         std::vector<Vec3> shifted = pos;
         for (auto &p : shifted) p += Vec3(1e-4, -2e-4, 3e-4);
         ctx.setPositions(shifted);
         const double e_all = Evaluate(ctx, (1 << 0) | (1 << 1)).energy;
-        const double e_sum =
-            Evaluate(ctx, 1 << 0).energy + Evaluate(ctx, 1 << 1).energy;
-        const double rel =
-            std::fabs(e_all - e_sum) / std::max(1.0, std::fabs(e_sum));
-        if (rel >= platform.rel_tol) {
+        const double e_native = Evaluate(ctx, 1 << 0).energy;
+        const double e_sum = e_native + Evaluate(ctx, 1 << 1).energy;
+        const double scale = std::max(1.0, std::fabs(e_native));
+        if (std::fabs(e_all - e_sum) / scale >= rel_tol) {
             std::printf("    all-groups energy mismatch: %.12e vs %.12e\n",
                         e_all, e_sum);
             ok = false;
         }
-
-        // 新坐标下只求 ModAmoeba 的 group：诱导偶极已过期，getInducedDipoles
-        // 会递归调用 calcForcesAndEnergy 并清空力缓冲，必须报错而不是给出
-        // 错误的结果
         for (auto &p : shifted) p += Vec3(-2e-4, 1e-4, 1e-4);
         ctx.setPositions(shifted);
-        bool rejected = false;
-        try {
-            Evaluate(ctx, 1 << 1);
-        } catch (const OpenMMException &e) {
-            rejected =
-                std::string(e.what()).find("re-entered") != std::string::npos;
-        }
-        if (!rejected) {
-            std::printf("    stale induced dipoles were not rejected\n");
+        const double e_mod = Evaluate(ctx, 1 << 1).energy;
+        const double e_rest = Evaluate(ctx, (1 << 0) | (1 << 1)).energy -
+                              Evaluate(ctx, 1 << 0).energy;
+        if (std::fabs(e_mod - e_rest) / scale >= rel_tol) {
+            std::printf("    group-1-only energy mismatch: %.12e vs %.12e\n",
+                        e_mod, e_rest);
             ok = false;
         }
     }
 
-    const std::string label =
-        platform.name + (platform.properties.empty()
-                             ? ""
-                             : "/" + platform.properties.at("Precision"));
-    std::printf("%-22s %-11s n=%4d  E_ref=% .12e  E_lr=% .12e  |dE|=%.3e  "
-                "max|dF|=%.3e (max|F|=%.3e)",
-                name, label.c_str(), n, ref.energy, lr.energy, eerr, ferr,
-                fmax);
+    std::printf("%-22s %-20s n=%4d  E_ref=% .12e  E_lr=% .12e  |dE|=%.3e  "
+                "max|dF|=%.3e (max|F|=%.3e)  |E_mod|=%.3e max|F_mod|=%.3e",
+                name, Label(platform).c_str(), n, ref.energy, lr.energy, eerr,
+                ferr, fmax, zero_e, zero_f);
     if (!against_native) std::printf("  |dE_native|=%.3e", native_err);
     std::printf("  %s\n",
                 ok ? "PASS" : (platform.informational ? "INFO" : "FAIL"));
@@ -252,18 +312,57 @@ std::vector<PlatformCase> platforms;
 
 auto Compare(const char *name, const std::string &xml,
              const std::vector<Vec3> &pos, double tol,
-             const PairFilter &keep = {}, bool native_check = true) -> int {
+             const PairFilter &keep = {}, bool native_check = true,
+             const std::string &solute_xml = {}) -> int {
     int failed = 0;
     Result baseline;
     for (const auto &platform : platforms) {
         try {
-            failed += CompareImpl(name, xml, pos, tol, keep, platform, baseline,
-                                  native_check);
+            failed += CompareImpl(name, xml, solute_xml, pos, tol, keep,
+                                  platform, baseline, native_check);
         } catch (const std::exception &e) {
-            std::printf("%-22s %-11s EXCEPTION: %s\n", name,
-                        platform.name.c_str(), e.what());
+            std::printf("%-22s %-20s EXCEPTION: %s\n", name,
+                        Label(platform).c_str(), e.what());
             failed += platform.informational ? 0 : 1;
         }
+    }
+    return failed;
+}
+
+// 初始化应报错且信息含 expected；configure 修改 ModAmoeba 或溶质 Context
+auto ExpectRejected(
+    const char *name, const std::string &xml, const char *expected,
+    const std::function<void(System &solute, Modify::ModAmoeba &mod,
+                             const PlatformCase &platform)> &configure) -> int {
+    int failed = 0;
+    for (const auto &platform : platforms) {
+        bool rejected = false;
+        std::string message = "no exception";
+        try {
+            auto full = FromXml(xml);
+            auto solute = FromXml(xml);
+            auto *mod = new Modify::ModAmoeba();
+            const int n = full->getNumParticles();
+            std::vector<int> map(n);
+            for (int i = 0; i < n; ++i) map[i] = i;
+            mod->setSoluteToFull(map);
+            mod->setNonbondedI({0});
+            mod->setNonbondedJ({1});
+            configure(*solute, *mod, platform);
+            mod->setSoluteSystem(std::move(solute));
+            full->addForce(mod);
+            VerletIntegrator integ(0.001);
+            Context ctx(*full, integ,
+                        Platform::getPlatformByName(platform.name),
+                        platform.properties);
+        } catch (const OpenMMException &e) {
+            message = e.what();
+            rejected = message.find(expected) != std::string::npos;
+        }
+        std::printf(
+            "%-22s %-20s %s%s\n", name, Label(platform).c_str(),
+            rejected ? "PASS" : "FAIL: ", rejected ? "" : message.c_str());
+        failed += rejected ? 0 : 1;
     }
     return failed;
 }
@@ -327,6 +426,14 @@ auto main(int argc, char **argv) -> int {
                              .properties = {{"Precision", "mixed"}},
                              .rel_tol = 1e-4,
                              .informational = true});
+        // 溶质 Context 也在 CUDA 上：检验同一线程上切换 CUDA Context，
+        // 原生 CUDA AMOEBA 与 Reference 的差异使其只作参考
+        platforms.push_back({.name = "CUDA",
+                             .properties = {{"Precision", "double"}},
+                             .rel_tol = 1e-6,
+                             .informational = true,
+                             .solute_name = "CUDA",
+                             .solute_properties = {{"Precision", "double"}}});
     } else {
         std::printf("CUDA platform unavailable: Reference only\n");
     }
@@ -377,10 +484,11 @@ auto main(int argc, char **argv) -> int {
         Sanitize(*z, false);
         Compare("[info] zonly no x-atom", Xml(*z), pos, 1e-8);
 
-        // 周期体系：粒子间无键，CUDA 重排时会把每个粒子单独平移回盒内，
-        // ModAmoeba 须扣除 posCellOffsets 得到非周期坐标。
-        // 原生 AMOEBA 为 PME，只用 Reference 的 ModAmoeba 作 baseline；
-        // 两平台 PME 的诱导偶极精度不同，置极化率为零以只检验坐标处理
+        // 周期 full System：粒子间无键，CUDA 重排时会把每个粒子单独平移回盒内，
+        // ModAmoeba 取溶质坐标与计算 E_LR 时都须扣除 posCellOffsets。
+        // 溶质 Context 按改动后的 prepare_system.py 使用 NoCutoff、非周期；
+        // full 的原生 AMOEBA 为 PME，与 E_LR 不可比，只检查对消并以
+        // Reference 的 E_LR 作 baseline
         std::unique_ptr<System> p(BuildSmall({
             {M::ZThenX, 1, 2, 3},
             {M::Bisector, 0, 2, -1},
@@ -390,71 +498,73 @@ auto main(int argc, char **argv) -> int {
             {M::NoAxisType, -1, -1, -1},
         }));
         Sanitize(*p, false);
+        const std::string solute_xml = Xml(*p);
         p->setDefaultPeriodicBoxVectors({2, 0, 0}, {0, 2, 0}, {0, 0, 2});
         Multipole(*p).setNonbondedMethod(AmoebaMultipoleForce::PME);
         Multipole(*p).setCutoffDistance(0.7);
-        for (int i = 0; i < Multipole(*p).getNumMultipoles(); ++i) {
-            double q, thole, damp, pol;
-            std::vector<double> d, qq;
-            int ax, az, axx, ay;
-            Multipole(*p).getMultipoleParameters(i, q, d, qq, ax, az, axx, ay,
-                                                 thole, damp, pol);
-            Multipole(*p).setMultipoleParameters(i, q, d, qq, ax, az, axx, ay,
-                                                 thole, damp, 0.0);
-        }
         std::vector<Vec3> straddle = pos;
         for (auto &q : straddle) q += Vec3(1.95, -0.05, 1.98);
-        failed +=
-            Compare("frames (periodic)", Xml(*p), straddle, 1e-8, {}, false);
+        failed += Compare("frames (periodic)", Xml(*p), straddle, 1e-8, {},
+                          false, solute_xml);
     }
 
-    // 坐标轴原子非法（ZThenX 缺 x 原子）时初始化即报错；full System 保持合法，
-    // 只检验 ModAmoeba 自身对 solute 参数的校验
+    // 4. 初始化校验：full System 保持合法，只检验 ModAmoeba 自身对 solute
+    //    参数与溶质 Context 的校验
     {
         using M = AmoebaMultipoleForce;
         std::unique_ptr<System> s(
             BuildSmall({{M::ZOnly, 1, -1, -1}, {M::NoAxisType, -1, -1, -1}}));
         Sanitize(*s, false);
         const std::string xml = Xml(*s);
-        for (const auto &platform : platforms) {
-            auto full = FromXml(xml);
-            auto solute = FromXml(xml);
-            auto &mp = Multipole(*solute);
-            double q, thole, damp, pol;
-            std::vector<double> d, qq;
-            int ax, az, axx, ay;
-            mp.getMultipoleParameters(0, q, d, qq, ax, az, axx, ay, thole, damp,
-                                      pol);
-            mp.setMultipoleParameters(0, q, d, qq, M::ZThenX, az, -1, ay, thole,
-                                      damp, pol);
-            auto *mod = new Modify::ModAmoeba();
-            mod->setSoluteToFull({0, 1});
-            mod->setNonbondedI({0});
-            mod->setNonbondedJ({1});
-            mod->setSoluteSystem(std::move(solute));
-            full->addForce(mod);
-            bool rejected = false;
-            try {
-                VerletIntegrator integ(0.001);
-                Context ctx(*full, integ,
-                            Platform::getPlatformByName(platform.name),
-                            platform.properties);
-            } catch (const OpenMMException &e) {
-                rejected = std::string(e.what()).find("x-axis atom") !=
-                           std::string::npos;
-            }
-            const std::string label =
-                platform.name +
-                (platform.properties.empty()
-                     ? ""
-                     : "/" + platform.properties.at("Precision"));
-            std::printf("%-22s %-11s %s\n", "invalid axis atom", label.c_str(),
-                        rejected ? "PASS" : "FAIL");
-            failed += rejected ? 0 : 1;
-        }
+        const auto context_of = [](const std::string &x) {
+            return [x](System &, Modify::ModAmoeba &mod,
+                       const PlatformCase &platform) {
+                mod.setSoluteContext(MakeSoluteContext(x, platform));
+            };
+        };
+
+        // 坐标轴原子非法（ZThenX 缺 x 原子）
+        failed += ExpectRejected(
+            "invalid axis atom", xml, "x-axis atom",
+            [&](System &solute, Modify::ModAmoeba &mod,
+                const PlatformCase &platform) {
+                auto &mp = Multipole(solute);
+                double q, thole, damp, pol;
+                std::vector<double> d, qq;
+                int ax, az, axx, ay;
+                mp.getMultipoleParameters(0, q, d, qq, ax, az, axx, ay, thole,
+                                          damp, pol);
+                mp.setMultipoleParameters(0, q, d, qq, M::ZThenX, az, -1, ay,
+                                          thole, damp, pol);
+                context_of(xml)(solute, mod, platform);
+            });
+
+        // 未设置溶质 Context
+        failed += ExpectRejected(
+            "no solute context", xml, "solute Context",
+            [](System &, Modify::ModAmoeba &, const PlatformCase &) {});
+
+        // 溶质 Context 与 setSoluteSystem 的粒子数不一致
+        std::unique_ptr<System> three(
+            BuildSmall({{M::NoAxisType, -1, -1, -1},
+                        {M::NoAxisType, -1, -1, -1},
+                        {M::NoAxisType, -1, -1, -1}}));
+        Sanitize(*three, false);
+        failed +=
+            ExpectRejected("solute context size", xml, "particle counts differ",
+                           context_of(Xml(*three)));
+
+        // 溶质 Context 不是 mutual 极化
+        std::unique_ptr<System> direct(
+            BuildSmall({{M::ZOnly, 1, -1, -1}, {M::NoAxisType, -1, -1, -1}}));
+        Sanitize(*direct, false);
+        Multipole(*direct).setPolarizationType(AmoebaMultipoleForce::Direct);
+        failed +=
+            ExpectRejected("solute context direct", xml, "mutual polarization",
+                           context_of(Xml(*direct)));
     }
 
-    // 3. run01 前 252 个原子
+    // 5. run01 前 252 个原子
     if (!run01.empty()) {
         std::ifstream sys_in(run01 + "/inucleic.xml");
         std::unique_ptr<System> s(XmlSerializer::deserialize<System>(sys_in));

@@ -43,6 +43,7 @@ auto Modify::CudaModMLPKernel::execute(OpenMM::ContextImpl &context,
                                        bool includeForces, bool includeEnergy,
                                        int) -> double {
     (void)context;
+    cu->setAsCurrent();
     transfer.gather(*cu, atom_map, device_positions, N);
     device_positions.download(packed_positions);
     for (std::size_t i = 0; i < N; ++i) {

@@ -11,7 +11,7 @@
 
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/Context.h>
-#include <openmm/OpenMMException.h>
+#include <openmm/State.h>
 #include <openmm/internal/ContextImpl.h>
 
 namespace {
@@ -49,27 +49,6 @@ auto GetAmoebaDefines(const Modify::amoeba::VdwSettings &vdw)
     return defines;
 }
 
-// execute 期间若被 getInducedDipoles() 递归调用则报错，而不是静默地
-// 在被清空的力缓冲上重复累加
-class ReentryGuard {
-  public:
-    explicit ReentryGuard(bool &flag) : flag(flag) {
-        if (flag) {
-            throw OpenMM::OpenMMException(
-                "ModAmoeba: re-entered while reading induced dipoles; "
-                "AmoebaMultipoleForce must be evaluated before ModAmoeba "
-                "for the current positions");
-        }
-        flag = true;
-    }
-    ~ReentryGuard() { flag = false; }
-    ReentryGuard(const ReentryGuard &) = delete;
-    auto operator=(const ReentryGuard &) -> ReentryGuard & = delete;
-
-  private:
-    bool &flag;
-};
-
 } // namespace
 
 auto Modify::CudaModAmoebaKernel::compileKernels(const amoeba::VdwSettings &vdw)
@@ -86,22 +65,41 @@ auto Modify::CudaModAmoebaKernel::compileKernels(const amoeba::VdwSettings &vdw)
 auto Modify::CudaModAmoebaKernel::execute(OpenMM::ContextImpl &context,
                                           bool includeForces,
                                           bool includeEnergy, int) -> double {
-    // 递归调用来自 getInducedDipoles() 内的 calcForcesAndEnergy(false, false)，
-    // 须在下面的提前返回之前检查
-    const ReentryGuard guard(in_execute);
-    if (N == 0 || num_pairs == 0 || (!includeForces && !includeEnergy)) {
-        return 0.0;
-    }
-    // ModAmoeba 挂在 full System 上，所在 Context 即 full Context
-    full_multipole->getInducedDipoles(context.getOwner(), full_induced_dipoles);
-    for (std::size_t i = 0; i < solute_to_full.size(); ++i) {
-        const auto &dipole = full_induced_dipoles[solute_to_full[i]];
-        induced_host[3 * i] = dipole[0];
-        induced_host[3 * i + 1] = dipole[1];
-        induced_host[3 * i + 2] = dipole[2];
-    }
-    induced_dipoles.upload(induced_host, true);
+    cu->setAsCurrent();
+    if (!includeForces && !includeEnergy) { return 0.0; }
 
+    // 溶质扣除：-E_sol、-F_sol，溶质 Context 自己做 SCF
+    solute.setPositions(context, atom_map, *solute_context);
+    const OpenMM::State solute_state =
+        solute_context->getState(OpenMM::State::Energy | OpenMM::State::Forces);
+    const double solute_energy = solute_state.getPotentialEnergy();
+    if (num_pairs > 0) {
+        solute_multipole->getInducedDipoles(*solute_context,
+                                            solute_induced_dipoles);
+    }
+
+    // 溶质 Context 可能切换了当前 CUDA Context
+    cu->setAsCurrent();
+    if (includeForces) {
+        solute.addForces(atom_map, solute_state.getForces(), -1.0);
+    }
+    if (num_pairs > 0) {
+        for (int i = 0; i < N; ++i) {
+            const auto &dipole = solute_induced_dipoles[i];
+            induced_host[3 * i] = dipole[0];
+            induced_host[3 * i + 1] = dipole[1];
+            induced_host[3 * i + 2] = dipole[2];
+        }
+        induced_dipoles.upload(induced_host, true);
+        computePairs(includeForces, includeEnergy);
+    }
+    // E_LR 已累加到能量缓冲
+    return includeEnergy ? -solute_energy : 0.0;
+}
+
+// 片段间修正：E_LR、F_LR，诱导偶极固定为 mu_sol
+auto Modify::CudaModAmoebaKernel::computePairs(bool includeForces,
+                                               bool includeEnergy) -> void {
     auto &cell_offsets = atom_map.updateCellOffsets();
     auto box = GetCudaBoxVectors(*cu);
 
@@ -166,5 +164,4 @@ auto Modify::CudaModAmoebaKernel::execute(OpenMM::ContextImpl &context,
                                &padded_num_atoms};
         cu->executeKernel(map_torque_kernel, torque_args, N, thread_block_size);
     }
-    return 0.0;
 }

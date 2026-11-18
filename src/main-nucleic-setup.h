@@ -27,6 +27,18 @@
 
 namespace main_setup {
 
+namespace detail {
+template <typename ForceType>
+auto HasForce(const OpenMM::System &system) -> bool {
+    for (int i = 0; i < system.getNumForces(); ++i) {
+        if (dynamic_cast<const ForceType *>(&system.getForce(i)) != nullptr) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace detail
+
 inline auto CreateSoluteContext(PreparedContext &solute, const CliOptions &opt,
                                 const OpenMM::State &full_state,
                                 const std::vector<int> &solute_to_full)
@@ -71,43 +83,50 @@ inline void AddModMM(OpenMM::System &full_system,
     full_system.addForce(mod_mm);
 }
 
+// Amber 入口：扣除项由 ModMM 计算，这里只添加 ModNonbonded 长程项
 inline void AddLongRangeForce(OpenMM::System &full_system,
                               std::unique_ptr<OpenMM::System> long_range_system,
                               const std::vector<int> &solute_to_full,
                               const NucleicFragment &fragment) {
-    bool has_nonbonded = false;
-    bool has_amoeba_multipole = false;
-    bool has_amoeba_vdw = false;
-    for (int i = 0; i < long_range_system->getNumForces(); ++i) {
-        const auto &force = long_range_system->getForce(i);
-        has_nonbonded = has_nonbonded ||
-                        dynamic_cast<const OpenMM::NonbondedForce *>(&force);
-        has_amoeba_multipole =
-            has_amoeba_multipole ||
-            dynamic_cast<const OpenMM::AmoebaMultipoleForce *>(&force);
-        has_amoeba_vdw = has_amoeba_vdw ||
-                         dynamic_cast<const OpenMM::AmoebaVdwForce *>(&force);
-    }
-
-    auto configure = [&](auto &force) {
-        force.setSoluteToFull(solute_to_full);
-        force.setNonbondedI(fragment.nb_i);
-        force.setNonbondedJ(fragment.nb_j);
-        force.setSoluteSystem(std::move(long_range_system));
-    };
-    // 截断与计算方式取自 long-range System 中的 Force，不再读 inp
-    if (has_amoeba_multipole && has_amoeba_vdw) {
-        auto *mod_amoeba = new Modify::ModAmoeba();
-        configure(*mod_amoeba);
-        full_system.addForce(mod_amoeba);
-    } else if (has_nonbonded) {
-        auto *mod_nonbonded = new Modify::ModNonbonded();
-        configure(*mod_nonbonded);
-        full_system.addForce(mod_nonbonded);
-    } else {
+    const bool has_nonbonded =
+        detail::HasForce<OpenMM::NonbondedForce>(*long_range_system);
+    if (!has_nonbonded) {
         throw std::runtime_error(
-            "ERROR: --solute-system has no supported nonbonded forces");
+            "ERROR: --solute-system has no NonbondedForce; AMOEBA long-range "
+            "System requires main-nucleic-amoeba");
     }
+    // 截断与计算方式取自 long-range System 中的 Force，不再读 inp
+    auto *mod_nonbonded = new Modify::ModNonbonded();
+    mod_nonbonded->setSoluteToFull(solute_to_full);
+    mod_nonbonded->setNonbondedI(fragment.nb_i);
+    mod_nonbonded->setNonbondedJ(fragment.nb_j);
+    mod_nonbonded->setSoluteSystem(std::move(long_range_system));
+    full_system.addForce(mod_nonbonded);
+}
+
+// AMOEBA 入口：ModAmoeba 同时负责溶质扣除（溶质 Context）与片段间长程项，
+// 不再添加 ModMM。long_range 为 false 时不设原子对，只做扣除
+inline void AddModAmoeba(OpenMM::System &full_system,
+                         std::unique_ptr<OpenMM::System> long_range_system,
+                         const std::shared_ptr<OpenMM::Context> &solute_context,
+                         const std::vector<int> &solute_to_full,
+                         const NucleicFragment &fragment, bool long_range) {
+    if (!detail::HasForce<OpenMM::AmoebaMultipoleForce>(*long_range_system) ||
+        !detail::HasForce<OpenMM::AmoebaVdwForce>(*long_range_system)) {
+        throw std::runtime_error(
+            "ERROR: --solute-system needs AmoebaMultipoleForce and "
+            "AmoebaVdwForce");
+    }
+    // vdW 截断与计算方式取自 long-range System 中的 Force，不再读 inp
+    auto *mod_amoeba = new Modify::ModAmoeba();
+    mod_amoeba->setSoluteToFull(solute_to_full);
+    if (long_range) {
+        mod_amoeba->setNonbondedI(fragment.nb_i);
+        mod_amoeba->setNonbondedJ(fragment.nb_j);
+    }
+    mod_amoeba->setSoluteSystem(std::move(long_range_system));
+    mod_amoeba->setSoluteContext(solute_context);
+    full_system.addForce(mod_amoeba);
 }
 
 inline void AddModMLP(OpenMM::System &full_system,

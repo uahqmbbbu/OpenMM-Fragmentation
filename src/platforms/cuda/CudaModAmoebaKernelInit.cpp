@@ -3,8 +3,6 @@
 
 #include <algorithm>
 
-#include <openmm/OpenMMException.h>
-
 namespace {
 
 auto UploadParameters(OpenMM::CudaContext &cu,
@@ -84,24 +82,13 @@ auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
     cu->setAsCurrent();
     const auto setup = amoeba::LoadSetup(system, force);
 
-    // 诱导偶极经 getInducedDipoles() 读取：若本步 AmoebaMultipoleForce
-    // 尚未执行，CUDA 平台会在本 Kernel 内递归调用 calcForcesAndEnergy
-    int own_index = -1;
-    for (int i = 0; i < system.getNumForces(); ++i) {
-        if (&system.getForce(i) == &force) { own_index = i; }
-    }
-    if (own_index >= 0 && own_index < setup.full_multipole_index) {
-        throw OpenMM::OpenMMException(
-            "ModAmoeba: on CUDA, ModAmoeba must be added to the System after "
-            "AmoebaMultipoleForce");
-    }
-
     N = setup.N;
     num_pairs = static_cast<int>(setup.pairs.size());
-    solute_to_full = setup.solute_to_full;
-    full_multipole = setup.full_multipole;
+    solute_context = setup.solute_context;
+    solute_multipole = setup.solute_multipole;
 
-    atom_map.initialize(*cu, solute_to_full);
+    atom_map.initialize(*cu, setup.solute_to_full);
+    solute.initialize(*cu, N);
     UploadParameters(*cu, setup, site_axes, local_multipoles, site_damping,
                      vdw_parent, vdw_reduction);
     UploadPairs(*cu, setup, pair_indices, pair_vdw);

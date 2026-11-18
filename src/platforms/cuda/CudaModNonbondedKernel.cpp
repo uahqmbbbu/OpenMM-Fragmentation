@@ -156,6 +156,7 @@ auto Modify::CudaModNonbondedKernel::execute(OpenMM::ContextImpl &context,
                                              bool includeEnergy, int)
     -> double {
     (void)context;
+    cu->setAsCurrent();
 
     if (num_pairs == 0 || (!includeForces && !includeEnergy)) { return 0.0; }
 
