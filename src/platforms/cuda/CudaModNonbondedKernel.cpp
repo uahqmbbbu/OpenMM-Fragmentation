@@ -118,8 +118,7 @@ auto Modify::CudaModNonbondedKernel::initialize(const OpenMM::System &system,
     buildAmberMatrix();
 
     module =
-        cu->createModule(GetCudaModifyCommonSource() + GetPairKernelSource(),
-                         GetCudaPrecisionDefines(*cu));
+        cu->createModule(GetCudaModifyCommonSource() + GetPairKernelSource());
     pair_kernel = cu->getKernel(module, "computeModNonbondedPairs");
 }
 

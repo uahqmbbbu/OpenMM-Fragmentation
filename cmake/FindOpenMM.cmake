@@ -48,7 +48,7 @@ find_package_handle_standard_args(OpenMM DEFAULT_MSG
 )
 
 if(OpenMM_FOUND)
-    set(OpenMM_VERSION 8.4.0)
+    set(OpenMM_VERSION 8.2.0)
 
     # IMPORTED target
     add_library(OpenMM::OpenMM UNKNOWN IMPORTED)

@@ -40,10 +40,11 @@ auto Modify::ReferenceModAmoebaKernel::addVdwForce(int particle,
 }
 
 auto Modify::ReferenceModAmoebaKernel::computeInteractions() -> void {
-    updateSites();
     energy = 0.0;
     std::ranges::fill(forces, OpenMM::Vec3());
     std::ranges::fill(torques, OpenMM::Vec3());
+
+    updateSites();
 
     for (const auto &pair : pairs) {
         const int i = pair.i;

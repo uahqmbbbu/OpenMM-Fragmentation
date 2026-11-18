@@ -15,18 +15,6 @@ auto Modify::GetCudaContext(OpenMM::ContextImpl &context)
     return *data.contexts[0];
 }
 
-auto Modify::GetCudaPrecisionDefines(const OpenMM::CudaContext &context)
-    -> std::map<std::string, std::string> {
-    std::map<std::string, std::string> defines;
-    if (context.getUseDoublePrecision()) {
-        defines["USE_DOUBLE_PRECISION"] = "1";
-    }
-    if (context.getUseMixedPrecision()) {
-        defines["USE_MIXED_PRECISION"] = "1";
-    }
-    return defines;
-}
-
 auto Modify::GetCudaBoxVectors(const OpenMM::CudaContext &context)
     -> CudaBoxVectors {
     OpenMM::Vec3 a;
@@ -39,21 +27,10 @@ auto Modify::GetCudaBoxVectors(const OpenMM::CudaContext &context)
 }
 
 auto Modify::GetCudaModifyCommonSource() -> std::string {
+    // createModule 已在源码前定义 real/real4/mixed 与 USE_DOUBLE_PRECISION、
+    // USE_MIXED_PRECISION。OpenMM 的 realToFixedPoint 参数为 real，mixed 下
+    // 会先截断成 float，这里的力按 double 累加，故另写 double 版本
     return R"CUDA(
-#ifdef USE_DOUBLE_PRECISION
-typedef double real;
-typedef double mixed;
-typedef double4 real4;
-#else
-typedef float real;
-#ifdef USE_MIXED_PRECISION
-typedef double mixed;
-#else
-typedef float mixed;
-#endif
-typedef float4 real4;
-#endif
-
 __device__ inline unsigned long long modifyRealToFixedPoint(double value) {
     return static_cast<unsigned long long>(
         static_cast<long long>(value * 4294967296.0));

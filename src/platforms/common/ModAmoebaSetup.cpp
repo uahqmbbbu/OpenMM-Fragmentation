@@ -1,4 +1,4 @@
-#include "ReferenceModAmoebaKernel.h"
+#include "ModAmoebaSetup.h"
 
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/AmoebaVdwForce.h>
@@ -6,6 +6,7 @@
 #include <openmm/internal/AmoebaVdwForceImpl.h>
 
 #include <algorithm>
+#include <iostream>
 #include <utility>
 
 namespace {
@@ -25,13 +26,15 @@ void GetVdwParticleParameters(const OpenMM::AmoebaVdwForce &vdw, long,
                               Args &...args) {
     vdw.getParticleParameters(args...);
 }
-} // namespace
 
-auto Modify::ReferenceModAmoebaKernel::extractParameters(
-    const OpenMM::System &solute_system) -> void {
+auto ExtractParameters(Modify::amoeba::Setup &setup,
+                       const OpenMM::System &solute_system,
+                       const Modify::ModAmoeba &force) -> void {
+    using namespace Modify::amoeba;
+    const int N = setup.N;
     const auto *multipole =
-        amoeba::FindForce<OpenMM::AmoebaMultipoleForce>(solute_system);
-    const auto *vdw = amoeba::FindForce<OpenMM::AmoebaVdwForce>(solute_system);
+        FindForce<OpenMM::AmoebaMultipoleForce>(solute_system);
+    const auto *vdw = FindForce<OpenMM::AmoebaVdwForce>(solute_system);
     if (multipole == nullptr || vdw == nullptr) {
         throw OpenMM::OpenMMException("ModAmoeba: Multipole and Vdw forces are "
                                       "required in solute System");
@@ -49,6 +52,8 @@ auto Modify::ReferenceModAmoebaKernel::extractParameters(
             "ModAmoeba: alchemical vdW is not supported");
     }
 
+    auto &multipole_sites = setup.multipole_sites;
+    auto &vdw_sites = setup.vdw_sites;
     multipole_sites.resize(N);
     vdw_sites.resize(N);
     for (int i = 0; i < N; ++i) {
@@ -86,12 +91,13 @@ auto Modify::ReferenceModAmoebaKernel::extractParameters(
     OpenMM::AmoebaVdwForceImpl::createParameterMatrix(
         *vdw, vdw_type, sigma_matrix, epsilon_matrix);
 
-    const auto &nb_i = mod_amoeba->getNonbondedI();
-    const auto &nb_j = mod_amoeba->getNonbondedJ();
+    const auto &nb_i = force.getNonbondedI();
+    const auto &nb_j = force.getNonbondedJ();
     if (nb_i.size() != nb_j.size()) {
         throw OpenMM::OpenMMException(
             "ModAmoeba: nonbonded pair lists differ in length");
     }
+    auto &pairs = setup.pairs;
     pairs.resize(nb_i.size());
     for (std::size_t k = 0; k < nb_i.size(); ++k) {
         const int i = nb_i[k];
@@ -105,4 +111,60 @@ auto Modify::ReferenceModAmoebaKernel::extractParameters(
                     .sigma = sigma_matrix[vdw_type[i]][vdw_type[j]],
                     .epsilon = epsilon_matrix[vdw_type[i]][vdw_type[j]]};
     }
+}
+} // namespace
+
+auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
+                               const ModAmoeba &force) -> Setup {
+    Setup setup;
+    setup.solute_to_full = force.getSoluteToFull();
+    const auto &solute_system = force.getSoluteSystem();
+
+    setup.N = solute_system.getNumParticles();
+    if (static_cast<int>(setup.solute_to_full.size()) != setup.N) {
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: solute mapping does not match solute System");
+    }
+    for (const int full_index : setup.solute_to_full) {
+        if (full_index < 0 || full_index >= system.getNumParticles()) {
+            throw OpenMM::OpenMMException(
+                "ModAmoeba: solute-to-full index is out of range");
+        }
+    }
+
+    // getInducedDipoles() 是非 const 接口，但只读取 Context 中的结果
+    for (int i = 0; i < system.getNumForces(); ++i) {
+        if (const auto *multipole =
+                dynamic_cast<const OpenMM::AmoebaMultipoleForce *>(
+                    &system.getForce(i))) {
+            setup.full_multipole =
+                const_cast<OpenMM::AmoebaMultipoleForce *>(multipole);
+            setup.full_multipole_index = i;
+            break;
+        }
+    }
+    if (setup.full_multipole == nullptr) {
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: no AmoebaMultipoleForce found in full System");
+    }
+    if (setup.full_multipole->getPolarizationType() !=
+        OpenMM::AmoebaMultipoleForce::Mutual) {
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: full System must use mutual polarization");
+    }
+
+    const double cutoff = force.getCutoff();
+    const double vdw_cutoff = force.getVdwCutoff();
+    if (cutoff <= 0.0 || vdw_cutoff <= 0.0) {
+        throw OpenMM::OpenMMException("ModAmoeba: cutoff must be positive");
+    }
+    if (cutoff < 0.8 || vdw_cutoff < 0.8) {
+        std::cerr << "ModAmoeba: warning: cutoff below 0.8 nm may be too small "
+                  << "(Coulomb: " << cutoff << " nm, vdW: " << vdw_cutoff
+                  << " nm)" << std::endl;
+    }
+    setup.vdw_cutoff_sq = vdw_cutoff * vdw_cutoff;
+
+    ExtractParameters(setup, solute_system, force);
+    return setup;
 }

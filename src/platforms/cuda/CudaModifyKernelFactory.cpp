@@ -1,6 +1,7 @@
 #include <string>
 #include <utility>
 
+#include "CudaModAmoebaKernel.h"
 #include "CudaModMLPKernel.h"
 #include "CudaModMMKernel.h"
 #include "CudaModNonbondedKernel.h"
@@ -23,6 +24,9 @@ extern "C" void registerCudaModifyKernelFactories() {
             platform.registerKernelFactory(
                 Modify::ModNonbondedKernel::Name(),
                 new OpenMM::CudaModifyKernelFactory());
+            platform.registerKernelFactory(
+                Modify::ModAmoebaKernel::Name(),
+                new OpenMM::CudaModifyKernelFactory());
         }
     }
 }
@@ -39,6 +43,10 @@ auto OpenMM::CudaModifyKernelFactory::createKernelImpl(
     if (name == Modify::ModNonbondedKernel::Name()) {
         return new Modify::CudaModNonbondedKernel(std::move(name), platform,
                                                   context);
+    }
+    if (name == Modify::ModAmoebaKernel::Name()) {
+        return new Modify::CudaModAmoebaKernel(std::move(name), platform,
+                                               context);
     }
     throw OpenMMException("Tried to create kernel with illegal kernel name '" +
                           name + "'");

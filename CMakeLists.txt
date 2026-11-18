@@ -56,7 +56,7 @@ if(BUILD_MAIN)
         src/platforms/reference/ReferenceModNonbondedKernel.cpp
         src/platforms/reference/ReferenceModNonbondedKernelInit.cpp
         src/platforms/reference/ReferenceModAmoebaKernel.cpp
-        src/platforms/reference/ReferenceModAmoebaKernelInit.cpp
+        src/platforms/common/ModAmoebaSetup.cpp
         src/platforms/reference/ReferenceModAmoebaKernelCompute.cpp
         src/platforms/reference/ReferenceModAmoebaLocalFrame.cpp
         src/platforms/reference/ReferenceModAmoebaElectrostatic.cpp
@@ -72,6 +72,9 @@ if(BUILD_MAIN)
             src/platforms/cuda/CudaModMLPKernel.cpp
             src/platforms/cuda/CudaModNonbondedKernel.cpp
             src/platforms/cuda/CudaModNonbondedKernelInit.cpp
+            src/platforms/cuda/CudaModAmoebaKernel.cpp
+            src/platforms/cuda/CudaModAmoebaKernelInit.cpp
+            src/platforms/cuda/CudaModAmoebaSources.cpp
             src/platforms/cuda/CudaModifyKernelFactory.cpp)
         target_include_directories(modifyforce_cuda PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/src/openmmapi/include

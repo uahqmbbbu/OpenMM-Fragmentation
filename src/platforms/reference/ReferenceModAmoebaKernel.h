@@ -54,9 +54,6 @@ class ReferenceModAmoebaKernel : public ModAmoebaKernel {
     double energy{0.0};
     std::vector<OpenMM::Vec3> forces;
 
-    // Init
-    auto extractParameters(const OpenMM::System &solute_system) -> void;
-
     // Compute
     auto computeInteractions() -> void;
     auto updateSites() -> void;

@@ -1,6 +1,7 @@
 #include "ReferenceModAmoebaKernel.h"
+#include "platforms/common/ModAmoebaSetup.h"
 
-#include <iostream>
+#include <utility>
 
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/Context.h>
@@ -12,45 +13,14 @@ auto Modify::ReferenceModAmoebaKernel::initialize(const OpenMM::System &system,
                                                   const ModAmoeba &force)
     -> void {
     mod_amoeba = &force;
-    solute_to_full = force.getSoluteToFull();
-    const auto &solute_system = force.getSoluteSystem();
-
-    N = solute_system.getNumParticles();
-    if (static_cast<int>(solute_to_full.size()) != N) {
-        throw OpenMM::OpenMMException(
-            "ModAmoeba: solute mapping does not match solute System");
-    }
-    for (const int full_index : solute_to_full) {
-        if (full_index < 0 || full_index >= system.getNumParticles()) {
-            throw OpenMM::OpenMMException(
-                "ModAmoeba: solute-to-full index is out of range");
-        }
-    }
-
-    // getInducedDipoles() 是非 const 接口，但只读取 Context 中的结果
-    full_multipole = const_cast<OpenMM::AmoebaMultipoleForce *>(
-        amoeba::FindForce<OpenMM::AmoebaMultipoleForce>(system));
-    if (full_multipole == nullptr) {
-        throw OpenMM::OpenMMException(
-            "ModAmoeba: no AmoebaMultipoleForce found in full System");
-    }
-    if (full_multipole->getPolarizationType() !=
-        OpenMM::AmoebaMultipoleForce::Mutual) {
-        throw OpenMM::OpenMMException(
-            "ModAmoeba: full System must use mutual polarization");
-    }
-
-    const double cutoff = force.getCutoff();
-    const double vdw_cutoff = force.getVdwCutoff();
-    if (cutoff <= 0.0 || vdw_cutoff <= 0.0) {
-        throw OpenMM::OpenMMException("ModAmoeba: cutoff must be positive");
-    }
-    if (cutoff < 0.8 || vdw_cutoff < 0.8) {
-        std::cerr << "ModAmoeba: warning: cutoff below 0.8 nm may be too small "
-                  << "(Coulomb: " << cutoff << " nm, vdW: " << vdw_cutoff
-                  << " nm)" << std::endl;
-    }
-    vdw_cutoff_sq = vdw_cutoff * vdw_cutoff;
+    auto setup = amoeba::LoadSetup(system, force);
+    N = setup.N;
+    solute_to_full = std::move(setup.solute_to_full);
+    full_multipole = setup.full_multipole;
+    vdw_cutoff_sq = setup.vdw_cutoff_sq;
+    multipole_sites = std::move(setup.multipole_sites);
+    vdw_sites = std::move(setup.vdw_sites);
+    pairs = std::move(setup.pairs);
 
     solute_positions.resize(N);
     solute_induced_dipoles.resize(N);
@@ -58,8 +28,6 @@ auto Modify::ReferenceModAmoebaKernel::initialize(const OpenMM::System &system,
     vdw_positions.resize(N);
     torques.resize(N);
     forces.resize(N);
-
-    extractParameters(solute_system);
 }
 
 auto Modify::ReferenceModAmoebaKernel::execute(OpenMM::ContextImpl &context,
