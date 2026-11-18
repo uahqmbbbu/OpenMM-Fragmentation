@@ -26,8 +26,10 @@ BUILD_JOBS=2 ./compile.sh symmetrix 提高并发。
 CUDAToolkit_ROOT=/path/to/cuda ./compile.sh main
 
 将 full/solute 平台参数改为 -p CUDA Reference，并用 --cuda 0 -1 指定设备即可。
-当前自定义 Kernel 支持单 CUDA Context。ModAmoeba 的 multipole 静电不截断，
-输入中的 cutoff 只作为 vdwcutoff 的默认值；CUDA 上 ModAmoeba 须与
+当前自定义 Kernel 支持单 CUDA Context。ModNonbonded/ModAmoeba 的截断与计算形式
+取自 long-range System 中的 NonbondedForce/AmoebaVdwForce（截断、切换函数、
+reaction field、vdW 势函数与 taper），与 OpenMM 一致，main 不再读 inp 的
+cutoff/vdwcutoff；ModAmoeba 的 multipole 静电不截断。CUDA 上 ModAmoeba 须与
 AmoebaMultipoleForce 在同一次求值中计算，新坐标下单独求 ModAmoeba 所在的
 force group 会报错。
 
@@ -97,8 +99,8 @@ main-nucleic \
     --md -t traj.dcd -r restart.xml
 
 实验性的 AMOEBA long-range 使用独立入口 `main-nucleic-amoeba`：
-将 `--solute-system` 改为 `long-range-amoeba.xml`，Full 与 Nucleic 平台均使用
-Reference。该入口从 Full Context 读取当前坐标下已 SCF 的诱导偶极，用于固定偶极
+将 `--solute-system` 改为 `long-range-amoeba.xml`，Full 平台可用 Reference 或
+CUDA（CUDA 的限制见上文）。该入口从 Full Context 读取当前坐标下已 SCF 的诱导偶极，用于固定偶极
 LongRange；Nucleic 减项仍由独立 Context 计算。Full System 必须使用 mutual polarization。
 
 纯力场模拟使用 main-mm，只需完整 System，不创建溶质 Context，也不添加任何

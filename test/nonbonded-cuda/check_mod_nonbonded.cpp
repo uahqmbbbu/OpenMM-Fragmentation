@@ -118,7 +118,6 @@ auto BuildFull() -> FullSystem {
     mod_nb->setNonbondedI(nb_i);
     mod_nb->setNonbondedJ(nb_j);
     mod_nb->setSoluteSystem(BuildSolute());
-    mod_nb->setCutoff(1.0);
     mod_nb->setForceGroup(1);
     s->addForce(mod_nb);
 

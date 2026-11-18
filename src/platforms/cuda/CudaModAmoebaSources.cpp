@@ -3,7 +3,7 @@
 //   amoebaRotateToLabFrame     ← RotateToLabFrame
 //   modAmoebaMapTorque         ← MapTorqueToForces
 //   amoebaComputeMultipolePair ← ComputeMultipolePair
-//   amoebaComputeBuffered147   ← ComputeBuffered147
+//   amoebaComputeVdw           ← ComputeVdwPair
 // 编译时需要先拼接 GetCudaModifyCommonSource()（real/mixed/real4 与定点转换），
 // 并由主机端定义 AMOEBA_* 宏（坐标轴类型编号与库仑常数）。
 //
@@ -374,17 +374,30 @@ extern "C" __global__ void modAmoebaMapTorque(
 
 auto GetVdwSource() -> std::string {
     return R"CUDA(
-// AMOEBA buffered 14-7：delta = 0.07，gamma = 0.12；
-// r_ij = r_i - r_j（缩减位点坐标），返回作用在 i 上的力，超出截断返回零
-__device__ real amoebaComputeBuffered147(avec3 r_ij, real epsilon, real sigma,
-                                         real cutoff_sq, avec3 &force_i) {
-    const real one_plus_delta_7 = (real) (1.07*1.07*1.07*1.07*1.07*1.07*1.07);
+// 单对 vdW，移植自 AmoebaReferenceVdwForce::calculatePairIxn；
+// r_ij = r_i - r_j（缩减位点坐标），返回作用在 i 上的力。
+// 势函数与截断方式由 AmoebaVdwForce 决定，见 ModAmoebaSetup.h：
+//   AMOEBA_VDW_LENNARD_JONES：4ε((σ/r)^12 - (σ/r)^6)，否则 buffered 14-7
+//   AMOEBA_VDW_TAPER：r > cutoff 为零，r > taper cutoff 时乘以 taper
+__device__ real amoebaComputeVdw(avec3 r_ij, real epsilon, real sigma,
+                                 avec3 &force_i) {
     force_i = av(0, 0, 0);
     const real r2 = dot(r_ij, r_ij);
-    if (r2 > cutoff_sq)
+#ifdef AMOEBA_VDW_TAPER
+    if (r2 > (real) AMOEBA_VDW_CUTOFF_SQ)
         return 0;
+#endif
     const real r = sqrt(r2);
 
+#ifdef AMOEBA_VDW_LENNARD_JONES
+    const real pp1 = sigma / r;
+    const real pp2 = pp1 * pp1;
+    const real pp6 = pp2 * pp2 * pp2;
+    const real pp12 = pp6 * pp6;
+    real energy = 4 * epsilon * (pp12 - pp6);
+    real dEdR = -24 * epsilon * (2 * pp12 - pp6) / r;
+#else
+    const real one_plus_delta_7 = (real) (1.07*1.07*1.07*1.07*1.07*1.07*1.07);
     const real rho = r / sigma;
     const real rho2 = rho * rho;
     const real rho6 = rho2 * rho2 * rho2;
@@ -397,10 +410,24 @@ __device__ real amoebaComputeBuffered147(avec3 r_ij, real epsilon, real sigma,
     const real t2 = (real) 1.12 / (rho7 + (real) 0.12);
     const real dt1 = -7 * t1 / rho_plus;
     const real dt2 = -7 * t2 * rho6 / (rho7 + (real) 0.12);
+    real energy = epsilon * t1 * (t2 - 2);
+    real dEdR = epsilon * (dt1 * (t2 - 2) + t1 * dt2) / sigma;
+#endif
 
-    const real force_scale = -epsilon * rho * (dt1 * (t2 - 2) + t1 * dt2);
-    force_i = r_ij * (force_scale / r2);
-    return epsilon * t1 * (t2 - 2);
+#ifdef AMOEBA_VDW_TAPER
+    if (r > (real) AMOEBA_VDW_TAPER_CUTOFF) {
+        const real c3 = (real) AMOEBA_VDW_C3;
+        const real c4 = (real) AMOEBA_VDW_C4;
+        const real c5 = (real) AMOEBA_VDW_C5;
+        const real d = r - (real) AMOEBA_VDW_TAPER_CUTOFF;
+        const real taper = 1 + d * d * d * (c3 + d * (c4 + d * c5));
+        const real dtaper = d * d * (3 * c3 + d * (4 * c4 + d * 5 * c5));
+        dEdR = energy * dtaper + dEdR * taper;
+        energy *= taper;
+    }
+#endif
+    force_i = r_ij * (-dEdR / r);
+    return energy;
 }
 
 // vdW 力作用在缩减位点上，按杠杆关系分给原子本身和 parent
@@ -893,7 +920,7 @@ __device__ inline void amoebaAddTorque(unsigned long long *torqueBuffers,
     atomicAdd(&torqueBuffers[particle+2*numAtoms], modifyRealToFixedPoint(t.z));
 }
 
-// 每个非键对一个线程（grid-stride）：多极静电 + buffered 14-7 vdW
+// 每个非键对一个线程（grid-stride）：多极静电 + vdW
 extern "C" __global__ void modAmoebaPairs(
         unsigned long long* __restrict__ forceBuffers,
         unsigned long long* __restrict__ torqueBuffers,
@@ -908,11 +935,10 @@ extern "C" __global__ void modAmoebaPairs(
         const int* __restrict__ atomMap,
         const int2* __restrict__ pairIndices,
         const real* __restrict__ pairVdw,
-        int numPairs, int numAtoms, int paddedNumAtoms, double vdwCutoffSquared,
+        int numPairs, int numAtoms, int paddedNumAtoms,
         int includeForces, int includeEnergy) {
     const int threadIndex = blockIdx.x * blockDim.x + threadIdx.x;
     const int stride = blockDim.x * gridDim.x;
-    const real cutoffSquared = (real) vdwCutoffSquared;
     mixed threadEnergy = 0;
     for (int index = threadIndex; index < numPairs; index += stride) {
         const int2 pair = pairIndices[index];
@@ -930,9 +956,9 @@ extern "C" __global__ void modAmoebaPairs(
             force_i, torque_i, torque_j);
 
         avec3 vdw_force_i;
-        const real vdwEnergy = amoebaComputeBuffered147(
+        const real vdwEnergy = amoebaComputeVdw(
             av(vdwPositions[i]) - av(vdwPositions[j]),
-            pairVdw[2*index+1], pairVdw[2*index], cutoffSquared, vdw_force_i);
+            pairVdw[2*index+1], pairVdw[2*index], vdw_force_i);
 
         if (includeForces) {
             amoebaAddForce(forceBuffers, atomMap[i], paddedNumAtoms, force_i);

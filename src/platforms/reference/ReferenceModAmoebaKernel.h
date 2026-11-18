@@ -6,6 +6,7 @@
 
 #include "ModAmoebaKernel.h"
 #include "ReferenceModAmoebaTypes.h"
+#include "ReferenceModAmoebaVdw.h"
 
 #include <openmm/Vec3.h>
 
@@ -29,13 +30,13 @@ class ReferenceModAmoebaKernel : public ModAmoebaKernel {
                  bool includeEnergy, int groups) -> double override;
 
   private:
-    const ModAmoeba *mod_amoeba{nullptr};
     // getInducedDipoles() 不是 const 成员，只能保存非 const 指针
     OpenMM::AmoebaMultipoleForce *full_multipole{nullptr};
 
     int N{0};
     std::vector<int> solute_to_full;
-    double vdw_cutoff_sq{0.0};
+    amoeba::VdwSettings vdw_settings;
+    amoeba::VdwPotentialFunction vdw_potential{nullptr};
 
     // 初始化后不变的参数
     std::vector<amoeba::MultipoleSite> multipole_sites;

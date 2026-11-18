@@ -7,6 +7,7 @@
 #include "CudaAtomMapping.h"
 #include "CudaModifyCommon.h"
 #include "ModAmoebaKernel.h"
+#include "platforms/common/ModAmoebaSetup.h"
 
 #include <openmm/Vec3.h>
 
@@ -34,13 +35,11 @@ class CudaModAmoebaKernel : public ModAmoebaKernel {
 
   private:
     OpenMM::CudaContext *cu{nullptr};
-    const ModAmoeba *mod_amoeba{nullptr};
     OpenMM::AmoebaMultipoleForce *full_multipole{nullptr};
     bool in_execute{false};
 
     int N{0};
     int num_pairs{0};
-    double vdw_cutoff_sq{0.0};
     std::vector<int> solute_to_full;
     CudaAtomMapping atom_map;
 
@@ -67,7 +66,7 @@ class CudaModAmoebaKernel : public ModAmoebaKernel {
     CUfunction update_sites_kernel{nullptr};
     CUfunction pair_kernel{nullptr};
     CUfunction map_torque_kernel{nullptr};
-    auto compileKernels() -> void;
+    auto compileKernels(const amoeba::VdwSettings &vdw) -> void;
 };
 
 } // namespace Modify

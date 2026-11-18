@@ -22,9 +22,6 @@ class ModNonbonded : public OpenMM::Force {
     [[nodiscard]] auto getSoluteToFull() const -> const std::vector<int> &;
     auto setSoluteToFull(const std::vector<int> &solute_to_full) -> void;
 
-    [[nodiscard]] auto getCutoff() const -> double;
-    auto setCutoff(double cutoff) -> void;
-
     [[nodiscard]] auto getNonbondedI() const -> const std::vector<int> &;
     auto setNonbondedI(const std::vector<int> &nb_i) -> void;
 
@@ -36,7 +33,6 @@ class ModNonbonded : public OpenMM::Force {
 
   private:
     std::vector<int> solute_to_full;
-    double cutoff{0.0};
     std::vector<int> nb_i;
     std::vector<int> nb_j;
     std::unique_ptr<OpenMM::System> solute_system;
@@ -49,12 +45,6 @@ inline auto ModNonbonded::getSoluteToFull() const -> const std::vector<int> & {
 inline auto
 ModNonbonded::setSoluteToFull(const std::vector<int> &solute_to_full) -> void {
     this->solute_to_full = solute_to_full;
-}
-
-inline auto ModNonbonded::getCutoff() const -> double { return cutoff; }
-
-inline auto ModNonbonded::setCutoff(double cutoff) -> void {
-    this->cutoff = cutoff;
 }
 
 inline auto ModNonbonded::getNonbondedI() const -> const std::vector<int> & {

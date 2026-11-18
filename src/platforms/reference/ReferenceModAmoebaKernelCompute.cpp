@@ -58,9 +58,9 @@ auto Modify::ReferenceModAmoebaKernel::computeInteractions() -> void {
         torques[i] += multipole.torque_i;
         torques[j] += multipole.torque_j;
 
-        const auto vdw =
-            amoeba::ComputeBuffered147(vdw_positions[i] - vdw_positions[j],
-                                       pair.epsilon, pair.sigma, vdw_cutoff_sq);
+        const auto vdw = amoeba::ComputeVdwPair(
+            vdw_positions[i] - vdw_positions[j], pair.epsilon, pair.sigma,
+            vdw_potential, vdw_settings);
         energy += vdw.energy;
         addVdwForce(i, vdw.force_i);
         addVdwForce(j, vdw.force_j);

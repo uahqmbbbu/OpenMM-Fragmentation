@@ -44,7 +44,7 @@ auto main(int argc, char *argv[]) -> int {
     if (!opt.no_long_range) {
         auto long_range_system = LoadXml<OpenMM::System>(opt.solute_system);
         main_setup::AddLongRangeForce(*full.system,
-                                      std::move(long_range_system), inp,
+                                      std::move(long_range_system),
                                       prepared.solute_to_full, fragment);
     }
     if (!opt.no_mlp) {

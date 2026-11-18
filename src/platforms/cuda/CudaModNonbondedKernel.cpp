@@ -1,5 +1,8 @@
 #include <algorithm>
-#include <iostream>
+#include <iomanip>
+#include <map>
+#include <sstream>
+#include <string>
 
 #include "CudaModNonbondedKernel.h"
 
@@ -31,8 +34,7 @@ extern "C" __global__ void computeModNonbondedPairs(
         const real* __restrict__ lj2,
         const real* __restrict__ lj3,
         const real* __restrict__ lj4,
-        int numPairs, int paddedNumAtoms, double cutoffSquared,
-        int amberMethod, int includeForces, int includeEnergy,
+        int numPairs, int paddedNumAtoms, int includeForces, int includeEnergy,
         double4 boxA, double4 boxB, double4 boxC) {
     const int threadIndex = blockIdx.x * blockDim.x + threadIdx.x;
     const int stride = blockDim.x * gridDim.x;
@@ -54,29 +56,47 @@ extern "C" __global__ void computeModNonbondedPairs(
         const real r2 = rx*rx + ry*ry + rz*rz;
         const real r2inv = 1.0/r2;
         const real r6inv = r2inv*r2inv*r2inv;
-        const real cutsq = static_cast<real>(cutoffSquared);
-        const bool cutoffCoulomb = amberMethod == 1 || amberMethod == 2;
-        const bool cutoffVdw = amberMethod >= 1 && amberMethod <= 4;
 
         real energy = 0.0;
-        real fx = 0.0;
-        real fy = 0.0;
-        real fz = 0.0;
-        if (!cutoffCoulomb || r2 <= cutsq) {
+        real scale = 0.0;
+        // 计算形式由溶质 NonbondedForce 的 NonbondedMethod 决定，见
+        // ModNonbondedSetup.h；与 ReferenceModNonbondedKernel 逐项对应
+#ifdef COULOMB_REACTION_FIELD
+        if (r2 <= (real) CUTOFF_SQ) {
+            const real rInv = sqrt(r2inv);
+            energy += qq[index]*(rInv + (real) KRF*r2 - (real) CRF);
+            scale += qq[index]*(rInv - 2*(real) KRF*r2)*r2inv;
+        }
+#else
+        {
             const real coulombEnergy = qq[index]*sqrt(r2inv);
-            const real scale = coulombEnergy*r2inv;
             energy += coulombEnergy;
-            fx += scale*rx;
-            fy += scale*ry;
-            fz += scale*rz;
+            scale += coulombEnergy*r2inv;
         }
-        if (!cutoffVdw || r2 <= cutsq) {
-            energy += r6inv*(lj3[index]*r6inv-lj4[index]);
-            const real scale = r6inv*(lj1[index]*r6inv-lj2[index])*r2inv;
-            fx += scale*rx;
-            fy += scale*ry;
-            fz += scale*rz;
+#endif
+#ifdef VDW_CUTOFF
+        if (r2 <= (real) CUTOFF_SQ) {
+#else
+        {
+#endif
+            real vdwEnergy = r6inv*(lj3[index]*r6inv-lj4[index]);
+            real vdwScale = r6inv*(lj1[index]*r6inv-lj2[index])*r2inv;
+#ifdef USE_SWITCH
+            const real r = sqrt(r2);
+            if (r > (real) SWITCH_DISTANCE) {
+                const real t = (r - (real) SWITCH_DISTANCE)/(real) SWITCH_WIDTH;
+                const real s = 1 + t*t*t*(-10 + t*(15 - t*6));
+                const real ds = t*t*(-30 + t*(60 - t*30))/(real) SWITCH_WIDTH;
+                vdwScale = s*vdwScale - vdwEnergy*ds/r;
+                vdwEnergy *= s;
+            }
+#endif
+            energy += vdwEnergy;
+            scale += vdwScale;
         }
+        const real fx = scale*rx;
+        const real fy = scale*ry;
+        const real fz = scale*rz;
 
         if (includeForces) {
             modifyAddPairForce(fullI, fx, fy, fz, forceBuffers, paddedNumAtoms);
@@ -90,35 +110,44 @@ extern "C" __global__ void computeModNonbondedPairs(
 )CUDA";
 }
 
+auto ToString(double value) -> std::string {
+    std::ostringstream out;
+    out << std::setprecision(17) << value;
+    return out.str();
+}
+
+auto GetPairDefines(const Modify::amber::Setup &setup)
+    -> std::map<std::string, std::string> {
+    std::map<std::string, std::string> defines;
+    defines["CUTOFF_SQ"] = ToString(setup.cutoff_sq);
+    if (setup.coulomb == Modify::amber::CoulombKind::ReactionField) {
+        defines["COULOMB_REACTION_FIELD"] = "1";
+        defines["KRF"] = ToString(setup.krf);
+        defines["CRF"] = ToString(setup.crf);
+    }
+    if (setup.vdw == Modify::amber::VdwKind::Cutoff) {
+        defines["VDW_CUTOFF"] = "1";
+        if (setup.use_switch) {
+            defines["USE_SWITCH"] = "1";
+            defines["SWITCH_DISTANCE"] = ToString(setup.switch_distance);
+            defines["SWITCH_WIDTH"] =
+                ToString(setup.cutoff - setup.switch_distance);
+        }
+    }
+    return defines;
+}
+
 } // namespace
 
 auto Modify::CudaModNonbondedKernel::initialize(const OpenMM::System &system,
                                                 const ModNonbonded &force)
     -> void {
-    (void)system;
-    atom_map.initialize(*cu, force.getSoluteToFull());
-    const auto &solute_system = force.getSoluteSystem();
-
-    N = solute_system.getNumParticles();
-    nb_i = force.getNonbondedI();
-    nb_j = force.getNonbondedJ();
-
-    const double cutoff = force.getCutoff();
-    if (cutoff <= 0.0) {
-        throw OpenMM::OpenMMException("ModNonbonded: cutoff must be positive");
-    }
-    if (cutoff < 0.8) {
-        std::cerr << "ModNonbonded: warning: cutoff below 0.8 nm may be too "
-                     "small (Coulomb: "
-                  << cutoff << " nm, vdW: " << cutoff << " nm)" << std::endl;
-    }
-    cutsq = cutoff * cutoff;
-
-    extractNonbondedParameters(solute_system);
-    buildAmberMatrix();
-
+    const auto setup = amber::LoadSetup(system, force);
+    atom_map.initialize(*cu, setup.solute_to_full);
+    uploadPairs(setup);
     module =
-        cu->createModule(GetCudaModifyCommonSource() + GetPairKernelSource());
+        cu->createModule(GetCudaModifyCommonSource() + GetPairKernelSource(),
+                         GetPairDefines(setup));
     pair_kernel = cu->getKernel(module, "computeModNonbondedPairs");
 }
 
@@ -131,7 +160,6 @@ auto Modify::CudaModNonbondedKernel::execute(OpenMM::ContextImpl &context,
     if (num_pairs == 0 || (!includeForces && !includeEnergy)) { return 0.0; }
 
     int padded_num_atoms = cu->getPaddedNumAtoms();
-    int method = amber_method;
     int include_forces = includeForces ? 1 : 0;
     int include_energy = includeEnergy ? 1 : 0;
     auto &cell_offsets = atom_map.updateCellOffsets();
@@ -149,8 +177,6 @@ auto Modify::CudaModNonbondedKernel::execute(OpenMM::ContextImpl &context,
                     &lj4.getDevicePointer(),
                     &num_pairs,
                     &padded_num_atoms,
-                    &cutsq,
-                    &method,
                     &include_forces,
                     &include_energy,
                     &box.a,

@@ -6,7 +6,7 @@
 #include <openmm/internal/AmoebaVdwForceImpl.h>
 
 #include <algorithm>
-#include <iostream>
+#include <cmath>
 #include <string>
 #include <utility>
 
@@ -34,9 +34,9 @@ auto CheckAxisAtoms(const Modify::amoeba::MultipoleSite &site, int particle,
                     int N) -> void {
     using M = OpenMM::AmoebaMultipoleForce;
     const auto fail = [particle](const char *what) {
-        throw OpenMM::OpenMMException(
-            "ModAmoeba: invalid " + std::string(what) + " for multipole " +
-            std::to_string(particle));
+        throw OpenMM::OpenMMException("ModAmoeba: invalid " +
+                                      std::string(what) + " for multipole " +
+                                      std::to_string(particle));
     };
     if (site.axis_type < M::ZThenX || site.axis_type > M::NoAxisType) {
         fail("axis type");
@@ -51,6 +51,49 @@ auto CheckAxisAtoms(const Modify::amoeba::MultipoleSite &site, int particle,
     check(site.atom_z, has_z, "z-axis atom");
     check(site.atom_x, has_x, "x-axis atom");
     check(site.atom_y, has_y, "y-axis atom");
+}
+
+auto LoadVdwSettings(Modify::amoeba::VdwSettings &settings,
+                     const OpenMM::AmoebaVdwForce &vdw) -> void {
+    using Modify::amoeba::VdwKind;
+    using Modify::amoeba::VdwPotential;
+    using V = OpenMM::AmoebaVdwForce;
+    switch (vdw.getPotentialFunction()) {
+    case V::Buffered147:
+        settings.potential = VdwPotential::Buffered147;
+        break;
+    case V::LennardJones:
+        settings.potential = VdwPotential::LennardJones;
+        break;
+    default:
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: unsupported vdW potential function");
+    }
+
+    switch (vdw.getNonbondedMethod()) {
+    case V::NoCutoff:
+        settings.kind = VdwKind::Plain;
+        return;
+    case V::CutoffPeriodic:
+        settings.kind = VdwKind::Taper;
+        break;
+    default:
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: unsupported vdW nonbonded method");
+    }
+
+    // AmoebaReferenceVdwForce::setTaperCoefficients，taper 起点为 0.9 cutoff
+    const double cutoff = vdw.getCutoffDistance();
+    if (cutoff <= 0.0) {
+        throw OpenMM::OpenMMException("ModAmoeba: vdW cutoff must be positive");
+    }
+    settings.cutoff = cutoff;
+    settings.cutoff_sq = cutoff * cutoff;
+    settings.taper_cutoff = 0.9 * cutoff;
+    const double width = settings.taper_cutoff - cutoff;
+    settings.c3 = 10.0 / std::pow(width, 3.0);
+    settings.c4 = 15.0 / std::pow(width, 4.0);
+    settings.c5 = 6.0 / std::pow(width, 5.0);
 }
 
 auto ExtractParameters(Modify::amoeba::Setup &setup,
@@ -69,10 +112,7 @@ auto ExtractParameters(Modify::amoeba::Setup &setup,
         throw OpenMM::OpenMMException(
             "ModAmoeba: AMOEBA particle counts do not match solute System");
     }
-    if (vdw->getPotentialFunction() != OpenMM::AmoebaVdwForce::Buffered147) {
-        throw OpenMM::OpenMMException(
-            "ModAmoeba: only buffered 14-7 vdW is supported");
-    }
+    LoadVdwSettings(setup.vdw, *vdw);
     if (vdw->getAlchemicalMethod() != OpenMM::AmoebaVdwForce::None) {
         throw OpenMM::OpenMMException(
             "ModAmoeba: alchemical vdW is not supported");
@@ -179,17 +219,6 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
         throw OpenMM::OpenMMException(
             "ModAmoeba: full System must use mutual polarization");
     }
-
-    // 静电不截断，截断只作用于 vdW
-    const double vdw_cutoff = force.getVdwCutoff();
-    if (vdw_cutoff <= 0.0) {
-        throw OpenMM::OpenMMException("ModAmoeba: vdW cutoff must be positive");
-    }
-    if (vdw_cutoff < 0.8) {
-        std::cerr << "ModAmoeba: warning: vdW cutoff below 0.8 nm may be too "
-                  << "small (" << vdw_cutoff << " nm)" << std::endl;
-    }
-    setup.vdw_cutoff_sq = vdw_cutoff * vdw_cutoff;
 
     ExtractParameters(setup, solute_system, force);
     return setup;

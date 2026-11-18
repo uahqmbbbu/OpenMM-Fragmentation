@@ -44,7 +44,7 @@ auto main(int argc, char *argv[]) -> int {
     if (!opt.no_long_range) {
         auto long_range_system = LoadXml<OpenMM::System>(opt.solute_system);
         main_setup::AddLongRangeForce(*full.system,
-                                      std::move(long_range_system), inp,
+                                      std::move(long_range_system),
                                       prepared.solute_to_full, fragment);
     }
     if (!opt.no_mlp) {
@@ -56,7 +56,6 @@ auto main(int argc, char *argv[]) -> int {
     }
 
     main_setup::CreateFullContext(full, opt, *full_state);
-    main_setup::BindAmoebaFullContext(*full.system, *full.context);
     const auto run = main_setup::BuildRunOptions(opt, inp, *full.system);
     if (opt.sp) {
         md::SinglePoint(*full.context, run, full_atomic_numbers);

@@ -1,5 +1,6 @@
 #include "CudaModAmoebaKernel.h"
 #include "CudaModAmoebaSources.h"
+#include "platforms/common/ModAmoebaSetup.h"
 #include "unit.h"
 
 #include <algorithm>
@@ -9,13 +10,22 @@
 #include <string>
 
 #include <openmm/AmoebaMultipoleForce.h>
+#include <openmm/Context.h>
 #include <openmm/OpenMMException.h>
+#include <openmm/internal/ContextImpl.h>
 
 namespace {
 
 constexpr int thread_block_size = 128;
 
-auto GetAmoebaDefines() -> std::map<std::string, std::string> {
+auto ToString(double value) -> std::string {
+    std::ostringstream out;
+    out << std::setprecision(17) << value;
+    return out.str();
+}
+
+auto GetAmoebaDefines(const Modify::amoeba::VdwSettings &vdw)
+    -> std::map<std::string, std::string> {
     using M = OpenMM::AmoebaMultipoleForce;
     std::map<std::string, std::string> defines;
     defines["AMOEBA_Z_THEN_X"] = std::to_string(M::ZThenX);
@@ -24,9 +34,18 @@ auto GetAmoebaDefines() -> std::map<std::string, std::string> {
     defines["AMOEBA_THREE_FOLD"] = std::to_string(M::ThreeFold);
     defines["AMOEBA_Z_ONLY"] = std::to_string(M::ZOnly);
     defines["AMOEBA_NO_AXIS_TYPE"] = std::to_string(M::NoAxisType);
-    std::ostringstream coulomb;
-    coulomb << std::setprecision(17) << unit::INV_4PI_EPSILON0;
-    defines["AMOEBA_INV_4PI_EPSILON0"] = coulomb.str();
+    defines["AMOEBA_INV_4PI_EPSILON0"] = ToString(unit::INV_4PI_EPSILON0);
+    if (vdw.potential == Modify::amoeba::VdwPotential::LennardJones) {
+        defines["AMOEBA_VDW_LENNARD_JONES"] = "1";
+    }
+    if (vdw.kind == Modify::amoeba::VdwKind::Taper) {
+        defines["AMOEBA_VDW_TAPER"] = "1";
+        defines["AMOEBA_VDW_CUTOFF_SQ"] = ToString(vdw.cutoff_sq);
+        defines["AMOEBA_VDW_TAPER_CUTOFF"] = ToString(vdw.taper_cutoff);
+        defines["AMOEBA_VDW_C3"] = ToString(vdw.c3);
+        defines["AMOEBA_VDW_C4"] = ToString(vdw.c4);
+        defines["AMOEBA_VDW_C5"] = ToString(vdw.c5);
+    }
     return defines;
 }
 
@@ -53,10 +72,11 @@ class ReentryGuard {
 
 } // namespace
 
-auto Modify::CudaModAmoebaKernel::compileKernels() -> void {
+auto Modify::CudaModAmoebaKernel::compileKernels(const amoeba::VdwSettings &vdw)
+    -> void {
     module =
         cu->createModule(GetCudaModifyCommonSource() + GetCudaModAmoebaSource(),
-                         GetAmoebaDefines());
+                         GetAmoebaDefines(vdw));
     gather_kernel = cu->getKernel(module, "modAmoebaGatherPositions");
     update_sites_kernel = cu->getKernel(module, "modAmoebaUpdateSites");
     pair_kernel = cu->getKernel(module, "modAmoebaPairs");
@@ -66,19 +86,14 @@ auto Modify::CudaModAmoebaKernel::compileKernels() -> void {
 auto Modify::CudaModAmoebaKernel::execute(OpenMM::ContextImpl &context,
                                           bool includeForces,
                                           bool includeEnergy, int) -> double {
-    (void)context;
     // 递归调用来自 getInducedDipoles() 内的 calcForcesAndEnergy(false, false)，
     // 须在下面的提前返回之前检查
     const ReentryGuard guard(in_execute);
     if (N == 0 || num_pairs == 0 || (!includeForces && !includeEnergy)) {
         return 0.0;
     }
-    auto *full_context = mod_amoeba->getFullContext();
-    if (full_context == nullptr) {
-        throw OpenMM::OpenMMException(
-            "ModAmoeba: full Context has not been bound");
-    }
-    full_multipole->getInducedDipoles(*full_context, full_induced_dipoles);
+    // ModAmoeba 挂在 full System 上，所在 Context 即 full Context
+    full_multipole->getInducedDipoles(context.getOwner(), full_induced_dipoles);
     for (std::size_t i = 0; i < solute_to_full.size(); ++i) {
         const auto &dipole = full_induced_dipoles[solute_to_full[i]];
         induced_host[3 * i] = dipole[0];
@@ -132,7 +147,6 @@ auto Modify::CudaModAmoebaKernel::execute(OpenMM::ContextImpl &context,
                          &num_pairs,
                          &num_atoms,
                          &padded_num_atoms,
-                         &vdw_cutoff_sq,
                          &include_forces,
                          &include_energy};
     const int energy_work_units =

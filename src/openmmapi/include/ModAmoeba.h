@@ -7,13 +7,11 @@
 #include <openmm/Force.h>
 #include <openmm/System.h>
 
-namespace OpenMM {
-class Context;
-}
-
 namespace Modify {
 class ModAmoebaImpl;
 
+// multipole 与诱导偶极静电对指定原子对不截断；vdW 的势函数与截断方式
+// 取自溶质 System 的 AmoebaVdwForce
 class ModAmoeba : public OpenMM::Force {
   public:
     ModAmoeba() = default;
@@ -26,10 +24,6 @@ class ModAmoeba : public OpenMM::Force {
     [[nodiscard]] auto getSoluteToFull() const -> const std::vector<int> &;
     auto setSoluteToFull(const std::vector<int> &solute_to_full) -> void;
 
-    // 只作用于 vdW；multipole 与诱导偶极静电对指定原子对不截断
-    [[nodiscard]] auto getVdwCutoff() const -> double;
-    auto setVdwCutoff(double vdw_cutoff) -> void;
-
     [[nodiscard]] auto getNonbondedI() const -> const std::vector<int> &;
     auto setNonbondedI(const std::vector<int> &nb_i) -> void;
 
@@ -39,16 +33,11 @@ class ModAmoeba : public OpenMM::Force {
     [[nodiscard]] auto getSoluteSystem() const -> const OpenMM::System &;
     auto setSoluteSystem(std::unique_ptr<OpenMM::System> solute_system) -> void;
 
-    [[nodiscard]] auto getFullContext() const -> OpenMM::Context *;
-    auto setFullContext(OpenMM::Context *full_context) -> void;
-
   private:
     std::vector<int> solute_to_full;
-    double vdw_cutoff{0.0};
     std::vector<int> nb_i;
     std::vector<int> nb_j;
     std::unique_ptr<OpenMM::System> solute_system;
-    OpenMM::Context *full_context{nullptr};
 };
 
 inline auto ModAmoeba::getSoluteToFull() const -> const std::vector<int> & {
@@ -58,12 +47,6 @@ inline auto ModAmoeba::getSoluteToFull() const -> const std::vector<int> & {
 inline auto ModAmoeba::setSoluteToFull(const std::vector<int> &solute_to_full)
     -> void {
     this->solute_to_full = solute_to_full;
-}
-
-inline auto ModAmoeba::getVdwCutoff() const -> double { return vdw_cutoff; }
-
-inline auto ModAmoeba::setVdwCutoff(double vdw_cutoff) -> void {
-    this->vdw_cutoff = vdw_cutoff;
 }
 
 inline auto ModAmoeba::getNonbondedI() const -> const std::vector<int> & {
@@ -90,14 +73,6 @@ inline auto
 ModAmoeba::setSoluteSystem(std::unique_ptr<OpenMM::System> solute_system)
     -> void {
     this->solute_system = std::move(solute_system);
-}
-
-inline auto ModAmoeba::getFullContext() const -> OpenMM::Context * {
-    return full_context;
-}
-
-inline auto ModAmoeba::setFullContext(OpenMM::Context *full_context) -> void {
-    this->full_context = full_context;
 }
 
 } // namespace Modify

@@ -73,7 +73,6 @@ inline void AddModMM(OpenMM::System &full_system,
 
 inline void AddLongRangeForce(OpenMM::System &full_system,
                               std::unique_ptr<OpenMM::System> long_range_system,
-                              const InpOptions &inp,
                               const std::vector<int> &solute_to_full,
                               const NucleicFragment &fragment) {
     bool has_nonbonded = false;
@@ -96,17 +95,14 @@ inline void AddLongRangeForce(OpenMM::System &full_system,
         force.setNonbondedJ(fragment.nb_j);
         force.setSoluteSystem(std::move(long_range_system));
     };
-    const double cutoff = inp.GetDouble("cutoff", 0.8);
+    // 截断与计算方式取自 long-range System 中的 Force，不再读 inp
     if (has_amoeba_multipole && has_amoeba_vdw) {
-        const double vdw_cutoff = inp.GetDouble("vdwcutoff", cutoff);
         auto *mod_amoeba = new Modify::ModAmoeba();
         configure(*mod_amoeba);
-        mod_amoeba->setVdwCutoff(vdw_cutoff);
         full_system.addForce(mod_amoeba);
     } else if (has_nonbonded) {
         auto *mod_nonbonded = new Modify::ModNonbonded();
         configure(*mod_nonbonded);
-        mod_nonbonded->setCutoff(cutoff);
         full_system.addForce(mod_nonbonded);
     } else {
         throw std::runtime_error(
@@ -121,17 +117,6 @@ inline void AddModMLP(OpenMM::System &full_system,
     mod_mlp->setSoluteToFull(solute_to_full);
     mod_mlp->setChannel(std::move(channel));
     full_system.addForce(mod_mlp);
-}
-
-inline void BindAmoebaFullContext(OpenMM::System &full_system,
-                                  OpenMM::Context &full_context) {
-    for (int i = 0; i < full_system.getNumForces(); ++i) {
-        auto *mod_amoeba =
-            dynamic_cast<Modify::ModAmoeba *>(&full_system.getForce(i));
-        if (mod_amoeba != nullptr) {
-            mod_amoeba->setFullContext(&full_context);
-        }
-    }
 }
 
 inline void CreateFullContext(PreparedContext &full, const CliOptions &opt,

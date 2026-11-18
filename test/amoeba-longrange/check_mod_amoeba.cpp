@@ -6,7 +6,8 @@
 // 用例：
 //   1. 两粒子 NoAxisType：检查 multipole pair 公式本身
 //   2. 6 粒子覆盖全部坐标轴类型（含 vdW 缩减位点），及其镜像构型（ZThenX 手性）
-//   3. run01 的 252 个溶质原子：multipole only / vdW only
+//   3. run01 的 252 个溶质原子：multipole only / vdW only，vdW 另覆盖 taper
+//      截断与 LennardJones 势函数（ModAmoeba 从 AmoebaVdwForce 读出）
 // 每个用例先在 Reference 上与 OpenMM 原生 AMOEBA 对照，再在 CUDA（double，
 // mixed 仅作参考）上与 Reference 平台的 ModAmoeba 结果对照：OpenMM 原生 CUDA
 // AMOEBA 与原生 Reference 自身就相差 ~1e-7（相对），不适合作 CUDA 的基准，
@@ -139,6 +140,9 @@ auto CompareImpl(const char *name, const std::string &xml,
     auto full = FromXml(xml);
     auto solute = FromXml(xml);
     const int n = full->getNumParticles();
+    // XML 不保存 useDispersionCorrection，反序列化后恢复为默认的 true；
+    // 色散校正是与坐标无关的整体项，不属于原子对，对照时关闭
+    Vdw(*full).setUseDispersionCorrection(false);
 
     std::vector<int> map(n), nb_i, nb_j;
     for (int i = 0; i < n; ++i) {
@@ -154,14 +158,12 @@ auto CompareImpl(const char *name, const std::string &xml,
     mod->setNonbondedI(nb_i);
     mod->setNonbondedJ(nb_j);
     mod->setSoluteSystem(std::move(solute));
-    mod->setVdwCutoff(100.0);
     mod->setForceGroup(1);
     full->addForce(mod);
 
     VerletIntegrator integ(0.001);
     Context ctx(*full, integ, Platform::getPlatformByName(platform.name),
                 platform.properties);
-    mod->setFullContext(&ctx);
     ctx.setPositions(pos);
 
     const auto native = Evaluate(ctx, 1 << 0);
@@ -430,7 +432,6 @@ auto main(int argc, char **argv) -> int {
             mod->setNonbondedI({0});
             mod->setNonbondedJ({1});
             mod->setSoluteSystem(std::move(solute));
-            mod->setVdwCutoff(100.0);
             full->addForce(mod);
             bool rejected = false;
             try {
@@ -468,35 +469,75 @@ auto main(int argc, char **argv) -> int {
             Sanitize(*t, true);
             failed += Compare("run01 multipole only", Xml(*t), pos, 1e-8);
         }
-        {
-            // vdW 排除无法清空（setParticleExclusions 是追加），
-            // 因此把多极矩置零，pair 列表跳过 OpenMM 的 vdW 排除
-            auto t = FromXml(original);
-            Sanitize(*t, false);
-            auto &mp = Multipole(*t);
-            for (int i = 0; i < mp.getNumMultipoles(); ++i) {
-                double q, thole, damp, pol;
-                std::vector<double> d, qq;
-                int ax, az, axx, ay;
-                mp.getMultipoleParameters(i, q, d, qq, ax, az, axx, ay, thole,
-                                          damp, pol);
-                mp.setMultipoleParameters(i, 0.0, std::vector<double>(3, 0.0),
-                                          std::vector<double>(9, 0.0), ax, az,
-                                          axx, ay, thole, damp, 0.0);
-            }
-            auto &vdw = Vdw(*t);
-            std::vector<std::set<int>> excl(vdw.getNumParticles());
-            for (int i = 0; i < vdw.getNumParticles(); ++i) {
-                std::vector<int> e;
-                vdw.getParticleExclusions(i, e);
-                for (const int j : e) {
-                    excl[i].insert(j);
-                    excl[j].insert(i);
+        // vdW 排除无法清空（setParticleExclusions 是追加），
+        // 因此把多极矩置零，pair 列表跳过 OpenMM 的 vdW 排除。
+        // configure 设置 vdW 的势函数与截断方式，ModAmoeba 应从 Force 读出
+        const auto vdw_only =
+            [&](const char *name,
+                const std::function<void(AmoebaVdwForce &)> &configure) {
+                auto t = FromXml(original);
+                Sanitize(*t, false);
+                auto &mp = Multipole(*t);
+                for (int i = 0; i < mp.getNumMultipoles(); ++i) {
+                    double q, thole, damp, pol;
+                    std::vector<double> d, qq;
+                    int ax, az, axx, ay;
+                    mp.getMultipoleParameters(i, q, d, qq, ax, az, axx, ay,
+                                              thole, damp, pol);
+                    mp.setMultipoleParameters(i, 0.0,
+                                              std::vector<double>(3, 0.0),
+                                              std::vector<double>(9, 0.0), ax,
+                                              az, axx, ay, thole, damp, 0.0);
                 }
+                auto &vdw = Vdw(*t);
+                configure(vdw);
+                std::vector<std::set<int>> excl(vdw.getNumParticles());
+                for (int i = 0; i < vdw.getNumParticles(); ++i) {
+                    std::vector<int> e;
+                    vdw.getParticleExclusions(i, e);
+                    for (const int j : e) {
+                        excl[i].insert(j);
+                        excl[j].insert(i);
+                    }
+                }
+                return Compare(name, Xml(*t), pos, 1e-8,
+                               [&](int i, int j) { return !excl[i].count(j); });
+            };
+        failed += vdw_only("run01 vdW only", [](AmoebaVdwForce &) {});
+        // 截断 0.9 nm：溶质跨度 > 0.9 nm，覆盖 taper 区间 [0.81, 0.9]
+        // 与截断外的对； 盒子 10 nm，最小镜像即原坐标。 OpenMM Reference
+        // 按原子坐标建邻居表、按缩减位点算能量，原生 CUDA 与 ModAmoeba
+        // 都按缩减位点截断；两者只在截断附近、带缩减位点的对上不同，
+        // 因此判定用例去掉缩减位点，带缩减位点的用例仅作参考（CUDA 行的
+        // dE_native 检验与原生 CUDA 一致）
+        const auto taper = [](AmoebaVdwForce &vdw, bool reduce) {
+            vdw.setNonbondedMethod(AmoebaVdwForce::CutoffPeriodic);
+            vdw.setCutoffDistance(0.9);
+            if (reduce) return;
+            for (int i = 0; i < vdw.getNumParticles(); ++i) {
+                int parent, type;
+                double sig, eps, red;
+                bool alch;
+                vdw.getParticleParameters(i, parent, sig, eps, red, alch, type);
+                vdw.setParticleParameters(i, i, sig, eps, 0.0, alch, type);
             }
-            failed += Compare("run01 vdW only", Xml(*t), pos, 1e-8,
-                              [&](int i, int j) { return !excl[i].count(j); });
-        }
+        };
+        const auto lj = [](AmoebaVdwForce &vdw) {
+            vdw.setPotentialFunction(AmoebaVdwForce::LennardJones);
+        };
+        failed += vdw_only("run01 vdW taper",
+                           [&](AmoebaVdwForce &v) { taper(v, false); });
+        vdw_only("[info] vdW taper+reduce",
+                 [&](AmoebaVdwForce &v) { taper(v, true); });
+        failed += vdw_only("run01 vdW LJ", lj);
+        failed += vdw_only("run01 vdW LJ taper", [&](AmoebaVdwForce &v) {
+            lj(v);
+            taper(v, false);
+        });
+        vdw_only("[info] vdW LJ taper+reduce", [&](AmoebaVdwForce &v) {
+            lj(v);
+            taper(v, true);
+        });
     }
     std::printf("%s\n", failed ? "SOME FAILED" : "ALL PASSED");
     return failed;

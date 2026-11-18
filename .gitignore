@@ -6,6 +6,7 @@ exist-env
 test/*
 !test/amoeba-longrange/
 !test/nonbonded-cuda/
+!test/nonbonded-longrange/
 dynamics/*
 valid/*
 compile_commands.json

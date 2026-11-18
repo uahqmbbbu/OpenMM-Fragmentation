@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <vector>
 
 #include <openmm/System.h>
@@ -37,6 +38,31 @@ struct VdwSite {
     double reduction{0.0};
 };
 
+// vdW 势函数，对应 AmoebaVdwForce::PotentialFunction
+enum class VdwPotential : std::uint8_t {
+    Buffered147,  // E = ε (1.07/(ρ+0.07))^7 (1.12/(ρ^7+0.12) - 2)，ρ = r/σ
+    LennardJones, // E = 4ε ((σ/r)^12 - (σ/r)^6)
+};
+
+// vdW 截断方式，对应 AmoebaVdwForce::NonbondedMethod
+enum class VdwKind : std::uint8_t {
+    Plain, // NoCutoff：不截断
+    Taper, // CutoffPeriodic：r > cutoff 为零，[0.9 cutoff, cutoff] 乘以 taper
+};
+
+// 与 OpenMM AmoebaReferenceVdwForce 相同的截断与 taper 参数
+struct VdwSettings {
+    VdwPotential potential{VdwPotential::Buffered147};
+    VdwKind kind{VdwKind::Plain};
+    double cutoff{0.0};
+    double cutoff_sq{0.0};
+    double taper_cutoff{0.0};
+    // taper = 1 + d^3 (c3 + d (c4 + d c5))，d = r - taper_cutoff
+    double c3{0.0};
+    double c4{0.0};
+    double c5{0.0};
+};
+
 // 非键对及其组合后的 vdW 参数
 struct Pair {
     int i{-1};
@@ -63,8 +89,8 @@ struct Setup {
     // getInducedDipoles() 不是 const 成员，只能保存非 const 指针
     OpenMM::AmoebaMultipoleForce *full_multipole{nullptr};
     int full_multipole_index{-1};
-    double vdw_cutoff_sq{0.0};
 
+    VdwSettings vdw;
     std::vector<MultipoleSite> multipole_sites;
     std::vector<VdwSite> vdw_sites;
     std::vector<Pair> pairs;

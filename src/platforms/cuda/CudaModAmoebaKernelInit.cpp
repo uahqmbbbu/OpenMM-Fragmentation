@@ -82,7 +82,6 @@ auto UploadPairs(OpenMM::CudaContext &cu, const Modify::amoeba::Setup &setup,
 auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
                                              const ModAmoeba &force) -> void {
     cu->setAsCurrent();
-    mod_amoeba = &force;
     const auto setup = amoeba::LoadSetup(system, force);
 
     // 诱导偶极经 getInducedDipoles() 读取：若本步 AmoebaMultipoleForce
@@ -101,7 +100,6 @@ auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
     num_pairs = static_cast<int>(setup.pairs.size());
     solute_to_full = setup.solute_to_full;
     full_multipole = setup.full_multipole;
-    vdw_cutoff_sq = setup.vdw_cutoff_sq;
 
     atom_map.initialize(*cu, solute_to_full);
     UploadParameters(*cu, setup, site_axes, local_multipoles, site_damping,
@@ -119,5 +117,5 @@ auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
     torques.initialize<unsigned long long>(*cu, 3 * n, "modAmoebaTorques");
     induced_host.assign(3 * n, 0.0);
 
-    compileKernels();
+    compileKernels(setup.vdw);
 }

@@ -54,8 +54,8 @@ if(BUILD_MAIN)
         src/platforms/reference/ReferenceModMMKernel.cpp
         src/platforms/reference/ReferenceModMLPKernel.cpp
         src/platforms/reference/ReferenceModNonbondedKernel.cpp
-        src/platforms/reference/ReferenceModNonbondedKernelInit.cpp
         src/platforms/reference/ReferenceModAmoebaKernel.cpp
+        src/platforms/common/ModNonbondedSetup.cpp
         src/platforms/common/ModAmoebaSetup.cpp
         src/platforms/reference/ReferenceModAmoebaKernelCompute.cpp
         src/platforms/reference/ReferenceModAmoebaLocalFrame.cpp
