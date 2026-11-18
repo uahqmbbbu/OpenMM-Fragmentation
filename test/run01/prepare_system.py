@@ -54,13 +54,24 @@ def get_box(config):
     return Vec3(size, 0, 0), Vec3(0, size, 0), Vec3(0, 0, size)
 
 
-def get_system_options(config, kind):
+def get_system_options(config, kind, nocutoff=False):
+    """nocutoff=True 时固定为 NoCutoff、非周期，不读 inp 的 nonbonded/cutoff。
+
+    溶质与 long-range System 使用此模式：周期溶质 System 会把溶质与自身周期像
+    的作用一并扣除，而这部分应保留在 full System 中。
+    """
     from openmm import app
 
-    periodic = get_flag(config, "pdc", get_one(config, "pbc", "0"))
-    
-    method_name = get_one(config, "nonbonded", "pme" if kind == "amoeba" else "nocutoff").lower()
-    cutoff_text = get_one(config, "cutoff", "")
+    if nocutoff:
+        periodic = False
+        method_name = "nocutoff"
+        cutoff_text = ""
+    else:
+        periodic = get_flag(config, "pdc", get_one(config, "pbc", "0"))
+        method_name = get_one(
+            config, "nonbonded", "pme" if kind == "amoeba" else "nocutoff"
+        ).lower()
+        cutoff_text = get_one(config, "cutoff", "")
     
     shake_h = get_flag(config, "shakeH")
     polarization = get_one(config, "polarization", "mutual").lower()
@@ -361,7 +372,7 @@ def check_element_order(amoeba_topology, amber_topology):
 def build_solute_amber(files, config, solute_amoeba):
     from openmm import app
 
-    options, periodic = get_system_options(config, "amber")
+    options, periodic = get_system_options(config, "amber", nocutoff=True)
     suffix = Path(files[0]).suffix.lower()
     if suffix == ".pdb":
         if len(files) != 1:
@@ -425,8 +436,12 @@ def prepare(args):
     solute_result = None
     long_range_result = None
     if args.command == "amoeba":
+        # 溶质与 long-range System 固定为 NoCutoff、非周期，其余选项仍取自 inp
+        solute_options, solute_periodic = get_system_options(
+            config, args.command, nocutoff=True
+        )
         solute_result = build_amoeba(
-            args.solute_amoeba, config, options, periodic
+            args.solute_amoeba, config, solute_options, solute_periodic
         )
         long_range_result = build_solute_amber(
             args.solute_amber, config, solute_result
@@ -495,12 +510,15 @@ def make_parser():
         help="solute Amber PDB, or prmtop with rst7/inpcrd for alignment",
     )
     amoeba_parser.add_argument(
-        "--solute-system", required=True, help="output solute AMOEBA System XML"
+        "--solute-system",
+        required=True,
+        help="output solute AMOEBA System XML (always NoCutoff, non-periodic)",
     )
     amoeba_parser.add_argument(
         "--long-range-system",
         required=True,
-        help="output solute Amber System XML aligned to solute AMOEBA",
+        help="output solute Amber System XML aligned to solute AMOEBA "
+        "(always NoCutoff, non-periodic)",
     )
     return parser
 

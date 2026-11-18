@@ -67,6 +67,12 @@ inp 的 ff 必须列出构建 Amber System 所需的力场 XML。
 也可使用 prmtop + rst7/inpcrd 校验顺序，但需要重排时应改用 PDB，不会静默生成
 错位参数。full-state 始终按 full AMOEBA 顺序生成，solute 不需要单独 state。
 
+inp 的 pdc/nonbonded/cutoff 只作用于 full System。solute AMOEBA System
+（--solute-system）与 long-range System（--long-range-system）固定为 NoCutoff、
+非周期：溶质 System 若用 PME，扣除项会多扣掉溶质与自身周期像的作用，而这部分
+应保留在 full System 中。AMOEBA 溶质的 polarization、mutualinducedtargetepsilon
+等其余选项仍取自 inp。
+
 3. 运行 main/client
 
 inp 的 regions 现在按完整 System 的 1-based 原子序号定义闭区间。

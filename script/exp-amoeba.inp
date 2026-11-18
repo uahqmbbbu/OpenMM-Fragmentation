@@ -1,5 +1,7 @@
 第一行是注解，不读取。逗号和换行分隔选项，分号分隔同一选项的多个值，空格忽略
 # nonbonded 只支持 nocutoff / pme；pme 需要 pdc=1。
+# pdc/nonbonded/cutoff 只作用于 full System；溶质与 long-range System 固定为
+#   NoCutoff、非周期，其余选项（polarization 等）仍取自本文件。
 # TinkerFiles 路线需要 OpenMM >= 8.4；PDB/PDBx/mmCIF + amoebaff 路线支持 8.2。
 # polarization                  mutual / direct / extrapolated
 # mutualinducedtargetepsilon    诱导偶极收敛阈值

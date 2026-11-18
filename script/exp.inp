@@ -4,6 +4,8 @@
 # boxsize       纳米，结构无盒子且 pdc=1 时使用，默认 8.0
 # nonbonded     nocutoff、cutoffnonperiodic、cutoffperiodic、ewald、pme、ljpme
 # cutoff        纳米，nonbonded 不是 nocutoff 时必填
+#               amoeba 子命令的溶质与 long-range System 不读取 pdc/nonbonded/cutoff，
+#               固定为 NoCutoff、非周期
 # shakeH        1 使用 HBonds 约束，0 关闭
 # dt            皮秒；生成 integrator.xml 时必填
 # temperature   开尔文；生成积分器或 pressure 非零时必填
