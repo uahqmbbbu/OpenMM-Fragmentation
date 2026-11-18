@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <string>
 #include <utility>
 
 namespace {
@@ -25,6 +26,31 @@ template <typename... Args>
 void GetVdwParticleParameters(const OpenMM::AmoebaVdwForce &vdw, long,
                               Args &...args) {
     vdw.getParticleParameters(args...);
+}
+
+// 按 AmoebaMultipoleForceImpl::initialize 的规则检查坐标轴原子：
+// 坐标系所需的原子必须给出，给出的原子必须在 solute 范围内
+auto CheckAxisAtoms(const Modify::amoeba::MultipoleSite &site, int particle,
+                    int N) -> void {
+    using M = OpenMM::AmoebaMultipoleForce;
+    const auto fail = [particle](const char *what) {
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: invalid " + std::string(what) + " for multipole " +
+            std::to_string(particle));
+    };
+    if (site.axis_type < M::ZThenX || site.axis_type > M::NoAxisType) {
+        fail("axis type");
+    }
+    const auto check = [&](int atom, bool required, const char *what) {
+        if (atom >= N || atom < -1 || (required && atom < 0)) { fail(what); }
+    };
+    const bool has_z = site.axis_type != M::NoAxisType;
+    const bool has_x = has_z && site.axis_type != M::ZOnly;
+    const bool has_y =
+        site.axis_type == M::ZBisect || site.axis_type == M::ThreeFold;
+    check(site.atom_z, has_z, "z-axis atom");
+    check(site.atom_x, has_x, "x-axis atom");
+    check(site.atom_y, has_y, "y-axis atom");
 }
 
 auto ExtractParameters(Modify::amoeba::Setup &setup,
@@ -65,6 +91,7 @@ auto ExtractParameters(Modify::amoeba::Setup &setup,
             i, site.local.charge, dipole, quadrupole, site.axis_type,
             site.atom_z, site.atom_x, site.atom_y, site.thole,
             site.damping_factor, polarity);
+        CheckAxisAtoms(site, i, N);
         std::ranges::copy(dipole, site.local.dipole.begin());
         std::ranges::copy(quadrupole, site.local.quadrupole.begin());
 
@@ -153,15 +180,14 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
             "ModAmoeba: full System must use mutual polarization");
     }
 
-    const double cutoff = force.getCutoff();
+    // 静电不截断，截断只作用于 vdW
     const double vdw_cutoff = force.getVdwCutoff();
-    if (cutoff <= 0.0 || vdw_cutoff <= 0.0) {
-        throw OpenMM::OpenMMException("ModAmoeba: cutoff must be positive");
+    if (vdw_cutoff <= 0.0) {
+        throw OpenMM::OpenMMException("ModAmoeba: vdW cutoff must be positive");
     }
-    if (cutoff < 0.8 || vdw_cutoff < 0.8) {
-        std::cerr << "ModAmoeba: warning: cutoff below 0.8 nm may be too small "
-                  << "(Coulomb: " << cutoff << " nm, vdW: " << vdw_cutoff
-                  << " nm)" << std::endl;
+    if (vdw_cutoff < 0.8) {
+        std::cerr << "ModAmoeba: warning: vdW cutoff below 0.8 nm may be too "
+                  << "small (" << vdw_cutoff << " nm)" << std::endl;
     }
     setup.vdw_cutoff_sq = vdw_cutoff * vdw_cutoff;
 

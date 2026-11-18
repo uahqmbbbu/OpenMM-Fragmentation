@@ -89,7 +89,7 @@ export CUDACXX="$CONDA_PREFIX/bin/nvcc"
 export PATH="$CONDA_PREFIX/bin:$PATH"
 hash -r
 
-# 检测确认 
+# 检测确认
 # C++ compiler: nvcc_wrapper
 # Toolkit: $CONDA_PREFIX
 # 架构与目标 GPU 一致

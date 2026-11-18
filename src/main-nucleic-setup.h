@@ -101,7 +101,6 @@ inline void AddLongRangeForce(OpenMM::System &full_system,
         const double vdw_cutoff = inp.GetDouble("vdwcutoff", cutoff);
         auto *mod_amoeba = new Modify::ModAmoeba();
         configure(*mod_amoeba);
-        mod_amoeba->setCutoff(cutoff);
         mod_amoeba->setVdwCutoff(vdw_cutoff);
         full_system.addForce(mod_amoeba);
     } else if (has_nonbonded) {

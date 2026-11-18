@@ -154,7 +154,6 @@ auto CompareImpl(const char *name, const std::string &xml,
     mod->setNonbondedI(nb_i);
     mod->setNonbondedJ(nb_j);
     mod->setSoluteSystem(std::move(solute));
-    mod->setCutoff(100.0);
     mod->setVdwCutoff(100.0);
     mod->setForceGroup(1);
     full->addForce(mod);
@@ -405,6 +404,53 @@ auto main(int argc, char **argv) -> int {
         for (auto &q : straddle) q += Vec3(1.95, -0.05, 1.98);
         failed +=
             Compare("frames (periodic)", Xml(*p), straddle, 1e-8, {}, false);
+    }
+
+    // 坐标轴原子非法（ZThenX 缺 x 原子）时初始化即报错；full System 保持合法，
+    // 只检验 ModAmoeba 自身对 solute 参数的校验
+    {
+        using M = AmoebaMultipoleForce;
+        std::unique_ptr<System> s(
+            BuildSmall({{M::ZOnly, 1, -1, -1}, {M::NoAxisType, -1, -1, -1}}));
+        Sanitize(*s, false);
+        const std::string xml = Xml(*s);
+        for (const auto &platform : platforms) {
+            auto full = FromXml(xml);
+            auto solute = FromXml(xml);
+            auto &mp = Multipole(*solute);
+            double q, thole, damp, pol;
+            std::vector<double> d, qq;
+            int ax, az, axx, ay;
+            mp.getMultipoleParameters(0, q, d, qq, ax, az, axx, ay, thole, damp,
+                                      pol);
+            mp.setMultipoleParameters(0, q, d, qq, M::ZThenX, az, -1, ay, thole,
+                                      damp, pol);
+            auto *mod = new Modify::ModAmoeba();
+            mod->setSoluteToFull({0, 1});
+            mod->setNonbondedI({0});
+            mod->setNonbondedJ({1});
+            mod->setSoluteSystem(std::move(solute));
+            mod->setVdwCutoff(100.0);
+            full->addForce(mod);
+            bool rejected = false;
+            try {
+                VerletIntegrator integ(0.001);
+                Context ctx(*full, integ,
+                            Platform::getPlatformByName(platform.name),
+                            platform.properties);
+            } catch (const OpenMMException &e) {
+                rejected = std::string(e.what()).find("x-axis atom") !=
+                           std::string::npos;
+            }
+            const std::string label =
+                platform.name +
+                (platform.properties.empty()
+                     ? ""
+                     : "/" + platform.properties.at("Precision"));
+            std::printf("%-22s %-11s %s\n", "invalid axis atom", label.c_str(),
+                        rejected ? "PASS" : "FAIL");
+            failed += rejected ? 0 : 1;
+        }
     }
 
     // 3. run01 前 252 个原子

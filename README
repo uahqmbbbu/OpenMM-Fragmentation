@@ -26,7 +26,10 @@ BUILD_JOBS=2 ./compile.sh symmetrix 提高并发。
 CUDAToolkit_ROOT=/path/to/cuda ./compile.sh main
 
 将 full/solute 平台参数改为 -p CUDA Reference，并用 --cuda 0 -1 指定设备即可。
-当前自定义 Kernel 支持单 CUDA Context；ModAmoeba 的非键算法仍未实现。
+当前自定义 Kernel 支持单 CUDA Context。ModAmoeba 的 multipole 静电不截断，
+输入中的 cutoff 只作为 vdwcutoff 的默认值；CUDA 上 ModAmoeba 须与
+AmoebaMultipoleForce 在同一次求值中计算，新坐标下单独求 ModAmoeba 所在的
+force group 会报错。
 
 2. 准备 OpenMM XML
 
