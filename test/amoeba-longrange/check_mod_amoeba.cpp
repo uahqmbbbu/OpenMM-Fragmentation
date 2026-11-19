@@ -1,16 +1,19 @@
 // ModAmoeba 与 OpenMM 原生 AMOEBA 的对照测试（Full = Solute）。
 //
-// ModAmoeba 返回 -E_sol + E_LR：E_sol 来自溶质 Context（溶质自己做 SCF，
-// 诱导偶极 mu_sol），E_LR 是指定原子对上用 mu_sol 计算的 multipole + vdW。
-// 做法：清空 multipole covalent map，NoCutoff，pair 列表取全部 i<j，此时
+// ModAmoeba 返回 -E_sol + E_LR：E_sol 来自溶质 Context，E_LR 是指定原子对上
+// 的 multipole + vdW，诱导偶极 nu = alpha G / kc，G 为这些原子对上的永久场。
+// 做法：清空 multipole covalent map，NoCutoff，direct 极化，pair 列表取全部
+// i<j，此时 nu 就是原生 direct 极化的诱导偶极：
 //   - ModAmoeba（force group 1）的能量与力应为 0（-E_sol + E_LR 严格对消）
 //   - E_LR = ModAmoeba + E_sol 应等于 OpenMM 原生 AMOEBA（group 0）
+// 原生 direct 极化的力是能量的精确梯度，后者因此同时检验了 E_LR 的共轭。
 //
 // 用例：
 //   1. 两粒子 NoAxisType：检查 multipole pair 公式本身
 //   2. 6 粒子覆盖全部坐标轴类型（含 vdW 缩减位点），及其镜像构型（ZThenX 手性）
 //   3. 跨越盒边界的周期 full System（溶质 Context 为 NoCutoff）
-//   4. 溶质 Context 的初始化校验（映射、极化方式、PME、周期 vdW 与其他周期 Force）
+//   4. 溶质 Context 为 mutual 极化时同样可用（E_LR 仍等于原生 direct，
+//      只是不再与 E_sol 对消）；初始化校验（映射、PME、周期 vdW 与其他周期 Force）
 //   5. run01 的 252 个溶质原子：multipole only / vdW only，vdW 另覆盖
 //      LennardJones 势函数（ModAmoeba 从 AmoebaVdwForce 读出）
 // 每个用例先在 Reference 上检查，再在 CUDA（double，mixed 仅作参考）上与
@@ -111,7 +114,7 @@ void Sanitize(System &s, bool zero_vdw) {
     s.setDefaultPeriodicBoxVectors({10, 0, 0}, {0, 10, 0}, {0, 0, 10});
     auto &mp = Multipole(s);
     mp.setNonbondedMethod(AmoebaMultipoleForce::NoCutoff);
-    mp.setPolarizationType(AmoebaMultipoleForce::Mutual);
+    mp.setPolarizationType(AmoebaMultipoleForce::Direct);
     mp.setMutualInducedTargetEpsilon(1e-8);
     mp.setMutualInducedMaxIterations(500);
     for (int i = 0; i < mp.getNumMultipoles(); ++i)
@@ -200,7 +203,7 @@ auto CompareImpl(const char *name, const std::string &xml,
                  const std::string &solute_xml, const std::vector<Vec3> &pos,
                  double tol, const PairFilter &keep,
                  const PlatformCase &platform, Result &baseline,
-                 bool native_check) -> int {
+                 bool native_check, bool cancel_check) -> int {
     auto full = FromXml(xml);
     const int n = full->getNumParticles();
     Vdw(*full).setUseDispersionCorrection(false);
@@ -252,9 +255,9 @@ auto CompareImpl(const char *name, const std::string &xml,
         }
     }
 
-    // -E_sol + E_LR 严格对消
-    const double zero_e = std::fabs(modified.energy);
-    const double zero_f = MaxNorm(modified.forces);
+    // -E_sol + E_LR 严格对消（溶质 Context 与 full 的极化方式相同时）
+    const double zero_e = cancel_check ? std::fabs(modified.energy) : 0.0;
+    const double zero_f = cancel_check ? MaxNorm(modified.forces) : 0.0;
     bool ok;
     if (platform.rel_tol == 0.0) {
         ok = zero_e < tol && zero_f < tol;
@@ -313,13 +316,15 @@ std::vector<PlatformCase> platforms;
 auto Compare(const char *name, const std::string &xml,
              const std::vector<Vec3> &pos, double tol,
              const PairFilter &keep = {}, bool native_check = true,
-             const std::string &solute_xml = {}) -> int {
+             const std::string &solute_xml = {}, bool cancel_check = true)
+    -> int {
     int failed = 0;
     Result baseline;
     for (const auto &platform : platforms) {
         try {
             failed += CompareImpl(name, xml, solute_xml, pos, tol, keep,
-                                  platform, baseline, native_check);
+                                  platform, baseline, native_check,
+                                  cancel_check);
         } catch (const std::exception &e) {
             std::printf("%-22s %-20s EXCEPTION: %s\n", name,
                         Label(platform).c_str(), e.what());
@@ -504,6 +509,21 @@ auto main(int argc, char **argv) -> int {
         for (auto &q : straddle) q += Vec3(1.95, -0.05, 1.98);
         failed += Compare("frames (periodic)", Xml(*p), straddle, 1e-8, {},
                           false, solute_xml);
+
+        // 溶质 Context 为 mutual 极化：E_LR 不读溶质的诱导偶极，仍等于原生
+        // direct；-E_sol + E_LR 不再为零，不检查对消
+        std::unique_ptr<System> mutual(BuildSmall({
+            {M::ZThenX, 1, 2, 3},
+            {M::Bisector, 0, 2, -1},
+            {M::ZBisect, 0, 3, 4},
+            {M::ThreeFold, 0, 1, 4},
+            {M::ZOnly, 2, 0, -1},
+            {M::NoAxisType, -1, -1, -1},
+        }));
+        Sanitize(*mutual, false);
+        Multipole(*mutual).setPolarizationType(AmoebaMultipoleForce::Mutual);
+        failed += Compare("frames (mutual solute)", Xml(*s), pos, 1e-8, {}, true,
+                          Xml(*mutual), false);
     }
 
     // 4. 初始化校验：full System 保持合法，只检验 ModAmoeba 自身对 solute
@@ -537,15 +557,6 @@ auto main(int argc, char **argv) -> int {
         failed +=
             ExpectRejected("solute context size", xml, "solute mapping",
                            context_of(Xml(*three)));
-
-        // 溶质 Context 不是 mutual 极化
-        std::unique_ptr<System> direct(
-            BuildSmall({{M::ZOnly, 1, -1, -1}, {M::NoAxisType, -1, -1, -1}}));
-        Sanitize(*direct, false);
-        Multipole(*direct).setPolarizationType(AmoebaMultipoleForce::Direct);
-        failed +=
-            ExpectRejected("solute context direct", xml, "mutual polarization",
-                           context_of(Xml(*direct)));
 
         // 溶质 Context 的多极静电为 PME（旧版 prepare_system.py 生成的 XML）
         std::unique_ptr<System> pme(

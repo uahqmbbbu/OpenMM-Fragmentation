@@ -11,15 +11,16 @@
 #include <openmm/Vec3.h>
 
 namespace OpenMM {
-class AmoebaMultipoleForce;
 class Context;
 } // namespace OpenMM
 
 namespace Modify {
 // AMOEBA 溶质扣除与长程修正，返回 -E_sol + E_LR：
-//   - 溶质 Context 给出 -E_sol、-F_sol 及其 SCF 诱导偶极 mu_sol
-//   - 在溶质片段间的非键对上计算 permanent multipole + mu_sol 的静电作用，
-//     以及 vdW。mu_sol 视为固定，不参与、也不反向影响极化
+//   - 溶质 Context 给出 -E_sol、-F_sol
+//   - 在溶质片段间的非键对上计算 permanent multipole + 诱导偶极 nu 的静电
+//     作用，以及 vdW。nu = alpha G / kc，G 只含片段间（即这些原子对上）的
+//     永久多极场，诱导偶极之间不相互作用（direct 极化）。nu 是该能量对偶极
+//     的极小点，力不需要 dnu/dx 项，能量与力严格共轭
 class ReferenceModAmoebaKernel : public ModAmoebaKernel {
   public:
     ReferenceModAmoebaKernel(std::string name, const OpenMM::Platform &platform)
@@ -32,8 +33,6 @@ class ReferenceModAmoebaKernel : public ModAmoebaKernel {
 
   private:
     OpenMM::Context *solute_context{nullptr};
-    // getInducedDipoles() 不是 const 成员，只能保存非 const 指针
-    OpenMM::AmoebaMultipoleForce *solute_multipole{nullptr};
 
     int N{0};
     std::vector<int> solute_to_full;
@@ -46,7 +45,7 @@ class ReferenceModAmoebaKernel : public ModAmoebaKernel {
 
     // 每步更新的工作区
     std::vector<OpenMM::Vec3> solute_positions;
-    std::vector<OpenMM::Vec3> solute_induced_dipoles;
+    std::vector<OpenMM::Vec3> fields;
     std::vector<amoeba::LabMultipole> lab_multipoles;
     std::vector<OpenMM::Vec3> vdw_positions;
     std::vector<OpenMM::Vec3> torques;
@@ -58,6 +57,7 @@ class ReferenceModAmoebaKernel : public ModAmoebaKernel {
     // Compute
     auto computeInteractions() -> void;
     auto updateSites() -> void;
+    auto induceDipoles() -> void;
     auto addVdwForce(int particle, const OpenMM::Vec3 &force) -> void;
 };
 } // namespace Modify

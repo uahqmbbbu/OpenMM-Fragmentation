@@ -4,7 +4,6 @@
 
 #include <utility>
 
-#include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/Context.h>
 #include <openmm/State.h>
 #include <openmm/internal/ContextImpl.h>
@@ -17,14 +16,13 @@ auto Modify::ReferenceModAmoebaKernel::initialize(const OpenMM::System &system,
     N = setup.N;
     solute_to_full = std::move(setup.solute_to_full);
     solute_context = setup.solute_context;
-    solute_multipole = setup.solute_multipole;
     vdw_potential = amoeba::SelectVdwPotential(setup.vdw_potential);
     multipole_sites = std::move(setup.multipole_sites);
     vdw_sites = std::move(setup.vdw_sites);
     pairs = std::move(setup.pairs);
 
     solute_positions.resize(N);
-    solute_induced_dipoles.resize(N);
+    fields.resize(N);
     lab_multipoles.resize(N);
     vdw_positions.resize(N);
     torques.resize(N);
@@ -43,13 +41,9 @@ auto Modify::ReferenceModAmoebaKernel::execute(OpenMM::ContextImpl &context,
     const double solute_energy = solute_state.getPotentialEnergy();
     const auto &solute_forces = solute_state.getForces();
 
-    // 片段间修正：E_LR、F_LR，诱导偶极固定为溶质 SCF 的 mu_sol
+    // 片段间修正：E_LR、F_LR，诱导偶极由片段间永久场求出
     energy = 0.0;
-    if (!pairs.empty()) {
-        solute_multipole->getInducedDipoles(*solute_context,
-                                            solute_induced_dipoles);
-        computeInteractions();
-    }
+    if (!pairs.empty()) { computeInteractions(); }
 
     if (includeForces) {
         const auto &data =

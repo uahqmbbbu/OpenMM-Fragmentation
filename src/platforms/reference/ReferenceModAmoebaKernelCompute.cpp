@@ -3,6 +3,8 @@
 #include "ReferenceModAmoebaLocalFrame.h"
 #include "ReferenceModAmoebaVdw.h"
 
+#include "unit.h"
+
 #include <algorithm>
 
 auto Modify::ReferenceModAmoebaKernel::updateSites() -> void {
@@ -11,7 +13,7 @@ auto Modify::ReferenceModAmoebaKernel::updateSites() -> void {
         auto &lab = lab_multipoles[i];
         lab.position = solute_positions[i];
         lab.multipole = amoeba::RotateToLabFrame(site, i, solute_positions);
-        lab.induced_dipole = solute_induced_dipoles[i];
+        lab.induced_dipole = OpenMM::Vec3();
         lab.thole = site.thole;
         lab.damping_factor = site.damping_factor;
 
@@ -23,6 +25,23 @@ auto Modify::ReferenceModAmoebaKernel::updateSites() -> void {
             vdw_positions[i] =
                 parent + vdw.reduction * (solute_positions[i] - parent);
         }
+    }
+}
+
+// nu_i = alpha_i G_i / kc，G_i 为片段间原子对上的永久多极场。
+// nu 使 E_ind = -nu·G + kc nu·nu / (2 alpha) 取极小，极小值 -nu·G / 2 即
+// ComputeMultipolePair 中的 perm–ind 能量
+auto Modify::ReferenceModAmoebaKernel::induceDipoles() -> void {
+    std::ranges::fill(fields, OpenMM::Vec3());
+    for (const auto &pair : pairs) {
+        const auto result = amoeba::ComputeMultipolePair(
+            lab_multipoles[pair.i], lab_multipoles[pair.j], false);
+        fields[pair.i] += result.field_i;
+        fields[pair.j] += result.field_j;
+    }
+    for (int i = 0; i < N; ++i) {
+        lab_multipoles[i].induced_dipole =
+            fields[i] * (multipole_sites[i].polarity / unit::INV_4PI_EPSILON0);
     }
 }
 
@@ -45,13 +64,15 @@ auto Modify::ReferenceModAmoebaKernel::computeInteractions() -> void {
     std::ranges::fill(torques, OpenMM::Vec3());
 
     updateSites();
+    induceDipoles();
 
     for (const auto &pair : pairs) {
         const int i = pair.i;
         const int j = pair.j;
 
         const auto multipole =
-            amoeba::ComputeMultipolePair(lab_multipoles[i], lab_multipoles[j]);
+            amoeba::ComputeMultipolePair(lab_multipoles[i], lab_multipoles[j],
+                                         false);
         energy += multipole.energy;
         forces[i] += multipole.force_i;
         forces[j] += multipole.force_j;

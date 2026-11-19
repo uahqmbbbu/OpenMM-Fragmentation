@@ -4,8 +4,10 @@
 //   modAmoebaMapTorque         ← MapTorqueToForces
 //   amoebaComputeMultipolePair ← ComputeMultipolePair
 //   amoebaComputeVdw           ← ComputeVdwPair
+//   modAmoebaPermanentField + modAmoebaInduceDirect ← induceDipoles
 // 编译时需要先拼接 GetCudaModifyCommonSource()（real/mixed/real4 与定点转换），
-// 并由主机端定义 AMOEBA_* 宏（坐标轴类型编号与库仑常数）。
+// 并由主机端定义 AMOEBA_* 宏（坐标轴类型编号与库仑常数）；定义 AMOEBA_MUTUAL
+// 时计入诱导偶极之间的作用（对应 Reference 的 mutual 参数），当前不定义。
 //
 // 与 Reference 的差异：奇异坐标系在 Reference 中抛异常，设备端无法抛出，
 // 会得到 NaN。
@@ -195,6 +197,7 @@ extern "C" __global__ void modAmoebaUpdateSites(
         real* __restrict__ labMultipoles,
         real4* __restrict__ vdwPositions,
         unsigned long long* __restrict__ torqueBuffers,
+        unsigned long long* __restrict__ fieldBuffers,
         int numAtoms) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= numAtoms)
@@ -220,6 +223,9 @@ extern "C" __global__ void modAmoebaUpdateSites(
     torqueBuffers[i] = 0;
     torqueBuffers[i+numAtoms] = 0;
     torqueBuffers[i+2*numAtoms] = 0;
+    fieldBuffers[i] = 0;
+    fieldBuffers[i+numAtoms] = 0;
+    fieldBuffers[i+2*numAtoms] = 0;
 }
 
 // 每个溶质原子一个线程：把扭矩转换为轴原子与中心原子上的力，写入 full 力缓冲
@@ -511,13 +517,15 @@ __device__ inline void amoebaBuildSphericalQuadrupoleRotationMatrix(
 
 // 单对 permanent multipole + 诱导偶极静电作用（非周期、无截断）。
 // labI/labJ 为实验室坐标系多极矩，uindI/uindJ 为诱导偶极；
-// 返回能量，force_i/torque_i/torque_j 为输出（force_j = -force_i）
+// 返回能量，force_i/torque_i/torque_j 为输出（force_j = -force_i），
+// field_i/field_j 为对方永久多极在本粒子处的场（与诱导偶极无关）
 __device__ real amoebaComputeMultipolePair(
         avec3 positionI, avec3 positionJ,
         const real *labI, const real *labJ,
         const real *uindI, const real *uindJ,
         real tholeI, real tholeJ, real dampingI, real dampingJ,
-        avec3 &force_i, avec3 &torque_i, avec3 &torque_j) {
+        avec3 &force_i, avec3 &torque_i, avec3 &torque_j,
+        avec3 &field_i, avec3 &field_j) {
     const real sqrtThree = AMOEBA_SQRT_THREE;
 
     real chargeI, chargeJ;
@@ -843,6 +851,7 @@ __device__ real amoebaComputeMultipolePair(
     real iEJY = qiUinpJ[0] * Vjip[1] + qiUindJ[0] * Vjid[1] -
                 qiUinpJ[1] * Vjip[0] - qiUindJ[1] * Vjid[0];
 
+#ifdef AMOEBA_MUTUAL
     { // 诱导偶极之间的 mutual 极化项
         real eCoef = -4 * rInvVec[3] * thole_d0;
         real dCoef = 6 * rInvVec[4] * dthole_d0;
@@ -863,6 +872,7 @@ __device__ real amoebaComputeMultipolePair(
         fJZ += dCoef * (qiUinpJ[1] * qiUindI[1] + qiUindJ[1] * qiUinpI[1] +
                         qiUinpJ[2] * qiUindI[2] + qiUindJ[2] * qiUinpI[2]);
     }
+#endif
 
     const real qiForce[3] = {rInv * (EIY + EJY + iEIY + iEJY),
                              -rInv * (EIX + EJX + iEIX + iEJX), -(fJZ + fIZ)};
@@ -886,6 +896,21 @@ __device__ real amoebaComputeMultipolePair(
     force_i = av(forceOut[0], forceOut[1], forceOut[2]);
     torque_i = av(torqueIOut[0], torqueIOut[1], torqueIOut[2]);
     torque_j = av(torqueJOut[0], torqueJOut[1], torqueJOut[2]);
+    // field = -R^T Vijd，R[m][k] = qiRotationMatrix1[m][perm(k)]，perm = (1, 2, 0)
+    real fieldIOut[3], fieldJOut[3];
+    for (int k = 0; k < 3; k++) {
+        const int col = k == 2 ? 0 : k + 1;
+        real fieldIVal = 0;
+        real fieldJVal = 0;
+        for (int m = 0; m < 3; m++) {
+            fieldIVal -= qiRotationMatrix1[m][col] * Vijd[m];
+            fieldJVal -= qiRotationMatrix1[m][col] * Vjid[m];
+        }
+        fieldIOut[k] = fieldIVal;
+        fieldJOut[k] = fieldJVal;
+    }
+    field_i = av(fieldIOut[0], fieldIOut[1], fieldIOut[2]);
+    field_j = av(fieldJOut[0], fieldJOut[1], fieldJOut[2]);
     return energy;
 }
 )CUDA";
@@ -898,6 +923,58 @@ __device__ inline void amoebaAddTorque(unsigned long long *torqueBuffers,
     atomicAdd(&torqueBuffers[particle], modifyRealToFixedPoint(t.x));
     atomicAdd(&torqueBuffers[particle+numAtoms], modifyRealToFixedPoint(t.y));
     atomicAdd(&torqueBuffers[particle+2*numAtoms], modifyRealToFixedPoint(t.z));
+}
+
+__device__ inline void amoebaAddField(unsigned long long *fieldBuffers,
+                                      int particle, int numAtoms, avec3 f) {
+    atomicAdd(&fieldBuffers[particle], modifyRealToFixedPoint(f.x));
+    atomicAdd(&fieldBuffers[particle+numAtoms], modifyRealToFixedPoint(f.y));
+    atomicAdd(&fieldBuffers[particle+2*numAtoms], modifyRealToFixedPoint(f.z));
+}
+
+// 每个非键对一个线程（grid-stride）：累加片段间永久多极场。
+// 场与诱导偶极无关，inducedDipoles 只为复用 amoebaComputeMultipolePair
+extern "C" __global__ void modAmoebaPermanentField(
+        unsigned long long* __restrict__ fieldBuffers,
+        const real4* __restrict__ positions,
+        const real* __restrict__ labMultipoles,
+        const real* __restrict__ inducedDipoles,
+        const real* __restrict__ siteDamping,
+        const int2* __restrict__ pairIndices,
+        int numPairs, int numAtoms) {
+    for (int index = blockIdx.x * blockDim.x + threadIdx.x; index < numPairs;
+         index += blockDim.x * gridDim.x) {
+        const int2 pair = pairIndices[index];
+        const int i = pair.x;
+        const int j = pair.y;
+        avec3 force_i, torque_i, torque_j, field_i, field_j;
+        amoebaComputeMultipolePair(
+            av(positions[i]), av(positions[j]),
+            labMultipoles + AMOEBA_MULTIPOLE_SIZE*i,
+            labMultipoles + AMOEBA_MULTIPOLE_SIZE*j,
+            inducedDipoles + 3*i, inducedDipoles + 3*j,
+            siteDamping[2*i], siteDamping[2*j],
+            siteDamping[2*i+1], siteDamping[2*j+1],
+            force_i, torque_i, torque_j, field_i, field_j);
+        amoebaAddField(fieldBuffers, i, numAtoms, field_i);
+        amoebaAddField(fieldBuffers, j, numAtoms, field_j);
+    }
+}
+
+// 每个溶质原子一个线程：nu = alpha G / kc
+extern "C" __global__ void modAmoebaInduceDirect(
+        const unsigned long long* __restrict__ fieldBuffers,
+        const real* __restrict__ polarity,
+        real* __restrict__ inducedDipoles,
+        int numAtoms) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= numAtoms)
+        return;
+    const real scale =
+        (real) (1.0/4294967296.0) * polarity[i] / (real) AMOEBA_INV_4PI_EPSILON0;
+    inducedDipoles[3*i] = scale * (real) ((long long) fieldBuffers[i]);
+    inducedDipoles[3*i+1] = scale * (real) ((long long) fieldBuffers[i+numAtoms]);
+    inducedDipoles[3*i+2] = scale * (real) ((long long) fieldBuffers[i+2*numAtoms]);
 }
 
 // 每个非键对一个线程（grid-stride）：多极静电 + vdW
@@ -925,7 +1002,7 @@ extern "C" __global__ void modAmoebaPairs(
         const int i = pair.x;
         const int j = pair.y;
 
-        avec3 force_i, torque_i, torque_j;
+        avec3 force_i, torque_i, torque_j, field_i, field_j;
         const real multipoleEnergy = amoebaComputeMultipolePair(
             av(positions[i]), av(positions[j]),
             labMultipoles + AMOEBA_MULTIPOLE_SIZE*i,
@@ -933,7 +1010,7 @@ extern "C" __global__ void modAmoebaPairs(
             inducedDipoles + 3*i, inducedDipoles + 3*j,
             siteDamping[2*i], siteDamping[2*j],
             siteDamping[2*i+1], siteDamping[2*j+1],
-            force_i, torque_i, torque_j);
+            force_i, torque_i, torque_j, field_i, field_j);
 
         avec3 vdw_force_i;
         const real vdwEnergy = amoebaComputeVdw(

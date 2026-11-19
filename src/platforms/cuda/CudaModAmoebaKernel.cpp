@@ -50,6 +50,8 @@ auto Modify::CudaModAmoebaKernel::compileKernels(
                          GetAmoebaDefines(vdw_potential));
     gather_kernel = cu->getKernel(module, "modAmoebaGatherPositions");
     update_sites_kernel = cu->getKernel(module, "modAmoebaUpdateSites");
+    field_kernel = cu->getKernel(module, "modAmoebaPermanentField");
+    induce_kernel = cu->getKernel(module, "modAmoebaInduceDirect");
     pair_kernel = cu->getKernel(module, "modAmoebaPairs");
     map_torque_kernel = cu->getKernel(module, "modAmoebaMapTorque");
 }
@@ -65,31 +67,18 @@ auto Modify::CudaModAmoebaKernel::execute(OpenMM::ContextImpl &context,
     const OpenMM::State solute_state =
         solute_context->getState(OpenMM::State::Energy | OpenMM::State::Forces);
     const double solute_energy = solute_state.getPotentialEnergy();
-    if (num_pairs > 0) {
-        solute_multipole->getInducedDipoles(*solute_context,
-                                            solute_induced_dipoles);
-    }
 
     // 溶质 Context 可能切换了当前 CUDA Context
     cu->setAsCurrent();
     if (includeForces) {
         solute.addForces(atom_map, solute_state.getForces(), -1.0);
     }
-    if (num_pairs > 0) {
-        for (int i = 0; i < N; ++i) {
-            const auto &dipole = solute_induced_dipoles[i];
-            induced_host[3 * i] = dipole[0];
-            induced_host[3 * i + 1] = dipole[1];
-            induced_host[3 * i + 2] = dipole[2];
-        }
-        induced_dipoles.upload(induced_host, true);
-        computePairs(includeForces, includeEnergy);
-    }
+    if (num_pairs > 0) { computePairs(includeForces, includeEnergy); }
     // E_LR 已累加到能量缓冲
     return includeEnergy ? -solute_energy : 0.0;
 }
 
-// 片段间修正：E_LR、F_LR，诱导偶极固定为 mu_sol
+// 片段间修正：E_LR、F_LR，诱导偶极 nu 由片段间永久场求出
 auto Modify::CudaModAmoebaKernel::computePairs(bool includeForces,
                                                bool includeEnergy) -> void {
     auto &cell_offsets = atom_map.updateCellOffsets();
@@ -118,8 +107,28 @@ auto Modify::CudaModAmoebaKernel::computePairs(bool includeForces,
                            &lab_multipoles.getDevicePointer(),
                            &vdw_positions.getDevicePointer(),
                            &torques.getDevicePointer(),
+                           &fields.getDevicePointer(),
                            &num_atoms};
     cu->executeKernel(update_sites_kernel, update_args, N, thread_block_size);
+
+    const int energy_work_units =
+        static_cast<int>(cu->getEnergyBuffer().getSize()) / thread_block_size *
+        thread_block_size;
+    const int pair_work_units = std::min(num_pairs, energy_work_units);
+    void *field_args[] = {&fields.getDevicePointer(),
+                          &positions.getDevicePointer(),
+                          &lab_multipoles.getDevicePointer(),
+                          &induced_dipoles.getDevicePointer(),
+                          &site_damping.getDevicePointer(),
+                          &pair_indices.getDevicePointer(),
+                          &num_pairs,
+                          &num_atoms};
+    cu->executeKernel(field_kernel, field_args, pair_work_units,
+                      thread_block_size);
+    void *induce_args[] = {&fields.getDevicePointer(),
+                           &site_polarity.getDevicePointer(),
+                           &induced_dipoles.getDevicePointer(), &num_atoms};
+    cu->executeKernel(induce_kernel, induce_args, N, thread_block_size);
 
     void *pair_args[] = {&cu->getForce().getDevicePointer(),
                          &torques.getDevicePointer(),
@@ -139,10 +148,6 @@ auto Modify::CudaModAmoebaKernel::computePairs(bool includeForces,
                          &padded_num_atoms,
                          &include_forces,
                          &include_energy};
-    const int energy_work_units =
-        static_cast<int>(cu->getEnergyBuffer().getSize()) / thread_block_size *
-        thread_block_size;
-    const int pair_work_units = std::min(num_pairs, energy_work_units);
     cu->executeKernel(pair_kernel, pair_args, pair_work_units,
                       thread_block_size);
 

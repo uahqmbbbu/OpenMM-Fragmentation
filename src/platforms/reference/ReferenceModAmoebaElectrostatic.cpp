@@ -5,8 +5,9 @@
 //
 // 与上游的差异：
 //   - m/d/p/u scale 恒为 1：只处理片段间长程对，无 1-2 ~ 1-5 排除；
-//   - 诱导偶极取自溶质体系 SCF，direct 与 polar 相同（Uind == Uinp）；
-//   - 恒按 mutual 极化计算诱导偶极间的相互作用。
+//   - 诱导偶极由调用方给出，direct 与 polar 相同（Uind == Uinp）；
+//   - 诱导偶极间的相互作用由 mutual 参数控制；
+//   - 另行输出永久多极的场（由 Vijd/Vjid 转回实验室坐标系）。
 
 #include "ReferenceModAmoebaElectrostatic.h"
 #include "unit.h"
@@ -111,8 +112,8 @@ auto buildSphericalQuadrupoleRotationMatrix(const double (&D1)[3][3],
 } // namespace
 
 auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
-                                          const LabMultipole &labJ)
-    -> MultipolePairResult {
+                                          const LabMultipole &labJ,
+                                          bool mutual) -> MultipolePairResult {
     const auto particleI = ToSpherical(labI);
     const auto particleJ = ToSpherical(labJ);
 
@@ -463,7 +464,7 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
     double iEJY = qiUinpJ[0] * Vjip[1] + qiUindJ[0] * Vjid[1] -
                   qiUinpJ[1] * Vjip[0] - qiUindJ[1] * Vjid[0];
 
-    { // 诱导偶极之间的 mutual 极化项
+    if (mutual) { // 诱导偶极之间的 mutual 极化项
         double eCoef = -4.0 * rInvVec[3] * thole_d0;
         double dCoef = 6.0 * rInvVec[4] * dthole_d0;
         iEIX += eCoef * (qiUinpI[2] * qiUindJ[0] + qiUindI[2] * qiUinpJ[0]);
@@ -504,6 +505,20 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
         result.torque_j[ii] = torqueJVal;
         result.force_i[ii] = -forceVal;
         result.force_j[ii] = forceVal;
+    }
+    // perm–ind 能量为 sum_m qiUindI[m] Vijd[m] + (J)，qiUind = R mu / 2，
+    // R[m][k] = qiRotationMatrix1[m][perm(k)]，perm = (1, 2, 0)；
+    // 故 field = -2 dE/dmu = -R^T Vijd
+    constexpr int perm[3] = {1, 2, 0};
+    for (int k = 0; k < 3; ++k) {
+        double fieldI = 0.0;
+        double fieldJ = 0.0;
+        for (int m = 0; m < 3; ++m) {
+            fieldI -= qiRotationMatrix1[m][perm[k]] * Vijd[m];
+            fieldJ -= qiRotationMatrix1[m][perm[k]] * Vjid[m];
+        }
+        result.field_i[k] = fieldI;
+        result.field_j[k] = fieldJ;
     }
     return result;
 }

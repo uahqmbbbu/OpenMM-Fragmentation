@@ -1,14 +1,11 @@
-// ModAmoeba 的有限差分量化：能量与力的共轭程度。
+// ModAmoeba 的有限差分检验：能量与力的共轭程度。
 //
-// ModAmoeba 返回 -E_sol + E_LR(mu_sol)。本程序用中心差分
+// ModAmoeba 返回 -E_sol + E_LR(nu)。本程序用中心差分
 //   g_FD = (E(x + h d) - E(x - h d)) / 2h
-// 与 -F·d 比较，差值是 E_LR 能量与力不共轭的总残差沿 d 的投影，混合了三部分：
-//   - E_LR 能量中 perm–ind 的系数为 1/2（-1/2 mu·E_perm 的成对分解），
-//     力按极化泛函的显式导数取系数 1；
-//   - 力含诱导–诱导（mutual）项，能量不含；
-//   - 力按固定 mu_sol 计算，缺少 d(mu_sol)/dx 的贡献。
-// 前两项在固定 mu 时也不为零，因此残差不能全部归因于偶极响应；要单独量化
-// d(mu_sol)/dx，需让能量与力在固定 mu 下共轭，或增加冻结偶极的对照。
+// 与 -F·d 比较。E_sol 来自溶质 Context，本身共轭；E_LR 的诱导偶极
+// nu = alpha G / kc 是 E_LR 对偶极的极小点（G 只含片段间原子对上的永久场），
+// 力无需 dnu/dx 项，因此 g_FD 与 -F·d 应只差有限差分与 SCF 的噪声，
+// 与下面极化率置零的对照组同一量级。
 //
 // 体系：test/run01/inucleic.xml 同时作为 full System 与溶质 Context 的
 // System（ModAmoeba 的参数也取自后者），坐标取 istate.xml 的前 252 个原子；
@@ -20,8 +17,7 @@
 //     g_FD 与 -F·d 单位 kJ/mol/nm
 //   - 300 K 热速度方向 d = v（nm/ps），h 单位 ps，此时 -F·v 是力的功率、
 //     g_FD 是 dE/dt，两者之差即非保守功率（kJ/mol/ps）
-// 对照组：极化率全部置零（mu = 0），能量与力应严格共轭，用来标定差分本身的
-// 噪声。
+// 对照组：极化率全部置零（nu = 0），用来标定差分本身的噪声。
 //
 // 编译运行见同目录 run_fd.sh。
 #include <cmath>
@@ -261,16 +257,16 @@ auto main(int argc, char **argv) -> int {
     std::printf("polarized: E_total=% .10e  E_full=% .10e  E_sol=% .10e  "
                 "E_mod=-E_sol+E_LR=% .10e  E_LR=% .10e\n",
                 e.total, e.full, e.solute, e.mod, e.lr());
-    std::printf("mu = 0   : E_total=% .10e  E_full=% .10e  E_sol=% .10e  "
+    std::printf("nu = 0   : E_total=% .10e  E_full=% .10e  E_sol=% .10e  "
                 "E_mod=-E_sol+E_LR=% .10e  E_LR=% .10e\n",
                 e0.total, e0.full, e0.solute, e0.mod, e0.lr());
-    // multipole 与 vdW 参数除极化率外相同，E_LR 之差即 mu_sol 的贡献
-    std::printf("E_LR polarization part (E_LR - E_LR[mu=0]) = % .10e kJ/mol "
+    // multipole 与 vdW 参数除极化率外相同，E_LR 之差即片段间诱导偶极的贡献
+    std::printf("E_LR polarization part (E_LR - E_LR[nu=0]) = % .10e kJ/mol "
                 "(%.3f%% of |E_LR|)\n",
                 e.lr() - e0.lr(),
                 100.0 * std::fabs(e.lr() - e0.lr()) / std::fabs(e.lr()));
 
-    Report("polarized (mu_sol)", *polarized, x, directions);
-    Report("control (mu = 0)", *control, x, directions);
+    Report("polarized (nu)", *polarized, x, directions);
+    Report("control (nu = 0)", *control, x, directions);
     return 0;
 }

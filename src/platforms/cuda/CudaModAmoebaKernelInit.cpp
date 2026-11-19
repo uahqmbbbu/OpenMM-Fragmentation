@@ -10,6 +10,7 @@ auto UploadParameters(OpenMM::CudaContext &cu,
                       OpenMM::CudaArray &site_axes,
                       OpenMM::CudaArray &local_multipoles,
                       OpenMM::CudaArray &site_damping,
+                      OpenMM::CudaArray &site_polarity,
                       OpenMM::CudaArray &vdw_parent,
                       OpenMM::CudaArray &vdw_reduction) -> void {
     const int N = setup.N;
@@ -19,6 +20,7 @@ auto UploadParameters(OpenMM::CudaContext &cu,
     std::vector<int4> axes(N);
     std::vector<double> multipoles(13 * static_cast<std::size_t>(N));
     std::vector<double> damping(2 * static_cast<std::size_t>(N));
+    std::vector<double> polarity(N);
     std::vector<int> parent(N);
     std::vector<double> reduction(N);
     for (std::size_t i = 0; i < setup.multipole_sites.size(); ++i) {
@@ -33,6 +35,7 @@ auto UploadParameters(OpenMM::CudaContext &cu,
         std::ranges::copy(site.local.quadrupole, m + 4);
         damping[2 * i] = site.thole;
         damping[2 * i + 1] = site.damping_factor;
+        polarity[i] = site.polarity;
         parent[i] = setup.vdw_sites[i].parent;
         reduction[i] = setup.vdw_sites[i].reduction;
     }
@@ -42,12 +45,14 @@ auto UploadParameters(OpenMM::CudaContext &cu,
                                 "modAmoebaLocalMultipoles");
     site_damping.initialize(cu, damping.size(), real_size,
                             "modAmoebaSiteDamping");
+    site_polarity.initialize(cu, N, real_size, "modAmoebaSitePolarity");
     vdw_parent.initialize<int>(cu, N, "modAmoebaVdwParent");
     vdw_reduction.initialize(cu, N, real_size, "modAmoebaVdwReduction");
 
     site_axes.upload(axes);
     local_multipoles.upload(multipoles, true);
     site_damping.upload(damping, true);
+    site_polarity.upload(polarity, true);
     vdw_parent.upload(parent);
     vdw_reduction.upload(reduction, true);
 }
@@ -85,12 +90,11 @@ auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
     N = setup.N;
     num_pairs = static_cast<int>(setup.pairs.size());
     solute_context = setup.solute_context;
-    solute_multipole = setup.solute_multipole;
 
     atom_map.initialize(*cu, setup.solute_to_full);
     solute.initialize(*cu, N);
     UploadParameters(*cu, setup, site_axes, local_multipoles, site_damping,
-                     vdw_parent, vdw_reduction);
+                     site_polarity, vdw_parent, vdw_reduction);
     UploadPairs(*cu, setup, pair_indices, pair_vdw);
 
     const int real_size =
@@ -102,7 +106,9 @@ auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
     lab_multipoles.initialize(*cu, 13 * n, real_size, "modAmoebaLabMultipoles");
     induced_dipoles.initialize(*cu, 3 * n, real_size, "modAmoebaInduced");
     torques.initialize<unsigned long long>(*cu, 3 * n, "modAmoebaTorques");
-    induced_host.assign(3 * n, 0.0);
+    fields.initialize<unsigned long long>(*cu, 3 * n, "modAmoebaFields");
+    // 场的计算不读诱导偶极，但仍会经过同一函数，先置零避免未初始化的值
+    induced_dipoles.upload(std::vector<double>(3 * n, 0.0), true);
 
     compileKernels(setup.vdw_potential);
 }

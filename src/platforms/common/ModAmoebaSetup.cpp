@@ -101,13 +101,12 @@ auto ExtractParameters(Modify::amoeba::Setup &setup,
     vdw_sites.resize(N);
     for (int i = 0; i < N; ++i) {
         auto &site = multipole_sites[i];
-        double polarity;
         std::vector<double> dipole;
         std::vector<double> quadrupole;
         multipole->getMultipoleParameters(
             i, site.local.charge, dipole, quadrupole, site.axis_type,
             site.atom_z, site.atom_x, site.atom_y, site.thole,
-            site.damping_factor, polarity);
+            site.damping_factor, site.polarity);
         CheckAxisAtoms(site, i, N);
         std::ranges::copy(dipole, site.local.dipole.begin());
         std::ranges::copy(quadrupole, site.local.quadrupole.begin());
@@ -163,8 +162,8 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
     Setup setup;
     setup.solute_to_full = force.getSoluteToFull();
 
-    // 溶质 Context 是唯一的参数来源：-E_sol、-F_sol、诱导偶极 mu_sol，以及
-    // E_LR 所用的多极矩、坐标轴与 vdW 参数都取自它，两者不会不一致
+    // 溶质 Context 是唯一的参数来源：-E_sol、-F_sol，以及 E_LR 所用的多极矩、
+    // 极化率、坐标轴与 vdW 参数都取自它，两者不会不一致
     setup.solute_context = &force.getSoluteContext();
     const auto &solute_system = setup.solute_context->getSystem();
 
@@ -180,18 +179,14 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
         }
     }
 
-    // getInducedDipoles() 是非 const 接口，但只读取 Context 中的结果
     const auto *solute_multipole =
         FindForce<OpenMM::AmoebaMultipoleForce>(solute_system);
     if (solute_multipole == nullptr) {
         throw OpenMM::OpenMMException(
             "ModAmoeba: no AmoebaMultipoleForce found in solute Context");
     }
-    if (solute_multipole->getPolarizationType() !=
-        OpenMM::AmoebaMultipoleForce::Mutual) {
-        throw OpenMM::OpenMMException(
-            "ModAmoeba: solute Context must use mutual polarization");
-    }
+    // E_LR 的诱导偶极由片段间永久场自行求出，不读溶质 Context 的诱导偶极，
+    // 溶质的极化方式不受限制。
     // PME 溶质会把溶质与自身周期像的静电一并扣除，而 E_LR 不截断、非周期，
     // -E_sol + E_LR 不再对消。--no-long-range 只做扣除时同样错误，故无条件拒绝
     if (solute_multipole->getNonbondedMethod() !=
@@ -199,8 +194,6 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
         throw OpenMM::OpenMMException(
             "ModAmoeba: solute Context multipole must use NoCutoff");
     }
-    setup.solute_multipole =
-        const_cast<OpenMM::AmoebaMultipoleForce *>(solute_multipole);
 
     ExtractParameters(setup, solute_system, force);
     // 多极与 vdW 之外的 Force 也不得使用周期边界：SetSoluteContextPositions

@@ -31,6 +31,7 @@ struct MultipoleSite {
     int atom_y{-1};
     double thole{0.0};
     double damping_factor{0.0};
+    double polarity{0.0}; // nm^3
 };
 
 // vdW 作用位点沿 parent→particle 方向缩减
@@ -69,9 +70,6 @@ struct Setup {
     int N{0};
     std::vector<int> solute_to_full;
     OpenMM::Context *solute_context{nullptr};
-    // 溶质 Context 中的 AmoebaMultipoleForce；getInducedDipoles() 不是
-    // const 成员，只能保存非 const 指针
-    OpenMM::AmoebaMultipoleForce *solute_multipole{nullptr};
 
     // vdW 恒不截断：溶质 Context 的 AmoebaVdwForce 须为 NoCutoff
     VdwPotential vdw_potential{VdwPotential::Buffered147};
