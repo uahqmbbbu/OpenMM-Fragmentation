@@ -8,15 +8,26 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/Context.h>
+#include <openmm/OpenMMException.h>
 #include <openmm/State.h>
 #include <openmm/internal/ContextImpl.h>
 
 namespace {
 
 constexpr int thread_block_size = 128;
+// mutual SCF 的单 block kernel 线程数（2 的幂）
+constexpr int scf_block_size = 512;
+// mutual SCF 每排入这么多步迭代才下载一次设备端状态；收敛后的多余迭代在设备端
+// 直接返回，不改变结果，只是省掉每步一次的主机同步
+constexpr int scf_check_interval = 8;
+// 与 kernel 源码中的 AMOEBA_SCF_* 下标一致
+constexpr int scf_status = 2;
+constexpr int scf_iterations = 3;
+constexpr int scf_residual_energy = 4;
 
 auto ToString(double value) -> std::string {
     std::ostringstream out;
@@ -24,7 +35,7 @@ auto ToString(double value) -> std::string {
     return out.str();
 }
 
-auto GetAmoebaDefines(Modify::amoeba::VdwPotential vdw_potential)
+auto GetAmoebaDefines(Modify::amoeba::VdwPotential vdw_potential, bool mutual)
     -> std::map<std::string, std::string> {
     using M = OpenMM::AmoebaMultipoleForce;
     std::map<std::string, std::string> defines;
@@ -35,6 +46,9 @@ auto GetAmoebaDefines(Modify::amoeba::VdwPotential vdw_potential)
     defines["AMOEBA_Z_ONLY"] = std::to_string(M::ZOnly);
     defines["AMOEBA_NO_AXIS_TYPE"] = std::to_string(M::NoAxisType);
     defines["AMOEBA_INV_4PI_EPSILON0"] = ToString(unit::INV_4PI_EPSILON0);
+    defines["AMOEBA_DEBYE_PER_E_NM"] = ToString(Modify::amoeba::DEBYE_PER_E_NM);
+    defines["AMOEBA_SCF_BLOCK_SIZE"] = std::to_string(scf_block_size);
+    if (mutual) { defines["AMOEBA_MUTUAL"] = "1"; }
     if (vdw_potential == Modify::amoeba::VdwPotential::LennardJones) {
         defines["AMOEBA_VDW_LENNARD_JONES"] = "1";
     }
@@ -44,14 +58,17 @@ auto GetAmoebaDefines(Modify::amoeba::VdwPotential vdw_potential)
 } // namespace
 
 auto Modify::CudaModAmoebaKernel::compileKernels(
-    amoeba::VdwPotential vdw_potential) -> void {
+    amoeba::VdwPotential vdw_potential, bool mutual) -> void {
     module =
         cu->createModule(GetCudaModifyCommonSource() + GetCudaModAmoebaSource(),
-                         GetAmoebaDefines(vdw_potential));
+                         GetAmoebaDefines(vdw_potential, mutual));
     gather_kernel = cu->getKernel(module, "modAmoebaGatherPositions");
     update_sites_kernel = cu->getKernel(module, "modAmoebaUpdateSites");
     field_kernel = cu->getKernel(module, "modAmoebaPermanentField");
     induce_kernel = cu->getKernel(module, "modAmoebaInduceDirect");
+    dipole_field_kernel = cu->getKernel(module, "modAmoebaDipoleField");
+    scf_init_kernel = cu->getKernel(module, "modAmoebaScfInit");
+    scf_step_kernel = cu->getKernel(module, "modAmoebaScfStep");
     pair_kernel = cu->getKernel(module, "modAmoebaPairs");
     map_torque_kernel = cu->getKernel(module, "modAmoebaMapTorque");
 }
@@ -73,14 +90,17 @@ auto Modify::CudaModAmoebaKernel::execute(OpenMM::ContextImpl &context,
     if (includeForces) {
         solute.addForces(atom_map, solute_state.getForces(), -1.0);
     }
-    if (num_pairs > 0) { computePairs(includeForces, includeEnergy); }
-    // E_LR 已累加到能量缓冲
-    return includeEnergy ? -solute_energy : 0.0;
+    double residual_energy = 0.0;
+    if (num_pairs > 0) {
+        residual_energy = computePairs(includeForces, includeEnergy);
+    }
+    // E_LR 的成对部分已累加到能量缓冲
+    return includeEnergy ? residual_energy - solute_energy : 0.0;
 }
 
-// 片段间修正：E_LR、F_LR，诱导偶极 nu 由片段间永久场求出
+// 片段间修正：E_LR、F_LR，诱导偶极 nu 在 S 上求出
 auto Modify::CudaModAmoebaKernel::computePairs(bool includeForces,
-                                               bool includeEnergy) -> void {
+                                               bool includeEnergy) -> double {
     auto &cell_offsets = atom_map.updateCellOffsets();
     auto box = GetCudaBoxVectors(*cu);
 
@@ -125,10 +145,15 @@ auto Modify::CudaModAmoebaKernel::computePairs(bool includeForces,
                           &num_atoms};
     cu->executeKernel(field_kernel, field_args, pair_work_units,
                       thread_block_size);
-    void *induce_args[] = {&fields.getDevicePointer(),
-                           &site_polarity.getDevicePointer(),
-                           &induced_dipoles.getDevicePointer(), &num_atoms};
-    cu->executeKernel(induce_kernel, induce_args, N, thread_block_size);
+    double residual_energy = 0.0;
+    if (polarization.mutual) {
+        residual_energy = solveMutualDipoles(pair_work_units);
+    } else {
+        void *induce_args[] = {&fields.getDevicePointer(),
+                               &site_polarity.getDevicePointer(),
+                               &induced_dipoles.getDevicePointer(), &num_atoms};
+        cu->executeKernel(induce_kernel, induce_args, N, thread_block_size);
+    }
 
     void *pair_args[] = {&cu->getForce().getDevicePointer(),
                          &torques.getDevicePointer(),
@@ -160,5 +185,70 @@ auto Modify::CudaModAmoebaKernel::computePairs(bool includeForces,
                                &num_atoms,
                                &padded_num_atoms};
         cu->executeKernel(map_torque_kernel, torque_args, N, thread_block_size);
+    }
+    return residual_energy;
+}
+
+// fields 中已是永久场 G。先累加 T_S nu（nu 为上一步的诱导偶极）得到初始残差，
+// 再按 scf_check_interval 成批排入共轭梯度迭代，每批只下载一次设备端状态。
+// 返回 -nu·r / 2，见 ReferenceModAmoebaKernel::solveMutualDipoles
+auto Modify::CudaModAmoebaKernel::solveMutualDipoles(int pair_work_units)
+    -> double {
+    int num_atoms = N;
+    double target_epsilon = polarization.target_epsilon;
+    int max_iterations = polarization.max_iterations;
+    CUdeviceptr no_state = 0;
+
+    const auto dipole_field = [&](OpenMM::CudaArray &dipoles,
+                                  CUdeviceptr &state) {
+        void *args[] = {&fields.getDevicePointer(),
+                        &positions.getDevicePointer(),
+                        &dipoles.getDevicePointer(),
+                        &site_damping.getDevicePointer(),
+                        &pair_indices.getDevicePointer(),
+                        &state,
+                        &num_pairs,
+                        &num_atoms};
+        cu->executeKernel(dipole_field_kernel, args, pair_work_units,
+                          thread_block_size);
+    };
+    void *scf_args[] = {&fields.getDevicePointer(),
+                        &site_polarity.getDevicePointer(),
+                        &induced_dipoles.getDevicePointer(),
+                        &scf_residual.getDevicePointer(),
+                        &scf_direction.getDevicePointer(),
+                        &scf_state.getDevicePointer(),
+                        &num_atoms,
+                        &target_epsilon,
+                        &max_iterations};
+
+    dipole_field(induced_dipoles, no_state);
+    cu->executeKernel(scf_init_kernel, scf_args, scf_block_size,
+                      scf_block_size);
+    std::vector<double> state;
+    for (int queued = 0;;) {
+        const int batch = std::min(scf_check_interval, max_iterations - queued);
+        for (int k = 0; k < batch; ++k) {
+            dipole_field(scf_direction, scf_state.getDevicePointer());
+            cu->executeKernel(scf_step_kernel, scf_args, scf_block_size,
+                              scf_block_size);
+        }
+        queued += batch;
+        scf_state.download(state);
+        const double status = state[scf_status];
+        if (status == 1.0) { return state[scf_residual_energy]; }
+        if (status == 0.0 && queued < max_iterations) { continue; }
+        // 失败时清零 nu，之后的求值不以发散的偶极为初值
+        cu->clearBuffer(induced_dipoles);
+        if (status == -1.0) {
+            throw OpenMM::OpenMMException(
+                "ModAmoeba: inter-fragment polarization is not positive "
+                "definite");
+        }
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: inter-fragment induced dipoles did not converge "
+            "after " +
+            std::to_string(static_cast<int>(state[scf_iterations])) +
+            " iterations");
     }
 }

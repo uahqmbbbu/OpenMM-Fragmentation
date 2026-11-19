@@ -185,8 +185,6 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
         throw OpenMM::OpenMMException(
             "ModAmoeba: no AmoebaMultipoleForce found in solute Context");
     }
-    // E_LR 的诱导偶极由片段间永久场自行求出，不读溶质 Context 的诱导偶极，
-    // 溶质的极化方式不受限制。
     // PME 溶质会把溶质与自身周期像的静电一并扣除，而 E_LR 不截断、非周期，
     // -E_sol + E_LR 不再对消。--no-long-range 只做扣除时同样错误，故无条件拒绝
     if (solute_multipole->getNonbondedMethod() !=
@@ -194,6 +192,29 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
         throw OpenMM::OpenMMException(
             "ModAmoeba: solute Context multipole must use NoCutoff");
     }
+
+    // E_LR 的诱导偶极在 S 上自行求出，不读溶质 Context 的诱导偶极；求法与
+    // SCF 精度跟随溶质的极化设置，S 取全部原子对时 E_LR 与 E_sol 严格对消。
+    // Extrapolated 没有对应的 S 上泛函，有原子对时拒绝（无原子对即只做扣除）
+    using M = OpenMM::AmoebaMultipoleForce;
+    switch (solute_multipole->getPolarizationType()) {
+    case M::Direct:
+        setup.polarization.mutual = false;
+        break;
+    case M::Mutual:
+        setup.polarization.mutual = true;
+        break;
+    default:
+        if (!force.getNonbondedI().empty()) {
+            throw OpenMM::OpenMMException("ModAmoeba: solute Context "
+                                          "polarization must be Direct or "
+                                          "Mutual");
+        }
+    }
+    setup.polarization.target_epsilon =
+        solute_multipole->getMutualInducedTargetEpsilon();
+    setup.polarization.max_iterations =
+        solute_multipole->getMutualInducedMaxIterations();
 
     ExtractParameters(setup, solute_system, force);
     // 多极与 vdW 之外的 Force 也不得使用周期边界：SetSoluteContextPositions

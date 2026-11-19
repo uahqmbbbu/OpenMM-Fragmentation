@@ -7,7 +7,8 @@
 //   - m/d/p/u scale 恒为 1：只处理片段间长程对，无 1-2 ~ 1-5 排除；
 //   - 诱导偶极由调用方给出，direct 与 polar 相同（Uind == Uinp）；
 //   - 诱导偶极间的相互作用由 mutual 参数控制；
-//   - 另行输出永久多极的场（由 Vijd/Vjid 转回实验室坐标系）。
+//   - 另行输出永久多极的场（由 Vijd/Vjid 转回实验室坐标系）；
+//   - 另有 ComputeDipoleFieldPair 给出诱导偶极的场，供 mutual SCF 使用。
 
 #include "ReferenceModAmoebaElectrostatic.h"
 #include "unit.h"
@@ -109,11 +110,52 @@ auto buildSphericalQuadrupoleRotationMatrix(const double (&D1)[3][3],
     D2[4][4] = D1[2][1] * D1[1][2] + D1[1][1] * D1[2][2];
 }
 
+// Thole 阻尼的 a u^3 与 exp(-a u^3)，u = r / (damping_i damping_j)，
+// a = min(thole_i, thole_j)；ComputeMultipolePair 与 ComputeDipoleFieldPair
+// 共用，保证 SCF 的诱导场与 mutual 力项的阻尼一致
+struct TholeExponent {
+    double au3;
+    double expau3;
+};
+
+auto ComputeTholeExponent(const Modify::amoeba::LabMultipole &labI,
+                          const Modify::amoeba::LabMultipole &labJ, double r)
+    -> TholeExponent {
+    const double dmp = labI.damping_factor * labJ.damping_factor;
+    const double a = labI.thole < labJ.thole ? labI.thole : labJ.thole;
+    const double u = r / dmp;
+    const double au3 = std::fabs(dmp) > 1.0e-5f ? a * u * u * u : 0.0;
+    const double expau3 = std::fabs(dmp) > 1.0e-5f ? std::exp(-au3) : 0.0;
+    return {.au3 = au3, .expau3 = expau3};
+}
+
 } // namespace
 
+// 偶极 d 在 r 处的阻尼场：kc / r^3 [2 d0 (d·n) n - d1 (d - (d·n) n)]，
+// n = r / |r|。d0、d1 即 ComputeMultipolePair 中的 thole_d0、thole_d1，与
+// mutual 力项对应的耦合一致：-nu·T_S·nu / 2 对坐标的梯度就是 mutual 力项
+auto Modify::amoeba::ComputeDipoleFieldPair(const LabMultipole &labI,
+                                            const LabMultipole &labJ,
+                                            const Vec3 &dipoleI,
+                                            const Vec3 &dipoleJ)
+    -> DipoleFieldPair {
+    const Vec3 deltaR = labJ.position - labI.position;
+    const double r = std::sqrt(deltaR.dot(deltaR));
+    const Vec3 n = deltaR / r;
+    const auto [au3, expau3] = ComputeTholeExponent(labI, labJ, r);
+    const double thole_d0 = 1.0 - expau3 * (1.0 + 1.5 * au3);
+    const double thole_d1 = 1.0 - expau3;
+    const double scale = unit::INV_4PI_EPSILON0 / (r * r * r);
+    const double parallel = scale * (2.0 * thole_d0 + thole_d1);
+    const double perpendicular = scale * thole_d1;
+    return {
+        .field_i = n * (parallel * dipoleJ.dot(n)) - dipoleJ * perpendicular,
+        .field_j = n * (parallel * dipoleI.dot(n)) - dipoleI * perpendicular};
+}
+
 auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
-                                          const LabMultipole &labJ,
-                                          bool mutual) -> MultipolePairResult {
+                                          const LabMultipole &labJ, bool mutual)
+    -> MultipolePairResult {
     const auto particleI = ToSpherical(labI);
     const auto particleJ = ToSpherical(labJ);
 
@@ -238,12 +280,7 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
     rInvVec[1] = unit::INV_4PI_EPSILON0 * rInv;
     for (int i = 2; i < 7; ++i) { rInvVec[i] = rInvVec[i - 1] * rInv; }
 
-    const double dmp = particleI.dampingFactor * particleJ.dampingFactor;
-    const double a =
-        particleI.thole < particleJ.thole ? particleI.thole : particleJ.thole;
-    const double u = r / dmp;
-    const double au3 = std::fabs(dmp) > 1.0e-5f ? a * u * u * u : 0.0;
-    const double expau3 = std::fabs(dmp) > 1.0e-5f ? std::exp(-au3) : 0.0;
+    const auto [au3, expau3] = ComputeTholeExponent(labI, labJ, r);
     const double a2u6 = au3 * au3;
     const double a3u9 = a2u6 * au3;
     const double thole_c = 1.0 - expau3;

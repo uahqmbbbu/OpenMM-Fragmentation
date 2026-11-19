@@ -65,6 +65,20 @@ auto FindForce(const OpenMM::System &system) -> const ForceType * {
     return nullptr;
 }
 
+// E_LR 诱导偶极的求法，跟随溶质 Context 的 AmoebaMultipoleForce：
+//   - Direct：nu = alpha G / kc，诱导偶极之间不相互作用；
+//   - Mutual：nu = alpha (G + T_S nu) / kc 迭代到自洽，T_S 只含 S 中的原子对。
+// 收敛判据与 OpenMM 一致：Jacobi 修正量 alpha (G + T_S nu) / kc - nu 的 RMS
+// （Debye）小于 target_epsilon；超过 max_iterations 仍未收敛则报错
+struct Polarization {
+    bool mutual{false};
+    double target_epsilon{0.0}; // Debye
+    int max_iterations{0};
+};
+
+// e nm → Debye，与 OpenMM AMOEBA 的收敛判据单位一致
+constexpr double DEBYE_PER_E_NM = 48.033324;
+
 // ModAmoeba 与平台无关的初始化结果，Reference 与 CUDA Kernel 共用
 struct Setup {
     int N{0};
@@ -73,6 +87,7 @@ struct Setup {
 
     // vdW 恒不截断：溶质 Context 的 AmoebaVdwForce 须为 NoCutoff
     VdwPotential vdw_potential{VdwPotential::Buffered147};
+    Polarization polarization;
     std::vector<MultipoleSite> multipole_sites;
     std::vector<VdwSite> vdw_sites;
     std::vector<Pair> pairs;

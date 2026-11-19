@@ -89,6 +89,7 @@ auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
 
     N = setup.N;
     num_pairs = static_cast<int>(setup.pairs.size());
+    polarization = setup.polarization;
     solute_context = setup.solute_context;
 
     atom_map.initialize(*cu, setup.solute_to_full);
@@ -107,8 +108,15 @@ auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
     induced_dipoles.initialize(*cu, 3 * n, real_size, "modAmoebaInduced");
     torques.initialize<unsigned long long>(*cu, 3 * n, "modAmoebaTorques");
     fields.initialize<unsigned long long>(*cu, 3 * n, "modAmoebaFields");
-    // 场的计算不读诱导偶极，但仍会经过同一函数，先置零避免未初始化的值
+    // 永久场的计算不读诱导偶极，但仍会经过同一函数；mutual SCF 以上一步的
+    // nu 为初值，第一步从零开始
     induced_dipoles.upload(std::vector<double>(3 * n, 0.0), true);
+    if (polarization.mutual) {
+        scf_residual.initialize(*cu, 3 * n, real_size, "modAmoebaScfResidual");
+        scf_direction.initialize(*cu, 3 * n, real_size,
+                                 "modAmoebaScfDirection");
+        scf_state.initialize<double>(*cu, 5, "modAmoebaScfState");
+    }
 
-    compileKernels(setup.vdw_potential);
+    compileKernels(setup.vdw_potential, polarization.mutual);
 }

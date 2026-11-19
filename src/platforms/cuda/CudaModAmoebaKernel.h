@@ -19,7 +19,8 @@ class Context;
 namespace Modify {
 
 // ReferenceModAmoebaKernel 的 CUDA 实现：溶质 Context 给出 -E_sol、-F_sol；
-// 片段间永久场、诱导偶极 nu = alpha G / kc，以及溶质片段间非键对上的
+// 片段间永久场 G、诱导偶极 nu（Direct：alpha G / kc；Mutual：设备端预条件
+// 共轭梯度解 nu = alpha (G + T_S nu) / kc），以及溶质片段间非键对上的
 // permanent multipole + nu 静电与 vdW 在本卡上计算。溶质 Context 可在
 // Reference 或另一张卡上。
 class CudaModAmoebaKernel : public ModAmoebaKernel {
@@ -40,6 +41,7 @@ class CudaModAmoebaKernel : public ModAmoebaKernel {
 
     int N{0};
     int num_pairs{0};
+    amoeba::Polarization polarization;
     CudaAtomMapping atom_map;
     CudaSoluteContext solute;
 
@@ -60,16 +62,26 @@ class CudaModAmoebaKernel : public ModAmoebaKernel {
     OpenMM::CudaArray induced_dipoles; // real[3N]
     OpenMM::CudaArray torques;         // fixed point[3N]
     OpenMM::CudaArray fields;          // fixed point[3N]
+    // mutual SCF：残差、搜索方向（real[3N]）与设备端标量状态（double[5]）
+    OpenMM::CudaArray scf_residual;
+    OpenMM::CudaArray scf_direction;
+    OpenMM::CudaArray scf_state;
 
     CUmodule module{nullptr};
     CUfunction gather_kernel{nullptr};
     CUfunction update_sites_kernel{nullptr};
     CUfunction field_kernel{nullptr};
     CUfunction induce_kernel{nullptr};
+    CUfunction dipole_field_kernel{nullptr};
+    CUfunction scf_init_kernel{nullptr};
+    CUfunction scf_step_kernel{nullptr};
     CUfunction pair_kernel{nullptr};
     CUfunction map_torque_kernel{nullptr};
-    auto compileKernels(amoeba::VdwPotential vdw_potential) -> void;
-    auto computePairs(bool includeForces, bool includeEnergy) -> void;
+    auto compileKernels(amoeba::VdwPotential vdw_potential, bool mutual)
+        -> void;
+    // 返回 F_S[nu] 与成对公式能量之差（Direct 时为零）
+    auto computePairs(bool includeForces, bool includeEnergy) -> double;
+    auto solveMutualDipoles(int pair_work_units) -> double;
 };
 
 } // namespace Modify

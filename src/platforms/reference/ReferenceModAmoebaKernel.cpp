@@ -17,6 +17,7 @@ auto Modify::ReferenceModAmoebaKernel::initialize(const OpenMM::System &system,
     solute_to_full = std::move(setup.solute_to_full);
     solute_context = setup.solute_context;
     vdw_potential = amoeba::SelectVdwPotential(setup.vdw_potential);
+    polarization = setup.polarization;
     multipole_sites = std::move(setup.multipole_sites);
     vdw_sites = std::move(setup.vdw_sites);
     pairs = std::move(setup.pairs);
@@ -26,6 +27,13 @@ auto Modify::ReferenceModAmoebaKernel::initialize(const OpenMM::System &system,
     lab_multipoles.resize(N);
     vdw_positions.resize(N);
     torques.resize(N);
+    induced_dipoles.assign(N, OpenMM::Vec3());
+    if (polarization.mutual) {
+        residual.resize(N);
+        preconditioned.resize(N);
+        direction.resize(N);
+        dipole_field.resize(N);
+    }
     forces.resize(N);
 }
 
@@ -41,7 +49,7 @@ auto Modify::ReferenceModAmoebaKernel::execute(OpenMM::ContextImpl &context,
     const double solute_energy = solute_state.getPotentialEnergy();
     const auto &solute_forces = solute_state.getForces();
 
-    // 片段间修正：E_LR、F_LR，诱导偶极由片段间永久场求出
+    // 片段间修正：E_LR、F_LR，诱导偶极在 S 上求出
     energy = 0.0;
     if (!pairs.empty()) { computeInteractions(); }
 

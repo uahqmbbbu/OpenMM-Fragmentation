@@ -106,16 +106,21 @@ main-nucleic \
 实验性的 AMOEBA long-range 使用独立入口 `main-nucleic-amoeba`：
 Full 平台可用 Reference 或 CUDA。该入口不添加 ModMM，由 ModAmoeba 同时计算
 溶质扣除与片段间长程项，返回 -E_sol + E_LR：E_sol 取自溶质 Context，E_LR 在
-片段间原子对上计算永久多极静电、vdW 与片段间诱导。E_LR 的诱导偶极只由其他
-片段的永久多极直接诱导（nu = alpha G / kc），诱导偶极之间不相互作用，不读取
-溶质 Context 的诱导偶极；nu 是 E_LR 对偶极的极小点，能量与力严格共轭（见
-test/amoeba-longrange/run_fd.sh）。E_LR 的多极矩、极化率、坐标轴与 vdW 参数
-全部取自溶质 Context 的 System（-s 的第二个 XML），`--solute-system` 不参与
-计算：为与 Amber 入口共用运行脚本仍须给出，与 -s 的第二个 XML 不一致时只
-打印告警。溶质 Context 的 System 须非周期、多极静电与 vdW 均为 NoCutoff（否则
-初始化报错），极化方式不限；Full System 也不限制极化类型。此时片段间的永久
-静电与 vdW 与 E_sol 中的对应部分严格对消，只扣除片段内部的作用；极化部分则是
-扣除溶质整体的极化能，换成片段间的 direct 诱导能，片段内的极化交给 ML。
+片段间原子对 S 上计算永久多极静电、vdW 与片段间诱导。E_LR 的诱导偶极只在 S
+上求出，不读取溶质 Context 的诱导偶极，求法跟随溶质的极化类型：Mutual 时
+nu = alpha (G + T_S nu) / kc 迭代到自洽，G 为其他片段的永久多极场，T_S nu
+为其他片段诱导偶极的场，片段之间相互极化；收敛阈值与最大迭代数取自溶质的
+mutualinducedtargetepsilon / mutualinducedmaxiterations，不收敛时报错。
+Direct 时 nu = alpha G / kc，诱导偶极之间不相互作用；Extrapolated 不支持。
+nu 是 S 上极化泛函的驻点：Direct 与 SCF 收敛极限下能量与力严格共轭（见
+test/amoeba-longrange/run_fd.sh）；有限收敛阈值下力保留小的响应残差，能量
+补上 SCF 残差项后误差为二阶。E_LR 的多极矩、极化率、坐标轴、极化类型与 vdW 参数全部取自溶质
+Context 的 System（-s 的第二个 XML），`--solute-system` 不参与计算：为与
+Amber 入口共用运行脚本仍须给出，与 -s 的第二个 XML 不一致时只打印告警。溶质
+Context 的 System 须非周期、多极静电与 vdW 均为 NoCutoff（否则初始化报错）；
+Full System 不限制极化类型。此时片段间的永久静电与 vdW 与 E_sol 中的对应部分
+严格对消，只扣除片段内部的作用；极化部分则是扣除溶质整体的极化能，换成片段
+间的诱导能，片段内的极化交给 ML。
 --no-long-range 时 ModAmoeba 只做溶质扣除。
 
 纯力场模拟使用 main-mm，只需完整 System，不创建溶质 Context，也不添加任何

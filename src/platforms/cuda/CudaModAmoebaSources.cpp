@@ -4,10 +4,13 @@
 //   modAmoebaMapTorque         ← MapTorqueToForces
 //   amoebaComputeMultipolePair ← ComputeMultipolePair
 //   amoebaComputeVdw           ← ComputeVdwPair
-//   modAmoebaPermanentField + modAmoebaInduceDirect ← induceDipoles
+//   amoebaComputeDipoleFieldPair ← ComputeDipoleFieldPair
+//   modAmoebaPermanentField + modAmoebaInduceDirect ← induceDipoles（Direct）
+//   modAmoebaDipoleField + modAmoebaScfInit/Step ← solveMutualDipoles（Mutual）
 // 编译时需要先拼接 GetCudaModifyCommonSource()（real/mixed/real4 与定点转换），
-// 并由主机端定义 AMOEBA_* 宏（坐标轴类型编号与库仑常数）；定义 AMOEBA_MUTUAL
-// 时计入诱导偶极之间的作用（对应 Reference 的 mutual 参数），当前不定义。
+// 并由主机端定义 AMOEBA_* 宏（坐标轴类型编号、库仑常数、Debye 换算与 SCF 的
+// block 大小）；溶质为 Mutual 极化时定义 AMOEBA_MUTUAL，计入诱导偶极之间的
+// 作用（对应 Reference 的 mutual 参数）。
 //
 // 与 Reference 的差异：奇异坐标系在 Reference 中抛异常，设备端无法抛出，
 // 会得到 NaN。
@@ -515,6 +518,40 @@ __device__ inline void amoebaBuildSphericalQuadrupoleRotationMatrix(
     D2[4][4] = D1[2][1] * D1[1][2] + D1[1][1] * D1[2][2];
 }
 
+// Thole 阻尼的 a u^3 与 exp(-a u^3)，u = r / (damping_i damping_j)，
+// a = min(thole_i, thole_j)；amoebaComputeMultipolePair 与
+// amoebaComputeDipoleFieldPair 共用，保证 SCF 的诱导场与 mutual 力项一致
+__device__ inline void amoebaTholeExponent(real r, real tholeI, real tholeJ,
+                                           real dampingI, real dampingJ,
+                                           real &au3, real &expau3) {
+    const real dmp = dampingI * dampingJ;
+    const real a = tholeI < tholeJ ? tholeI : tholeJ;
+    const real u = r / dmp;
+    au3 = fabs(dmp) > 1.0e-5f ? a * u * u * u : (real) 0;
+    expau3 = fabs(dmp) > 1.0e-5f ? exp(-au3) : (real) 0;
+}
+
+// 单对偶极场（← ComputeDipoleFieldPair）：dipoleJ 在 i 处、dipoleI 在 j 处的
+// Thole 阻尼场 kc / r^3 [2 d0 (d·n) n - d1 (d - (d·n) n)]，d0/d1 即
+// amoebaComputeMultipolePair 的 thole_d0/thole_d1
+__device__ inline void amoebaComputeDipoleFieldPair(
+        avec3 positionI, avec3 positionJ, avec3 dipoleI, avec3 dipoleJ,
+        real tholeI, real tholeJ, real dampingI, real dampingJ,
+        avec3 &field_i, avec3 &field_j) {
+    const avec3 deltaR = positionJ - positionI;
+    const real r = sqrt(dot(deltaR, deltaR));
+    const avec3 n = deltaR / r;
+    real au3, expau3;
+    amoebaTholeExponent(r, tholeI, tholeJ, dampingI, dampingJ, au3, expau3);
+    const real thole_d0 = 1 - expau3 * (1 + (real) 1.5 * au3);
+    const real thole_d1 = 1 - expau3;
+    const real scale = (real) AMOEBA_INV_4PI_EPSILON0 / (r * r * r);
+    const real parallel = scale * (2 * thole_d0 + thole_d1);
+    const real perpendicular = scale * thole_d1;
+    field_i = n * (parallel * dot(dipoleJ, n)) - dipoleJ * perpendicular;
+    field_j = n * (parallel * dot(dipoleI, n)) - dipoleI * perpendicular;
+}
+
 // 单对 permanent multipole + 诱导偶极静电作用（非周期、无截断）。
 // labI/labJ 为实验室坐标系多极矩，uindI/uindJ 为诱导偶极；
 // 返回能量，force_i/torque_i/torque_j 为输出（force_j = -force_i），
@@ -626,11 +663,8 @@ __device__ real amoebaComputeMultipolePair(
     for (int i = 2; i < 7; ++i)
         rInvVec[i] = rInvVec[i - 1] * rInv;
 
-    const real dmp = dampingI * dampingJ;
-    const real a = tholeI < tholeJ ? tholeI : tholeJ;
-    const real u = r / dmp;
-    const real au3 = fabs(dmp) > 1.0e-5f ? a * u * u * u : (real) 0;
-    const real expau3 = fabs(dmp) > 1.0e-5f ? exp(-au3) : (real) 0;
+    real au3, expau3;
+    amoebaTholeExponent(r, tholeI, tholeJ, dampingI, dampingJ, au3, expau3);
     const real a2u6 = au3 * au3;
     const real a3u9 = a2u6 * au3;
     const real thole_c = 1 - expau3;
@@ -975,6 +1009,179 @@ extern "C" __global__ void modAmoebaInduceDirect(
     inducedDipoles[3*i] = scale * (real) ((long long) fieldBuffers[i]);
     inducedDipoles[3*i+1] = scale * (real) ((long long) fieldBuffers[i+numAtoms]);
     inducedDipoles[3*i+2] = scale * (real) ((long long) fieldBuffers[i+2*numAtoms]);
+}
+
+// ---- mutual SCF：预条件共轭梯度解 A nu = G，A = kc alpha^-1 - T_S ----
+// 与 ReferenceModAmoebaKernel::solveMutualDipoles 逐步对应。向量按 3*i+c 存放；
+// 标量状态 scfState 留在设备上，主机每批迭代下载一次：
+//   AMOEBA_SCF_RZ：r·z；AMOEBA_SCF_RMS：z 的 RMS（Debye）；
+//   AMOEBA_SCF_STATUS：0 迭代中，1 已收敛，-1 A 非正定，-2 超过最大迭代数；
+//   AMOEBA_SCF_ITERATIONS：已完成的迭代数；
+//   AMOEBA_SCF_RESIDUAL_ENERGY：-nu·r / 2，F_S[nu] 与成对公式能量之差。
+// 状态非 0 时 modAmoebaDipoleField 与 modAmoebaScfStep 直接返回，因此主机可以
+// 一次排入多步迭代，收敛后的多余迭代不改变结果。
+#define AMOEBA_SCF_RZ 0
+#define AMOEBA_SCF_RMS 1
+#define AMOEBA_SCF_STATUS 2
+#define AMOEBA_SCF_ITERATIONS 3
+#define AMOEBA_SCF_RESIDUAL_ENERGY 4
+
+__device__ inline double amoebaFieldValue(
+        const unsigned long long* __restrict__ fieldBuffers, int k, int numAtoms) {
+    return (double) ((long long) fieldBuffers[(k % 3) * numAtoms + k / 3]) /
+           4294967296.0;
+}
+
+// q = A p 的一个分量；alpha = 0 的原子 p 恒为零，只剩 -T_S p
+__device__ inline double amoebaApplyA(double alpha, double p, double tp) {
+    return alpha > 0 ? (double) AMOEBA_INV_4PI_EPSILON0 * p / alpha - tp : -tp;
+}
+
+// 单 block 求和：每个线程的 values[0..2] 换成全 block 的和
+__device__ void amoebaScfBlockSum(double *values) {
+    __shared__ double buffer[3][AMOEBA_SCF_BLOCK_SIZE];
+    for (int c = 0; c < 3; ++c)
+        buffer[c][threadIdx.x] = values[c];
+    __syncthreads();
+    for (int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
+        if (threadIdx.x < stride)
+            for (int c = 0; c < 3; ++c)
+                buffer[c][threadIdx.x] += buffer[c][threadIdx.x + stride];
+        __syncthreads();
+    }
+    for (int c = 0; c < 3; ++c)
+        values[c] = buffer[c][0];
+    __syncthreads();
+}
+
+__device__ inline void amoebaScfFinish(double *scfState, const double *sums,
+                                       int numAtoms, int iterations,
+                                       double targetEpsilon, int maxIterations) {
+    const double rms =
+        sqrt(sums[1] / numAtoms) * (double) AMOEBA_DEBYE_PER_E_NM;
+    scfState[AMOEBA_SCF_RZ] = sums[0];
+    scfState[AMOEBA_SCF_RMS] = rms;
+    scfState[AMOEBA_SCF_ITERATIONS] = iterations;
+    scfState[AMOEBA_SCF_RESIDUAL_ENERGY] = -0.5 * sums[2];
+    scfState[AMOEBA_SCF_STATUS] =
+        rms < targetEpsilon ? 1 : (iterations >= maxIterations ? -2 : 0);
+}
+
+// 每个非键对一个线程（grid-stride）：累加 T_S dipoles。
+// scfState 为空时无条件计算（SCF 初值），否则 SCF 结束后直接返回
+extern "C" __global__ void modAmoebaDipoleField(
+        unsigned long long* __restrict__ fieldBuffers,
+        const real4* __restrict__ positions,
+        const real* __restrict__ dipoles,
+        const real* __restrict__ siteDamping,
+        const int2* __restrict__ pairIndices,
+        const double* __restrict__ scfState,
+        int numPairs, int numAtoms) {
+    if (scfState != NULL && scfState[AMOEBA_SCF_STATUS] != 0)
+        return;
+    for (int index = blockIdx.x * blockDim.x + threadIdx.x; index < numPairs;
+         index += blockDim.x * gridDim.x) {
+        const int2 pair = pairIndices[index];
+        const int i = pair.x;
+        const int j = pair.y;
+        avec3 field_i, field_j;
+        amoebaComputeDipoleFieldPair(
+            av(positions[i]), av(positions[j]),
+            av(dipoles[3*i], dipoles[3*i+1], dipoles[3*i+2]),
+            av(dipoles[3*j], dipoles[3*j+1], dipoles[3*j+2]),
+            siteDamping[2*i], siteDamping[2*j],
+            siteDamping[2*i+1], siteDamping[2*j+1], field_i, field_j);
+        amoebaAddField(fieldBuffers, i, numAtoms, field_i);
+        amoebaAddField(fieldBuffers, j, numAtoms, field_j);
+    }
+}
+
+// 单 block：fieldBuffers = G + T_S nu（nu 为上一步的诱导偶极），
+// r = G - A nu，z = alpha r / kc，p = z；清零场缓冲供迭代使用
+extern "C" __global__ void modAmoebaScfInit(
+        unsigned long long* __restrict__ fieldBuffers,
+        const real* __restrict__ polarity,
+        const real* __restrict__ dipoles,
+        real* __restrict__ residual,
+        real* __restrict__ direction,
+        double* __restrict__ scfState,
+        int numAtoms, double targetEpsilon, int maxIterations) {
+    double sums[3] = {0, 0, 0}; // r·z, z·z, nu·r
+    for (int k = threadIdx.x; k < 3*numAtoms; k += blockDim.x) {
+        const double alpha = polarity[k / 3];
+        const double nu = dipoles[k];
+        const double r =
+            amoebaFieldValue(fieldBuffers, k, numAtoms) - amoebaApplyA(alpha, nu, 0);
+        const double z = alpha * r / (double) AMOEBA_INV_4PI_EPSILON0;
+        residual[k] = r;
+        direction[k] = z;
+        sums[0] += r * z;
+        sums[1] += z * z;
+        sums[2] += nu * r;
+        fieldBuffers[(k % 3) * numAtoms + k / 3] = 0;
+    }
+    amoebaScfBlockSum(sums);
+    if (threadIdx.x == 0)
+        amoebaScfFinish(scfState, sums, numAtoms, 0, targetEpsilon,
+                        maxIterations);
+}
+
+// 单 block：一步共轭梯度，fieldBuffers = T_S p；结束时清零场缓冲
+extern "C" __global__ void modAmoebaScfStep(
+        unsigned long long* __restrict__ fieldBuffers,
+        const real* __restrict__ polarity,
+        real* __restrict__ dipoles,
+        real* __restrict__ residual,
+        real* __restrict__ direction,
+        double* __restrict__ scfState,
+        int numAtoms, double targetEpsilon, int maxIterations) {
+    if (scfState[AMOEBA_SCF_STATUS] != 0)
+        return;
+    const double rz = scfState[AMOEBA_SCF_RZ];
+    const int iterations = (int) scfState[AMOEBA_SCF_ITERATIONS] + 1;
+
+    double sums[3] = {0, 0, 0};
+    for (int k = threadIdx.x; k < 3*numAtoms; k += blockDim.x) {
+        const double p = direction[k];
+        sums[0] += p * amoebaApplyA(polarity[k / 3], p,
+                                    amoebaFieldValue(fieldBuffers, k, numAtoms));
+    }
+    amoebaScfBlockSum(sums);
+    const double pq = sums[0];
+    if (!(pq > 0)) {
+        if (threadIdx.x == 0)
+            scfState[AMOEBA_SCF_STATUS] = -1;
+        return;
+    }
+    const double step = rz / pq;
+
+    sums[0] = sums[1] = sums[2] = 0;
+    for (int k = threadIdx.x; k < 3*numAtoms; k += blockDim.x) {
+        const double alpha = polarity[k / 3];
+        const double p = direction[k];
+        const double q =
+            amoebaApplyA(alpha, p, amoebaFieldValue(fieldBuffers, k, numAtoms));
+        const double nu = dipoles[k] + step * p;
+        const double r = residual[k] - step * q;
+        const double z = alpha * r / (double) AMOEBA_INV_4PI_EPSILON0;
+        dipoles[k] = nu;
+        residual[k] = r;
+        sums[0] += r * z;
+        sums[1] += z * z;
+        sums[2] += nu * r;
+    }
+    amoebaScfBlockSum(sums);
+    const double beta = sums[0] / rz;
+
+    for (int k = threadIdx.x; k < 3*numAtoms; k += blockDim.x) {
+        const double z =
+            polarity[k / 3] * residual[k] / (double) AMOEBA_INV_4PI_EPSILON0;
+        direction[k] = z + beta * direction[k];
+        fieldBuffers[(k % 3) * numAtoms + k / 3] = 0;
+    }
+    if (threadIdx.x == 0)
+        amoebaScfFinish(scfState, sums, numAtoms, iterations, targetEpsilon,
+                        maxIterations);
 }
 
 // 每个非键对一个线程（grid-stride）：多极静电 + vdW

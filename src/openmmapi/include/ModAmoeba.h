@@ -11,16 +11,24 @@ namespace Modify {
 class ModAmoebaImpl;
 
 // 溶质 AMOEBA 扣除与片段间长程修正，返回 -E_sol + E_LR：
-//   - E_sol：溶质 Context 的全部作用（溶质自己做极化，方式不限）
+//   - E_sol：溶质 Context 的全部作用（溶质自己做极化）
 //   - E_LR：指定原子对 S 上的 multipole 静电、片段间诱导与 vdW，均不截断、
 //     非周期；vdW 势函数取自溶质 Context 的 AmoebaVdwForce。
-//     诱导偶极 nu_i = alpha_i G_i / kc，G_i 只含 S 中与 i 成对的原子的永久
-//     多极场（即其他片段），诱导偶极之间不相互作用；诱导能为 -nu·G / 2。
-//     nu 是该能量对偶极的极小点，能量与力严格共轭
-// 多极矩、极化率、坐标轴与 vdW 参数全部取自溶质 Context 的 System，没有第二个
-// 来源。溶质 Context 须非周期，多极与 vdW 均为 NoCutoff；此时 S 取全部片段间
-// 对，S 上的永久静电与 vdW 与 E_sol 中的对应部分严格对消；极化部分则是扣除
-// 溶质整体的极化能，换成片段间的 direct 诱导能
+//     G_i 为 S 中与 i 成对的原子（即其他片段）在 i 处的永久多极场，T_S 为
+//     S 上的偶极场张量。诱导偶极 nu 的求法跟随溶质的极化类型：
+//       Mutual：nu_i = alpha_i (G_i + (T_S nu)_i) / kc，片段之间相互极化，
+//               收敛阈值与最大迭代数取自溶质的 mutualInducedTargetEpsilon /
+//               mutualInducedMaxIterations，不收敛时报错；
+//       Direct：nu_i = alpha_i G_i / kc，诱导偶极之间不相互作用；
+//       Extrapolated：S 非空时拒绝。
+//     nu 是 S 上极化泛函
+//       F_S = E_pp + kc nu·alpha^-1·nu / 2 - nu·G [- nu·T_S·nu / 2]
+//     的驻点，诱导能为 -nu·G / 2，由包络定理能量与力共轭：Direct 与 SCF
+//     收敛极限下严格成立，有限阈值下力保留小的响应残差，能量误差为二阶
+// 多极矩、极化率、坐标轴、极化类型与 vdW 参数全部取自溶质 Context 的 System，
+// 没有第二个来源。溶质 Context 须非周期，多极与 vdW 均为 NoCutoff；此时 S 取
+// 全部片段间对，S 上的永久静电与 vdW 与 E_sol 中的对应部分严格对消；极化部分
+// 则是扣除溶质整体的极化能，换成片段间的诱导能
 class ModAmoeba : public OpenMM::Force {
   public:
     ModAmoeba() = default;

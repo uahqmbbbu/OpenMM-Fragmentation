@@ -1,19 +1,22 @@
 // ModAmoeba 与 OpenMM 原生 AMOEBA 的对照测试（Full = Solute）。
 //
-// ModAmoeba 返回 -E_sol + E_LR：E_sol 来自溶质 Context，E_LR 是指定原子对上
-// 的 multipole + vdW，诱导偶极 nu = alpha G / kc，G 为这些原子对上的永久场。
-// 做法：清空 multipole covalent map，NoCutoff，direct 极化，pair 列表取全部
-// i<j，此时 nu 就是原生 direct 极化的诱导偶极：
+// ModAmoeba 返回 -E_sol + E_LR：E_sol 来自溶质 Context，E_LR 是指定原子对 S
+// 上的 multipole + vdW + 诱导。诱导偶极的求法跟随溶质 Context：Mutual 时
+// nu = alpha (G + T_S nu) / kc 迭代到自洽，Direct 时 nu = alpha G / kc；
+// G、T_S 只含 S 上的原子对。
+// 做法：清空 multipole covalent map，NoCutoff，mutual 极化（SCF 收紧到
+// 1e-12 Debye），pair 列表取全部 i<j，此时 nu 就是原生 mutual 极化的诱导偶极：
 //   - ModAmoeba（force group 1）的能量与力应为 0（-E_sol + E_LR 严格对消）
 //   - E_LR = ModAmoeba + E_sol 应等于 OpenMM 原生 AMOEBA（group 0）
-// 原生 direct 极化的力是能量的精确梯度，后者因此同时检验了 E_LR 的共轭。
+// 原生 mutual 极化的力是能量的精确梯度，后者因此同时检验了 E_LR 的共轭，以及
+// SCF 所用的诱导场与 mutual 力项一致。
 //
 // 用例：
 //   1. 两粒子 NoAxisType：检查 multipole pair 公式本身
 //   2. 6 粒子覆盖全部坐标轴类型（含 vdW 缩减位点），及其镜像构型（ZThenX 手性）
 //   3. 跨越盒边界的周期 full System（溶质 Context 为 NoCutoff）
-//   4. 溶质 Context 为 mutual 极化时同样可用（E_LR 仍等于原生 direct，
-//      只是不再与 E_sol 对消）；初始化校验（映射、PME、周期 vdW 与其他周期 Force）
+//   4. full 与溶质均为 direct 极化（路线 2′）；初始化校验（映射、PME、
+//      Extrapolated 极化、周期 vdW 与其他周期 Force）
 //   5. run01 的 252 个溶质原子：multipole only / vdW only，vdW 另覆盖
 //      LennardJones 势函数（ModAmoeba 从 AmoebaVdwForce 读出）
 // 每个用例先在 Reference 上检查，再在 CUDA（double，mixed 仅作参考）上与
@@ -114,8 +117,8 @@ void Sanitize(System &s, bool zero_vdw) {
     s.setDefaultPeriodicBoxVectors({10, 0, 0}, {0, 10, 0}, {0, 0, 10});
     auto &mp = Multipole(s);
     mp.setNonbondedMethod(AmoebaMultipoleForce::NoCutoff);
-    mp.setPolarizationType(AmoebaMultipoleForce::Direct);
-    mp.setMutualInducedTargetEpsilon(1e-8);
+    mp.setPolarizationType(AmoebaMultipoleForce::Mutual);
+    mp.setMutualInducedTargetEpsilon(1e-12);
     mp.setMutualInducedMaxIterations(500);
     for (int i = 0; i < mp.getNumMultipoles(); ++i)
         for (int t = 0; t < AmoebaMultipoleForce::CovalentEnd; ++t)
@@ -203,7 +206,7 @@ auto CompareImpl(const char *name, const std::string &xml,
                  const std::string &solute_xml, const std::vector<Vec3> &pos,
                  double tol, const PairFilter &keep,
                  const PlatformCase &platform, Result &baseline,
-                 bool native_check, bool cancel_check) -> int {
+                 bool native_check) -> int {
     auto full = FromXml(xml);
     const int n = full->getNumParticles();
     Vdw(*full).setUseDispersionCorrection(false);
@@ -255,9 +258,9 @@ auto CompareImpl(const char *name, const std::string &xml,
         }
     }
 
-    // -E_sol + E_LR 严格对消（溶质 Context 与 full 的极化方式相同时）
-    const double zero_e = cancel_check ? std::fabs(modified.energy) : 0.0;
-    const double zero_f = cancel_check ? MaxNorm(modified.forces) : 0.0;
+    // -E_sol + E_LR 严格对消
+    const double zero_e = std::fabs(modified.energy);
+    const double zero_f = MaxNorm(modified.forces);
     bool ok;
     if (platform.rel_tol == 0.0) {
         ok = zero_e < tol && zero_f < tol;
@@ -316,15 +319,14 @@ std::vector<PlatformCase> platforms;
 auto Compare(const char *name, const std::string &xml,
              const std::vector<Vec3> &pos, double tol,
              const PairFilter &keep = {}, bool native_check = true,
-             const std::string &solute_xml = {}, bool cancel_check = true)
+             const std::string &solute_xml = {})
     -> int {
     int failed = 0;
     Result baseline;
     for (const auto &platform : platforms) {
         try {
             failed += CompareImpl(name, xml, solute_xml, pos, tol, keep,
-                                  platform, baseline, native_check,
-                                  cancel_check);
+                                  platform, baseline, native_check);
         } catch (const std::exception &e) {
             std::printf("%-22s %-20s EXCEPTION: %s\n", name,
                         Label(platform).c_str(), e.what());
@@ -510,9 +512,8 @@ auto main(int argc, char **argv) -> int {
         failed += Compare("frames (periodic)", Xml(*p), straddle, 1e-8, {},
                           false, solute_xml);
 
-        // 溶质 Context 为 mutual 极化：E_LR 不读溶质的诱导偶极，仍等于原生
-        // direct；-E_sol + E_LR 不再为零，不检查对消
-        std::unique_ptr<System> mutual(BuildSmall({
+        // full 与溶质均为 direct 极化：nu = alpha G / kc，同样严格对消
+        std::unique_ptr<System> direct(BuildSmall({
             {M::ZThenX, 1, 2, 3},
             {M::Bisector, 0, 2, -1},
             {M::ZBisect, 0, 3, 4},
@@ -520,10 +521,9 @@ auto main(int argc, char **argv) -> int {
             {M::ZOnly, 2, 0, -1},
             {M::NoAxisType, -1, -1, -1},
         }));
-        Sanitize(*mutual, false);
-        Multipole(*mutual).setPolarizationType(AmoebaMultipoleForce::Mutual);
-        failed += Compare("frames (mutual solute)", Xml(*s), pos, 1e-8, {}, true,
-                          Xml(*mutual), false);
+        Sanitize(*direct, false);
+        Multipole(*direct).setPolarizationType(AmoebaMultipoleForce::Direct);
+        failed += Compare("frames (direct)", Xml(*direct), pos, 1e-8);
     }
 
     // 4. 初始化校验：full System 保持合法，只检验 ModAmoeba 自身对 solute
@@ -567,6 +567,15 @@ auto main(int argc, char **argv) -> int {
         Multipole(*pme).setCutoffDistance(0.7);
         failed += ExpectRejected("solute context PME", xml, "NoCutoff",
                                  context_of(Xml(*pme)));
+
+        // 溶质 Context 为 Extrapolated 极化：S 上没有对应的泛函
+        std::unique_ptr<System> extrapolated(
+            BuildSmall({{M::ZOnly, 1, -1, -1}, {M::NoAxisType, -1, -1, -1}}));
+        Sanitize(*extrapolated, false);
+        Multipole(*extrapolated)
+            .setPolarizationType(AmoebaMultipoleForce::Extrapolated);
+        failed += ExpectRejected("solute extrapolated", xml, "Direct or Mutual",
+                                 context_of(Xml(*extrapolated)));
 
         // 多极为 NoCutoff 但 vdW 为 CutoffPeriodic：溶质仍是周期的
         std::unique_ptr<System> vdw_periodic(

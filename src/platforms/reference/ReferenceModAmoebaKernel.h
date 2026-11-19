@@ -17,10 +17,15 @@ class Context;
 namespace Modify {
 // AMOEBA 溶质扣除与长程修正，返回 -E_sol + E_LR：
 //   - 溶质 Context 给出 -E_sol、-F_sol
-//   - 在溶质片段间的非键对上计算 permanent multipole + 诱导偶极 nu 的静电
-//     作用，以及 vdW。nu = alpha G / kc，G 只含片段间（即这些原子对上）的
-//     永久多极场，诱导偶极之间不相互作用（direct 极化）。nu 是该能量对偶极
-//     的极小点，力不需要 dnu/dx 项，能量与力严格共轭
+//   - 在溶质片段间的非键对 S 上计算 permanent multipole + 诱导偶极 nu 的静电
+//     作用，以及 vdW。G 为 S 上的永久多极场，T_S 为 S 上的偶极场张量：
+//       Direct 溶质：nu = alpha G / kc，诱导偶极之间不相互作用；
+//       Mutual 溶质：nu = alpha (G + T_S nu) / kc，预条件共轭梯度迭代到自洽，
+//                    以上一步的 nu 为初值，力含 S 上的 mutual 项。
+//     nu 是 S 上极化泛函 F_S = E_pp + kc nu·alpha^-1·nu / 2 - nu·G
+//     [- nu·T_S·nu / 2] 的驻点，能量为 F_S[nu]（驻点上即 E_pp - nu·G / 2），
+//     由包络定理力不需要 dnu/dx 项，能量与力共轭（SCF 收敛极限下严格成立，
+//     有限阈值下力保留小的响应残差，能量误差为二阶）
 class ReferenceModAmoebaKernel : public ModAmoebaKernel {
   public:
     ReferenceModAmoebaKernel(std::string name, const OpenMM::Platform &platform)
@@ -37,6 +42,7 @@ class ReferenceModAmoebaKernel : public ModAmoebaKernel {
     int N{0};
     std::vector<int> solute_to_full;
     amoeba::VdwPotentialFunction vdw_potential{nullptr};
+    amoeba::Polarization polarization;
 
     // 初始化后不变的参数
     std::vector<amoeba::MultipoleSite> multipole_sites;
@@ -49,6 +55,15 @@ class ReferenceModAmoebaKernel : public ModAmoebaKernel {
     std::vector<amoeba::LabMultipole> lab_multipoles;
     std::vector<OpenMM::Vec3> vdw_positions;
     std::vector<OpenMM::Vec3> torques;
+    // S 上的诱导偶极 nu，跨步保留作为 mutual SCF 的初值
+    std::vector<OpenMM::Vec3> induced_dipoles;
+    // mutual SCF（共轭梯度）的残差、预条件残差、搜索方向与 T_S p
+    std::vector<OpenMM::Vec3> residual;
+    std::vector<OpenMM::Vec3> preconditioned;
+    std::vector<OpenMM::Vec3> direction;
+    std::vector<OpenMM::Vec3> dipole_field;
+    // F_S[nu] 与成对公式能量之差 -nu·r / 2，Direct 时恒为零
+    double residual_energy{0.0};
 
     // E_LR 与 F_LR（溶质编号）
     double energy{0.0};
@@ -58,6 +73,9 @@ class ReferenceModAmoebaKernel : public ModAmoebaKernel {
     auto computeInteractions() -> void;
     auto updateSites() -> void;
     auto induceDipoles() -> void;
+    auto solveMutualDipoles() -> void;
+    auto applyDipoleField(const std::vector<OpenMM::Vec3> &dipoles,
+                          std::vector<OpenMM::Vec3> &result) -> void;
     auto addVdwForce(int particle, const OpenMM::Vec3 &force) -> void;
 };
 } // namespace Modify

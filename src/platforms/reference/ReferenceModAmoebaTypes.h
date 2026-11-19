@@ -36,4 +36,9 @@ struct MultipolePairResult {
     OpenMM::Vec3 field_j{};
 };
 
+struct DipoleFieldPair {
+    OpenMM::Vec3 field_i{};
+    OpenMM::Vec3 field_j{};
+};
+
 } // namespace Modify::amoeba

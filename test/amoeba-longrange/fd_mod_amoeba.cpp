@@ -2,15 +2,17 @@
 //
 // ModAmoeba 返回 -E_sol + E_LR(nu)。本程序用中心差分
 //   g_FD = (E(x + h d) - E(x - h d)) / 2h
-// 与 -F·d 比较。E_sol 来自溶质 Context，本身共轭；E_LR 的诱导偶极
-// nu = alpha G / kc 是 E_LR 对偶极的极小点（G 只含片段间原子对上的永久场），
-// 力无需 dnu/dx 项，因此 g_FD 与 -F·d 应只差有限差分与 SCF 的噪声，
-// 与下面极化率置零的对照组同一量级。
+// 与 -F·d 比较。E_sol 来自溶质 Context，本身共轭；溶质为 mutual 极化，E_LR 的
+// 诱导偶极 nu = alpha (G + T_S nu) / kc 是 S 上极化泛函的驻点（G、T_S 只含
+// 片段间原子对），力无需 dnu/dx 项，能量取泛函值、SCF 误差以二阶进入，
+// 因此 g_FD 与 -F·d 应只差有限差分噪声，与下面极化率置零的对照组同一量级，
+// h 减半时缩小约 4 倍。
 //
 // 体系：test/run01/inucleic.xml 同时作为 full System 与溶质 Context 的
 // System（ModAmoeba 的参数也取自后者），坐标取 istate.xml 的前 252 个原子；
 // 片段间原子对由 NucleicFragment（regions = {{0, 251}}）生成。
-// 全部在 Reference 上计算，mutualInducedTargetEpsilon 收紧到 1e-10。
+// 全部在 Reference 上计算，mutualInducedTargetEpsilon 收紧到 1e-10（ModAmoeba
+// 的片段间 SCF 也取自溶质 Context，随之收紧）。
 //
 // 方向：
 //   - 随机单位方向（只动溶质；本体系 full 即溶质），h 单位 nm，
