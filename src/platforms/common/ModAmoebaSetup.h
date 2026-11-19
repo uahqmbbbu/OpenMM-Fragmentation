@@ -98,7 +98,8 @@ struct Setup {
     std::vector<Pair> pairs;
 };
 
-// 校验 ModAmoeba、full System 与溶质 Context，抽取溶质的多极、vdW 参数及非键对
+// 校验 ModAmoeba、full System 与溶质 Context，从溶质 Context 的 System 抽取
+// 多极、vdW 参数及非键对
 auto LoadSetup(const OpenMM::System &system, const ModAmoeba &force) -> Setup;
 
 } // namespace Modify::amoeba

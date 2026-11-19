@@ -106,11 +106,11 @@ auto ExtractParameters(Modify::amoeba::Setup &setup,
     const auto *vdw = FindForce<OpenMM::AmoebaVdwForce>(solute_system);
     if (multipole == nullptr || vdw == nullptr) {
         throw OpenMM::OpenMMException("ModAmoeba: Multipole and Vdw forces are "
-                                      "required in solute System");
+                                      "required in solute Context");
     }
     if (multipole->getNumMultipoles() != N || vdw->getNumParticles() != N) {
         throw OpenMM::OpenMMException(
-            "ModAmoeba: AMOEBA particle counts do not match solute System");
+            "ModAmoeba: AMOEBA particle counts do not match solute Context");
     }
     LoadVdwSettings(setup.vdw, *vdw);
     if (vdw->getAlchemicalMethod() != OpenMM::AmoebaVdwForce::None) {
@@ -185,12 +185,16 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
                                const ModAmoeba &force) -> Setup {
     Setup setup;
     setup.solute_to_full = force.getSoluteToFull();
-    const auto &solute_system = force.getSoluteSystem();
+
+    // 溶质 Context 是唯一的参数来源：-E_sol、-F_sol、诱导偶极 mu_sol，以及
+    // E_LR 所用的多极矩、坐标轴与 vdW 参数都取自它，两者不会不一致
+    setup.solute_context = &force.getSoluteContext();
+    const auto &solute_system = setup.solute_context->getSystem();
 
     setup.N = solute_system.getNumParticles();
     if (static_cast<int>(setup.solute_to_full.size()) != setup.N) {
         throw OpenMM::OpenMMException(
-            "ModAmoeba: solute mapping does not match solute System");
+            "ModAmoeba: solute mapping does not match solute Context");
     }
     for (const int full_index : setup.solute_to_full) {
         if (full_index < 0 || full_index >= system.getNumParticles()) {
@@ -199,18 +203,9 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
         }
     }
 
-    // 溶质 Context 提供 -E_sol、-F_sol 与诱导偶极 mu_sol；multipole/vdW
-    // 参数仍取自 setSoluteSystem 传入的 System，两者须逐原子对应
-    setup.solute_context = &force.getSoluteContext();
-    const auto &context_system = setup.solute_context->getSystem();
-    if (context_system.getNumParticles() != setup.N) {
-        throw OpenMM::OpenMMException(
-            "ModAmoeba: solute Context and solute System particle counts "
-            "differ");
-    }
     // getInducedDipoles() 是非 const 接口，但只读取 Context 中的结果
     const auto *solute_multipole =
-        FindForce<OpenMM::AmoebaMultipoleForce>(context_system);
+        FindForce<OpenMM::AmoebaMultipoleForce>(solute_system);
     if (solute_multipole == nullptr) {
         throw OpenMM::OpenMMException(
             "ModAmoeba: no AmoebaMultipoleForce found in solute Context");
@@ -219,6 +214,13 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
         OpenMM::AmoebaMultipoleForce::Mutual) {
         throw OpenMM::OpenMMException(
             "ModAmoeba: solute Context must use mutual polarization");
+    }
+    // PME 溶质会把溶质与自身周期像的静电一并扣除，而 E_LR 不截断、非周期，
+    // -E_sol + E_LR 不再对消。--no-long-range 只做扣除时同样错误，故无条件拒绝
+    if (solute_multipole->getNonbondedMethod() !=
+        OpenMM::AmoebaMultipoleForce::NoCutoff) {
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: solute Context multipole must use NoCutoff");
     }
     setup.solute_multipole =
         const_cast<OpenMM::AmoebaMultipoleForce *>(solute_multipole);

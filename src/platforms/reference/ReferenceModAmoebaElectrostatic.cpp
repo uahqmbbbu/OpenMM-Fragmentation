@@ -5,7 +5,7 @@
 //
 // 与上游的差异：
 //   - m/d/p/u scale 恒为 1：只处理片段间长程对，无 1-2 ~ 1-5 排除；
-//   - 诱导偶极取自全体系 SCF，direct 与 polar 相同（Uind == Uinp）；
+//   - 诱导偶极取自溶质体系 SCF，direct 与 polar 相同（Uind == Uinp）；
 //   - 恒按 mutual 极化计算诱导偶极间的相互作用。
 
 #include "ReferenceModAmoebaElectrostatic.h"

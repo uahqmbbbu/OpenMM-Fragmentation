@@ -2,6 +2,7 @@
 
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -24,6 +25,7 @@
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/AmoebaVdwForce.h>
 #include <openmm/NonbondedForce.h>
+#include <openmm/serialization/XmlSerializer.h>
 
 namespace main_setup {
 
@@ -105,28 +107,47 @@ inline void AddLongRangeForce(OpenMM::System &full_system,
 }
 
 // AMOEBA 入口：ModAmoeba 同时负责溶质扣除（溶质 Context）与片段间长程项，
-// 不再添加 ModMM。long_range 为 false 时不设原子对，只做扣除
+// 不再添加 ModMM。多极矩与 vdW 参数全部取自溶质 Context 的 System（-s 的第二
+// 个 XML）。long_range 为 false 时不设原子对，只做扣除
 inline void AddModAmoeba(OpenMM::System &full_system,
-                         std::unique_ptr<OpenMM::System> long_range_system,
                          const std::shared_ptr<OpenMM::Context> &solute_context,
                          const std::vector<int> &solute_to_full,
                          const NucleicFragment &fragment, bool long_range) {
-    if (!detail::HasForce<OpenMM::AmoebaMultipoleForce>(*long_range_system) ||
-        !detail::HasForce<OpenMM::AmoebaVdwForce>(*long_range_system)) {
+    const auto &solute_system = solute_context->getSystem();
+    if (!detail::HasForce<OpenMM::AmoebaMultipoleForce>(solute_system) ||
+        !detail::HasForce<OpenMM::AmoebaVdwForce>(solute_system)) {
         throw std::runtime_error(
-            "ERROR: --solute-system needs AmoebaMultipoleForce and "
-            "AmoebaVdwForce");
+            "ERROR: solute System (second -s file) needs AmoebaMultipoleForce "
+            "and AmoebaVdwForce");
     }
-    // vdW 截断与计算方式取自 long-range System 中的 Force，不再读 inp
     auto *mod_amoeba = new Modify::ModAmoeba();
     mod_amoeba->setSoluteToFull(solute_to_full);
     if (long_range) {
         mod_amoeba->setNonbondedI(fragment.nb_i);
         mod_amoeba->setNonbondedJ(fragment.nb_j);
     }
-    mod_amoeba->setSoluteSystem(std::move(long_range_system));
     mod_amoeba->setSoluteContext(solute_context);
     full_system.addForce(mod_amoeba);
+}
+
+// AMOEBA 入口不使用 --solute-system，只为与 Amber 入口共用运行脚本而保留：
+// 与 -s 的第二个 System 不一致时告警，不报错
+inline void WarnIfSoluteSystemDiffers(const OpenMM::System &solute_system,
+                                      const std::string &path) {
+    const auto other = LoadXml<OpenMM::System>(path);
+    std::stringstream expected;
+    std::stringstream actual;
+    OpenMM::XmlSerializer::serialize<OpenMM::System>(&solute_system, "System",
+                                                     expected);
+    OpenMM::XmlSerializer::serialize<OpenMM::System>(other.get(), "System",
+                                                     actual);
+    if (expected.str() != actual.str()) {
+        std::cerr << "WARNING: --solute-system " << path
+                  << " differs from the solute System (second -s file); "
+                     "main-nucleic-amoeba ignores --solute-system and takes "
+                     "all AMOEBA parameters from the solute System"
+                  << std::endl;
+    }
 }
 
 inline void AddModMLP(OpenMM::System &full_system,

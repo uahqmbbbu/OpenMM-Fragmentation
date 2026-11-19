@@ -193,14 +193,14 @@ using PairFilter = std::function<bool(int, int)>;
 
 // baseline 为空时（Reference）检查 ModAmoeba 为零、E_LR 与同平台的 OpenMM
 // 原生 AMOEBA 一致，并记录 E_LR 作为 baseline；否则与 baseline 对照 E_LR。
-// solute_xml 为溶质 Context 的 System，空串表示与 xml 相同
+// solute_xml 为溶质 Context 的 System（ModAmoeba 的唯一参数来源），空串表示
+// 与 xml 相同
 auto CompareImpl(const char *name, const std::string &xml,
                  const std::string &solute_xml, const std::vector<Vec3> &pos,
                  double tol, const PairFilter &keep,
                  const PlatformCase &platform, Result &baseline,
                  bool native_check) -> int {
     auto full = FromXml(xml);
-    auto solute = FromXml(xml);
     const int n = full->getNumParticles();
     Vdw(*full).setUseDispersionCorrection(false);
     auto solute_context =
@@ -219,7 +219,6 @@ auto CompareImpl(const char *name, const std::string &xml,
     mod->setSoluteToFull(map);
     mod->setNonbondedI(nb_i);
     mod->setNonbondedJ(nb_j);
-    mod->setSoluteSystem(std::move(solute));
     mod->setSoluteContext(solute_context);
     mod->setForceGroup(1);
     full->addForce(mod);
@@ -332,7 +331,7 @@ auto Compare(const char *name, const std::string &xml,
 // 初始化应报错且信息含 expected；configure 修改 ModAmoeba 或溶质 Context
 auto ExpectRejected(
     const char *name, const std::string &xml, const char *expected,
-    const std::function<void(System &solute, Modify::ModAmoeba &mod,
+    const std::function<void(Modify::ModAmoeba &mod,
                              const PlatformCase &platform)> &configure) -> int {
     int failed = 0;
     for (const auto &platform : platforms) {
@@ -340,7 +339,6 @@ auto ExpectRejected(
         std::string message = "no exception";
         try {
             auto full = FromXml(xml);
-            auto solute = FromXml(xml);
             auto *mod = new Modify::ModAmoeba();
             const int n = full->getNumParticles();
             std::vector<int> map(n);
@@ -348,8 +346,7 @@ auto ExpectRejected(
             mod->setSoluteToFull(map);
             mod->setNonbondedI({0});
             mod->setNonbondedJ({1});
-            configure(*solute, *mod, platform);
-            mod->setSoluteSystem(std::move(solute));
+            configure(*mod, platform);
             full->addForce(mod);
             VerletIntegrator integ(0.001);
             Context ctx(*full, integ,
@@ -517,41 +514,27 @@ auto main(int argc, char **argv) -> int {
         Sanitize(*s, false);
         const std::string xml = Xml(*s);
         const auto context_of = [](const std::string &x) {
-            return [x](System &, Modify::ModAmoeba &mod,
-                       const PlatformCase &platform) {
+            return [x](Modify::ModAmoeba &mod, const PlatformCase &platform) {
                 mod.setSoluteContext(MakeSoluteContext(x, platform));
             };
         };
 
-        // 坐标轴原子非法（ZThenX 缺 x 原子）
-        failed += ExpectRejected(
-            "invalid axis atom", xml, "x-axis atom",
-            [&](System &solute, Modify::ModAmoeba &mod,
-                const PlatformCase &platform) {
-                auto &mp = Multipole(solute);
-                double q, thole, damp, pol;
-                std::vector<double> d, qq;
-                int ax, az, axx, ay;
-                mp.getMultipoleParameters(0, q, d, qq, ax, az, axx, ay, thole,
-                                          damp, pol);
-                mp.setMultipoleParameters(0, q, d, qq, M::ZThenX, az, -1, ay,
-                                          thole, damp, pol);
-                context_of(xml)(solute, mod, platform);
-            });
+        // 坐标轴原子非法的情况由溶质 Context 自身的初始化（OpenMM
+        // AmoebaMultipoleForceImpl）先行拒绝，ModAmoeba 已无独立的参数来源
 
         // 未设置溶质 Context
         failed += ExpectRejected(
             "no solute context", xml, "solute Context",
-            [](System &, Modify::ModAmoeba &, const PlatformCase &) {});
+            [](Modify::ModAmoeba &, const PlatformCase &) {});
 
-        // 溶质 Context 与 setSoluteSystem 的粒子数不一致
+        // 溶质 Context 与 solute-to-full 映射的粒子数不一致
         std::unique_ptr<System> three(
             BuildSmall({{M::NoAxisType, -1, -1, -1},
                         {M::NoAxisType, -1, -1, -1},
                         {M::NoAxisType, -1, -1, -1}}));
         Sanitize(*three, false);
         failed +=
-            ExpectRejected("solute context size", xml, "particle counts differ",
+            ExpectRejected("solute context size", xml, "solute mapping",
                            context_of(Xml(*three)));
 
         // 溶质 Context 不是 mutual 极化
@@ -562,6 +545,16 @@ auto main(int argc, char **argv) -> int {
         failed +=
             ExpectRejected("solute context direct", xml, "mutual polarization",
                            context_of(Xml(*direct)));
+
+        // 溶质 Context 的多极静电为 PME（旧版 prepare_system.py 生成的 XML）
+        std::unique_ptr<System> pme(
+            BuildSmall({{M::ZOnly, 1, -1, -1}, {M::NoAxisType, -1, -1, -1}}));
+        Sanitize(*pme, false);
+        pme->setDefaultPeriodicBoxVectors({2, 0, 0}, {0, 2, 0}, {0, 0, 2});
+        Multipole(*pme).setNonbondedMethod(AmoebaMultipoleForce::PME);
+        Multipole(*pme).setCutoffDistance(0.7);
+        failed += ExpectRejected("solute context PME", xml, "NoCutoff",
+                                 context_of(Xml(*pme)));
     }
 
     // 5. run01 前 252 个原子

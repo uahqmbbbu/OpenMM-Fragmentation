@@ -1,12 +1,17 @@
 // ModAmoeba 的有限差分量化：能量与力的共轭程度。
 //
-// ModAmoeba 返回 -E_sol + E_LR(mu_sol)，力按固定 mu_sol 计算，缺少
-// d(mu_sol)/dx 的贡献。本程序用中心差分
+// ModAmoeba 返回 -E_sol + E_LR(mu_sol)。本程序用中心差分
 //   g_FD = (E(x + h d) - E(x - h d)) / 2h
-// 与 -F·d 比较，差值即这部分缺失的导数沿 d 的投影。
+// 与 -F·d 比较，差值是 E_LR 能量与力不共轭的总残差沿 d 的投影，混合了三部分：
+//   - E_LR 能量中 perm–ind 的系数为 1/2（-1/2 mu·E_perm 的成对分解），
+//     力按极化泛函的显式导数取系数 1；
+//   - 力含诱导–诱导（mutual）项，能量不含；
+//   - 力按固定 mu_sol 计算，缺少 d(mu_sol)/dx 的贡献。
+// 前两项在固定 mu 时也不为零，因此残差不能全部归因于偶极响应；要单独量化
+// d(mu_sol)/dx，需让能量与力在固定 mu 下共轭，或增加冻结偶极的对照。
 //
-// 体系：test/run01/inucleic.xml 同时作为 full System、ModAmoeba 的溶质
-// System 与溶质 Context 的 System，坐标取 istate.xml 的前 252 个原子；
+// 体系：test/run01/inucleic.xml 同时作为 full System 与溶质 Context 的
+// System（ModAmoeba 的参数也取自后者），坐标取 istate.xml 的前 252 个原子；
 // 片段间原子对由 NucleicFragment（regions = {{0, 251}}）生成。
 // 全部在 Reference 上计算，mutualInducedTargetEpsilon 收紧到 1e-10。
 //
@@ -114,7 +119,6 @@ auto MakeSetup(const std::string &xml, bool zero_polarity)
     mod->setSoluteToFull(map);
     mod->setNonbondedI(fragment.nb_i);
     mod->setNonbondedJ(fragment.nb_j);
-    mod->setSoluteSystem(std::move(solute));
     mod->setSoluteContext(setup->solute_context);
     mod->setForceGroup(mod_group);
     setup->full->addForce(mod);

@@ -104,15 +104,18 @@ main-nucleic \
     --md -t traj.dcd -r restart.xml
 
 实验性的 AMOEBA long-range 使用独立入口 `main-nucleic-amoeba`：
-将 `--solute-system` 改为 AMOEBA 溶质 System（可直接用 solute-system.xml），
 Full 平台可用 Reference 或 CUDA。该入口不添加 ModMM，由 ModAmoeba 同时计算
 溶质扣除与片段间长程项，返回 -E_sol + E_LR：E_sol 取自溶质 Context（溶质自己做
-SCF），E_LR 在片段间原子对上用溶质 Context 的诱导偶极计算。溶质 Context 为
-NoCutoff 时 -E_sol + E_LR 恰为溶质片段内部的 AMOEBA 作用。诱导偶极在 E_LR 中
-视为固定，力不含其对坐标的导数，能量与力并不严格共轭（量化见
-test/amoeba-longrange/run_fd.sh）。溶质 Context 的 System 须使用 mutual
-polarization，且与 --solute-system 的粒子逐一对应；Full System 不限制极化类型。
---no-long-range 时 ModAmoeba 只做溶质扣除。
+SCF），E_LR 在片段间原子对上用溶质 Context 的诱导偶极计算。E_LR 的多极矩、
+坐标轴与 vdW 参数也全部取自溶质 Context 的 System（-s 的第二个 XML），
+`--solute-system` 不参与计算：为与 Amber 入口共用运行脚本仍须给出，与 -s 的
+第二个 XML 不一致时只打印告警。溶质 Context 的 System 须使用 mutual
+polarization，多极静电须为 NoCutoff（否则初始化报错）；Full System 不限制
+极化类型。此时 -E_sol + E_LR 在能量上等于用溶质诱导偶极计算的片段内部 AMOEBA
+作用。E_LR 的能量与力并不严格共轭：能量中 perm–ind 系数为 1/2 且不含诱导–诱导
+项，力则按极化泛函取系数 1 并含诱导–诱导项，且不含诱导偶极对坐标的导数（总
+残差见 test/amoeba-longrange/run_fd.sh）。--no-long-range 时 ModAmoeba 只做
+溶质扣除。
 
 纯力场模拟使用 main-mm，只需完整 System，不创建溶质 Context，也不添加任何
 ModMM、ModMLP 或 long-range 自定义力：
