@@ -376,18 +376,11 @@ auto GetVdwSource() -> std::string {
     return R"CUDA(
 // 单对 vdW，移植自 AmoebaReferenceVdwForce::calculatePairIxn；
 // r_ij = r_i - r_j（缩减位点坐标），返回作用在 i 上的力。
-// 势函数与截断方式由 AmoebaVdwForce 决定，见 ModAmoebaSetup.h：
+// 不截断；势函数由 AmoebaVdwForce 决定，见 ModAmoebaSetup.h：
 //   AMOEBA_VDW_LENNARD_JONES：4ε((σ/r)^12 - (σ/r)^6)，否则 buffered 14-7
-//   AMOEBA_VDW_TAPER：r > cutoff 为零，r > taper cutoff 时乘以 taper
 __device__ real amoebaComputeVdw(avec3 r_ij, real epsilon, real sigma,
                                  avec3 &force_i) {
-    force_i = av(0, 0, 0);
-    const real r2 = dot(r_ij, r_ij);
-#ifdef AMOEBA_VDW_TAPER
-    if (r2 > (real) AMOEBA_VDW_CUTOFF_SQ)
-        return 0;
-#endif
-    const real r = sqrt(r2);
+    const real r = sqrt(dot(r_ij, r_ij));
 
 #ifdef AMOEBA_VDW_LENNARD_JONES
     const real pp1 = sigma / r;
@@ -412,19 +405,6 @@ __device__ real amoebaComputeVdw(avec3 r_ij, real epsilon, real sigma,
     const real dt2 = -7 * t2 * rho6 / (rho7 + (real) 0.12);
     real energy = epsilon * t1 * (t2 - 2);
     real dEdR = epsilon * (dt1 * (t2 - 2) + t1 * dt2) / sigma;
-#endif
-
-#ifdef AMOEBA_VDW_TAPER
-    if (r > (real) AMOEBA_VDW_TAPER_CUTOFF) {
-        const real c3 = (real) AMOEBA_VDW_C3;
-        const real c4 = (real) AMOEBA_VDW_C4;
-        const real c5 = (real) AMOEBA_VDW_C5;
-        const real d = r - (real) AMOEBA_VDW_TAPER_CUTOFF;
-        const real taper = 1 + d * d * d * (c3 + d * (c4 + d * c5));
-        const real dtaper = d * d * (3 * c3 + d * (4 * c4 + d * 5 * c5));
-        dEdR = energy * dtaper + dEdR * taper;
-        energy *= taper;
-    }
 #endif
     force_i = r_ij * (-dEdR / r);
     return energy;

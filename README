@@ -27,10 +27,10 @@ CUDAToolkit_ROOT=/path/to/cuda ./compile.sh main
 
 将 full/solute 平台参数改为 -p CUDA Reference，并用 --cuda 0 -1 指定设备即可。
 自定义 CUDA Kernel 只在一张卡上运行：所在的 full Context 不能跨多张 GPU；
-溶质 Context 可以放在 Reference 或另一张卡上。ModNonbonded/ModAmoeba 的截断与计算形式
-取自 long-range System 中的 NonbondedForce/AmoebaVdwForce（截断、切换函数、
-reaction field、vdW 势函数与 taper），与 OpenMM 一致，main 不再读 inp 的
-cutoff/vdwcutoff；ModAmoeba 的 multipole 静电不截断。
+溶质 Context 可以放在 Reference 或另一张卡上。ModNonbonded 的截断与计算形式
+取自 long-range System 中的 NonbondedForce（截断、切换函数、reaction field），
+与 OpenMM 一致，main 不再读 inp 的 cutoff；ModAmoeba 的 multipole 静电与 vdW
+均不截断，vdW 势函数取自溶质 Context 的 AmoebaVdwForce。
 
 2. 准备 OpenMM XML
 
@@ -110,9 +110,9 @@ SCF），E_LR 在片段间原子对上用溶质 Context 的诱导偶极计算。
 坐标轴与 vdW 参数也全部取自溶质 Context 的 System（-s 的第二个 XML），
 `--solute-system` 不参与计算：为与 Amber 入口共用运行脚本仍须给出，与 -s 的
 第二个 XML 不一致时只打印告警。溶质 Context 的 System 须使用 mutual
-polarization，多极静电须为 NoCutoff（否则初始化报错）；Full System 不限制
-极化类型。此时 -E_sol + E_LR 在能量上等于用溶质诱导偶极计算的片段内部 AMOEBA
-作用。E_LR 的能量与力并不严格共轭：能量中 perm–ind 系数为 1/2 且不含诱导–诱导
+polarization，且须非周期、多极静电与 vdW 均为 NoCutoff（否则初始化报错）；
+Full System 不限制极化类型。此时 -E_sol + E_LR 在能量上等于用溶质诱导偶极
+计算的片段内部 AMOEBA 作用。E_LR 的能量与力并不严格共轭：能量中 perm–ind 系数为 1/2 且不含诱导–诱导
 项，力则按极化泛函取系数 1 并含诱导–诱导项，且不含诱导偶极对坐标的导数（总
 残差见 test/amoeba-longrange/run_fd.sh）。--no-long-range 时 ModAmoeba 只做
 溶质扣除。

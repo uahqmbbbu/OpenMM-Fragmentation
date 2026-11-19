@@ -18,8 +18,7 @@ auto Modify::ReferenceModAmoebaKernel::initialize(const OpenMM::System &system,
     solute_to_full = std::move(setup.solute_to_full);
     solute_context = setup.solute_context;
     solute_multipole = setup.solute_multipole;
-    vdw_settings = setup.vdw;
-    vdw_potential = amoeba::SelectVdwPotential(vdw_settings.potential);
+    vdw_potential = amoeba::SelectVdwPotential(setup.vdw_potential);
     multipole_sites = std::move(setup.multipole_sites);
     vdw_sites = std::move(setup.vdw_sites);
     pairs = std::move(setup.pairs);

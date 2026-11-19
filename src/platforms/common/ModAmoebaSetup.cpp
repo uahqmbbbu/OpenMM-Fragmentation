@@ -6,7 +6,6 @@
 #include <openmm/internal/AmoebaVdwForceImpl.h>
 
 #include <algorithm>
-#include <cmath>
 #include <string>
 #include <utility>
 
@@ -53,47 +52,25 @@ auto CheckAxisAtoms(const Modify::amoeba::MultipoleSite &site, int particle,
     check(site.atom_y, has_y, "y-axis atom");
 }
 
-auto LoadVdwSettings(Modify::amoeba::VdwSettings &settings,
-                     const OpenMM::AmoebaVdwForce &vdw) -> void {
-    using Modify::amoeba::VdwKind;
+// E_LR 的 vdW 不截断、非周期，溶质 Context 的 vdW 也须为 NoCutoff，否则
+// E_sol 含周期像与截断，-E_sol + E_LR 不再对消
+auto LoadVdwPotential(const OpenMM::AmoebaVdwForce &vdw)
+    -> Modify::amoeba::VdwPotential {
     using Modify::amoeba::VdwPotential;
     using V = OpenMM::AmoebaVdwForce;
+    if (vdw.getNonbondedMethod() != V::NoCutoff) {
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: solute Context vdW must use NoCutoff");
+    }
     switch (vdw.getPotentialFunction()) {
     case V::Buffered147:
-        settings.potential = VdwPotential::Buffered147;
-        break;
+        return VdwPotential::Buffered147;
     case V::LennardJones:
-        settings.potential = VdwPotential::LennardJones;
-        break;
+        return VdwPotential::LennardJones;
     default:
         throw OpenMM::OpenMMException(
             "ModAmoeba: unsupported vdW potential function");
     }
-
-    switch (vdw.getNonbondedMethod()) {
-    case V::NoCutoff:
-        settings.kind = VdwKind::Plain;
-        return;
-    case V::CutoffPeriodic:
-        settings.kind = VdwKind::Taper;
-        break;
-    default:
-        throw OpenMM::OpenMMException(
-            "ModAmoeba: unsupported vdW nonbonded method");
-    }
-
-    // AmoebaReferenceVdwForce::setTaperCoefficients，taper 起点为 0.9 cutoff
-    const double cutoff = vdw.getCutoffDistance();
-    if (cutoff <= 0.0) {
-        throw OpenMM::OpenMMException("ModAmoeba: vdW cutoff must be positive");
-    }
-    settings.cutoff = cutoff;
-    settings.cutoff_sq = cutoff * cutoff;
-    settings.taper_cutoff = 0.9 * cutoff;
-    const double width = settings.taper_cutoff - cutoff;
-    settings.c3 = 10.0 / std::pow(width, 3.0);
-    settings.c4 = 15.0 / std::pow(width, 4.0);
-    settings.c5 = 6.0 / std::pow(width, 5.0);
 }
 
 auto ExtractParameters(Modify::amoeba::Setup &setup,
@@ -112,7 +89,7 @@ auto ExtractParameters(Modify::amoeba::Setup &setup,
         throw OpenMM::OpenMMException(
             "ModAmoeba: AMOEBA particle counts do not match solute Context");
     }
-    LoadVdwSettings(setup.vdw, *vdw);
+    setup.vdw_potential = LoadVdwPotential(*vdw);
     if (vdw->getAlchemicalMethod() != OpenMM::AmoebaVdwForce::None) {
         throw OpenMM::OpenMMException(
             "ModAmoeba: alchemical vdW is not supported");
@@ -226,5 +203,11 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
         const_cast<OpenMM::AmoebaMultipoleForce *>(solute_multipole);
 
     ExtractParameters(setup, solute_system, force);
+    // 多极与 vdW 之外的 Force 也不得使用周期边界：SetSoluteContextPositions
+    // 会给周期溶质同步 full 的盒子，溶质须与 full 的周期像完全无关
+    if (solute_system.usesPeriodicBoundaryConditions()) {
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: solute Context must be non-periodic");
+    }
     return setup;
 }

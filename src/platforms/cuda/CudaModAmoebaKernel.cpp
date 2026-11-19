@@ -24,7 +24,7 @@ auto ToString(double value) -> std::string {
     return out.str();
 }
 
-auto GetAmoebaDefines(const Modify::amoeba::VdwSettings &vdw)
+auto GetAmoebaDefines(Modify::amoeba::VdwPotential vdw_potential)
     -> std::map<std::string, std::string> {
     using M = OpenMM::AmoebaMultipoleForce;
     std::map<std::string, std::string> defines;
@@ -35,27 +35,19 @@ auto GetAmoebaDefines(const Modify::amoeba::VdwSettings &vdw)
     defines["AMOEBA_Z_ONLY"] = std::to_string(M::ZOnly);
     defines["AMOEBA_NO_AXIS_TYPE"] = std::to_string(M::NoAxisType);
     defines["AMOEBA_INV_4PI_EPSILON0"] = ToString(unit::INV_4PI_EPSILON0);
-    if (vdw.potential == Modify::amoeba::VdwPotential::LennardJones) {
+    if (vdw_potential == Modify::amoeba::VdwPotential::LennardJones) {
         defines["AMOEBA_VDW_LENNARD_JONES"] = "1";
-    }
-    if (vdw.kind == Modify::amoeba::VdwKind::Taper) {
-        defines["AMOEBA_VDW_TAPER"] = "1";
-        defines["AMOEBA_VDW_CUTOFF_SQ"] = ToString(vdw.cutoff_sq);
-        defines["AMOEBA_VDW_TAPER_CUTOFF"] = ToString(vdw.taper_cutoff);
-        defines["AMOEBA_VDW_C3"] = ToString(vdw.c3);
-        defines["AMOEBA_VDW_C4"] = ToString(vdw.c4);
-        defines["AMOEBA_VDW_C5"] = ToString(vdw.c5);
     }
     return defines;
 }
 
 } // namespace
 
-auto Modify::CudaModAmoebaKernel::compileKernels(const amoeba::VdwSettings &vdw)
-    -> void {
+auto Modify::CudaModAmoebaKernel::compileKernels(
+    amoeba::VdwPotential vdw_potential) -> void {
     module =
         cu->createModule(GetCudaModifyCommonSource() + GetCudaModAmoebaSource(),
-                         GetAmoebaDefines(vdw));
+                         GetAmoebaDefines(vdw_potential));
     gather_kernel = cu->getKernel(module, "modAmoebaGatherPositions");
     update_sites_kernel = cu->getKernel(module, "modAmoebaUpdateSites");
     pair_kernel = cu->getKernel(module, "modAmoebaPairs");

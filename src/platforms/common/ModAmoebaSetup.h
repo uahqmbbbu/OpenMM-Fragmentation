@@ -45,25 +45,6 @@ enum class VdwPotential : std::uint8_t {
     LennardJones, // E = 4ε ((σ/r)^12 - (σ/r)^6)
 };
 
-// vdW 截断方式，对应 AmoebaVdwForce::NonbondedMethod
-enum class VdwKind : std::uint8_t {
-    Plain, // NoCutoff：不截断
-    Taper, // CutoffPeriodic：r > cutoff 为零，[0.9 cutoff, cutoff] 乘以 taper
-};
-
-// 与 OpenMM AmoebaReferenceVdwForce 相同的截断与 taper 参数
-struct VdwSettings {
-    VdwPotential potential{VdwPotential::Buffered147};
-    VdwKind kind{VdwKind::Plain};
-    double cutoff{0.0};
-    double cutoff_sq{0.0};
-    double taper_cutoff{0.0};
-    // taper = 1 + d^3 (c3 + d (c4 + d c5))，d = r - taper_cutoff
-    double c3{0.0};
-    double c4{0.0};
-    double c5{0.0};
-};
-
 // 非键对及其组合后的 vdW 参数
 struct Pair {
     int i{-1};
@@ -92,7 +73,8 @@ struct Setup {
     // const 成员，只能保存非 const 指针
     OpenMM::AmoebaMultipoleForce *solute_multipole{nullptr};
 
-    VdwSettings vdw;
+    // vdW 恒不截断：溶质 Context 的 AmoebaVdwForce 须为 NoCutoff
+    VdwPotential vdw_potential{VdwPotential::Buffered147};
     std::vector<MultipoleSite> multipole_sites;
     std::vector<VdwSite> vdw_sites;
     std::vector<Pair> pairs;

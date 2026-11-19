@@ -104,5 +104,5 @@ auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
     torques.initialize<unsigned long long>(*cu, 3 * n, "modAmoebaTorques");
     induced_host.assign(3 * n, 0.0);
 
-    compileKernels(setup.vdw);
+    compileKernels(setup.vdw_potential);
 }

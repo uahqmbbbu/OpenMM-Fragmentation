@@ -12,12 +12,12 @@ class ModAmoebaImpl;
 
 // 溶质 AMOEBA 扣除与片段间长程修正，返回 -E_sol + E_LR：
 //   - E_sol：溶质 Context 的全部作用（溶质自己做 SCF，诱导偶极为 mu_sol）
-//   - E_LR：指定原子对上的 multipole + 诱导偶极（mu_sol）静电与 vdW。
-//     静电不截断；vdW 的势函数与截断方式取自溶质 Context 的 AmoebaVdwForce
+//   - E_LR：指定原子对上的 multipole + 诱导偶极（mu_sol）静电与 vdW，
+//     均不截断、非周期；vdW 势函数取自溶质 Context 的 AmoebaVdwForce
 // 多极矩、坐标轴与 vdW 参数全部取自溶质 Context 的 System，没有第二个来源。
-// 溶质 Context 的多极静电须为 NoCutoff；此时原子对取全部片段间对，能量上
-// -E_sol + E_LR = -E_intra，其中 E_intra 是用 mu_sol 计算的片段内原子对
-// 之和（及成键项），不是各片段单独做 SCF 的能量
+// 溶质 Context 须非周期，多极与 vdW 均为 NoCutoff；此时原子对取全部片段间
+// 对，能量上 -E_sol + E_LR = -E_intra，其中 E_intra 是用 mu_sol 计算的片段
+// 内原子对之和（及成键项），不是各片段单独做 SCF 的能量
 class ModAmoeba : public OpenMM::Force {
   public:
     ModAmoeba() = default;

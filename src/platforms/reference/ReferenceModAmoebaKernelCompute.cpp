@@ -60,7 +60,7 @@ auto Modify::ReferenceModAmoebaKernel::computeInteractions() -> void {
 
         const auto vdw = amoeba::ComputeVdwPair(
             vdw_positions[i] - vdw_positions[j], pair.epsilon, pair.sigma,
-            vdw_potential, vdw_settings);
+            vdw_potential);
         energy += vdw.energy;
         addVdwForce(i, vdw.force_i);
         addVdwForce(j, vdw.force_j);

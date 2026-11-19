@@ -52,26 +52,10 @@ auto Modify::amoeba::SelectVdwPotential(VdwPotential potential)
 
 auto Modify::amoeba::ComputeVdwPair(const OpenMM::Vec3 &r_ij, double epsilon,
                                     double sigma,
-                                    VdwPotentialFunction potential,
-                                    const VdwSettings &settings) -> PairResult {
-    const double r2 = r_ij.dot(r_ij);
-    const bool taper = settings.kind == VdwKind::Taper;
-    // OpenMM 的邻居表不含 r > cutoff 的对
-    if (taper && r2 > settings.cutoff_sq) { return {}; }
-    const double r = std::sqrt(r2);
-
-    auto term = potential(r, epsilon, sigma);
-    if (taper && r > settings.taper_cutoff) {
-        const double d = r - settings.taper_cutoff;
-        const double t =
-            1.0 +
-            d * d * d * (settings.c3 + d * (settings.c4 + d * settings.c5));
-        const double dt = d * d *
-                          (3.0 * settings.c3 +
-                           d * (4.0 * settings.c4 + d * 5.0 * settings.c5));
-        term.dEdR = term.energy * dt + term.dEdR * t;
-        term.energy *= t;
-    }
+                                    VdwPotentialFunction potential)
+    -> PairResult {
+    const double r = std::sqrt(r_ij.dot(r_ij));
+    const auto term = potential(r, epsilon, sigma);
 
     PairResult result;
     result.energy = term.energy;

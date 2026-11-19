@@ -41,8 +41,9 @@ CXX\n"
         -D CMAKE_BUILD_TYPE=Release \
         -D CMAKE_CXX_FLAGS_RELEASE="-O2 -march=native -fopenmp" \
         -D CUDAToolkit_ROOT="${CUDAToolkit_ROOT:-${CUDA_HOME:-${CUDA_PATH:-}}}"
-    cmake --build build/main -j
-    cmake --install build/main
+    # install 目标会先执行 preinstall（relink），单独 cmake --install 可能找不到
+    # relink 后的库
+    cmake --build build/main --target install -j
 }
 
 build_amoeba() {

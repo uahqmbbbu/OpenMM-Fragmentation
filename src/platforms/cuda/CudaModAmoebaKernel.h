@@ -68,7 +68,7 @@ class CudaModAmoebaKernel : public ModAmoebaKernel {
     CUfunction update_sites_kernel{nullptr};
     CUfunction pair_kernel{nullptr};
     CUfunction map_torque_kernel{nullptr};
-    auto compileKernels(const amoeba::VdwSettings &vdw) -> void;
+    auto compileKernels(amoeba::VdwPotential vdw_potential) -> void;
     auto computePairs(bool includeForces, bool includeEnergy) -> void;
 };
 

@@ -10,9 +10,9 @@
 //   1. 两粒子 NoAxisType：检查 multipole pair 公式本身
 //   2. 6 粒子覆盖全部坐标轴类型（含 vdW 缩减位点），及其镜像构型（ZThenX 手性）
 //   3. 跨越盒边界的周期 full System（溶质 Context 为 NoCutoff）
-//   4. 非法坐标轴原子与溶质 Context 的初始化校验
-//   5. run01 的 252 个溶质原子：multipole only / vdW only，vdW 另覆盖 taper
-//      截断与 LennardJones 势函数（ModAmoeba 从 AmoebaVdwForce 读出）
+//   4. 溶质 Context 的初始化校验（映射、极化方式、PME、周期 vdW 与其他周期 Force）
+//   5. run01 的 252 个溶质原子：multipole only / vdW only，vdW 另覆盖
+//      LennardJones 势函数（ModAmoeba 从 AmoebaVdwForce 读出）
 // 每个用例先在 Reference 上检查，再在 CUDA（double，mixed 仅作参考）上与
 // Reference 平台的 E_LR 对照：OpenMM 原生 CUDA AMOEBA 与原生 Reference 自身
 // 就相差 ~1e-7（相对），不适合作 CUDA 的基准，其差异只作为 dE_native 输出。
@@ -43,6 +43,7 @@
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/AmoebaVdwForce.h>
 #include <openmm/Context.h>
+#include <openmm/HarmonicBondForce.h>
 #include <openmm/OpenMMException.h>
 #include <openmm/Platform.h>
 #include <openmm/State.h>
@@ -555,6 +556,31 @@ auto main(int argc, char **argv) -> int {
         Multipole(*pme).setCutoffDistance(0.7);
         failed += ExpectRejected("solute context PME", xml, "NoCutoff",
                                  context_of(Xml(*pme)));
+
+        // 多极为 NoCutoff 但 vdW 为 CutoffPeriodic：溶质仍是周期的
+        std::unique_ptr<System> vdw_periodic(
+            BuildSmall({{M::ZOnly, 1, -1, -1}, {M::NoAxisType, -1, -1, -1}}));
+        Sanitize(*vdw_periodic, false);
+        vdw_periodic->setDefaultPeriodicBoxVectors({2, 0, 0}, {0, 2, 0},
+                                                   {0, 0, 2});
+        Vdw(*vdw_periodic).setNonbondedMethod(AmoebaVdwForce::CutoffPeriodic);
+        Vdw(*vdw_periodic).setCutoffDistance(0.7);
+        failed += ExpectRejected("solute context vdW PBC", xml,
+                                 "vdW must use NoCutoff",
+                                 context_of(Xml(*vdw_periodic)));
+
+        // 多极与 vdW 都为 NoCutoff，但另有使用周期边界的 Force
+        std::unique_ptr<System> bond_periodic(
+            BuildSmall({{M::ZOnly, 1, -1, -1}, {M::NoAxisType, -1, -1, -1}}));
+        Sanitize(*bond_periodic, false);
+        bond_periodic->setDefaultPeriodicBoxVectors({2, 0, 0}, {0, 2, 0},
+                                                    {0, 0, 2});
+        auto *bond = new HarmonicBondForce();
+        bond->addBond(0, 1, 0.1, 1000.0);
+        bond->setUsesPeriodicBoundaryConditions(true);
+        bond_periodic->addForce(bond);
+        failed += ExpectRejected("solute context PBC", xml, "non-periodic",
+                                 context_of(Xml(*bond_periodic)));
     }
 
     // 5. run01 前 252 个原子
@@ -574,7 +600,7 @@ auto main(int argc, char **argv) -> int {
         }
         // vdW 排除无法清空（setParticleExclusions 是追加），
         // 因此把多极矩置零，pair 列表跳过 OpenMM 的 vdW 排除。
-        // configure 设置 vdW 的势函数与截断方式，ModAmoeba 应从 Force 读出
+        // configure 设置 vdW 的势函数，ModAmoeba 应从 Force 读出
         const auto vdw_only =
             [&](const char *name,
                 const std::function<void(AmoebaVdwForce &)> &configure) {
@@ -607,39 +633,8 @@ auto main(int argc, char **argv) -> int {
                                [&](int i, int j) { return !excl[i].count(j); });
             };
         failed += vdw_only("run01 vdW only", [](AmoebaVdwForce &) {});
-        // 截断 0.9 nm：溶质跨度 > 0.9 nm，覆盖 taper 区间 [0.81, 0.9]
-        // 与截断外的对； 盒子 10 nm，最小镜像即原坐标。 OpenMM Reference
-        // 按原子坐标建邻居表、按缩减位点算能量，原生 CUDA 与 ModAmoeba
-        // 都按缩减位点截断；两者只在截断附近、带缩减位点的对上不同，
-        // 因此判定用例去掉缩减位点，带缩减位点的用例仅作参考（CUDA 行的
-        // dE_native 检验与原生 CUDA 一致）
-        const auto taper = [](AmoebaVdwForce &vdw, bool reduce) {
-            vdw.setNonbondedMethod(AmoebaVdwForce::CutoffPeriodic);
-            vdw.setCutoffDistance(0.9);
-            if (reduce) return;
-            for (int i = 0; i < vdw.getNumParticles(); ++i) {
-                int parent, type;
-                double sig, eps, red;
-                bool alch;
-                vdw.getParticleParameters(i, parent, sig, eps, red, alch, type);
-                vdw.setParticleParameters(i, i, sig, eps, 0.0, alch, type);
-            }
-        };
-        const auto lj = [](AmoebaVdwForce &vdw) {
+        failed += vdw_only("run01 vdW LJ", [](AmoebaVdwForce &vdw) {
             vdw.setPotentialFunction(AmoebaVdwForce::LennardJones);
-        };
-        failed += vdw_only("run01 vdW taper",
-                           [&](AmoebaVdwForce &v) { taper(v, false); });
-        vdw_only("[info] vdW taper+reduce",
-                 [&](AmoebaVdwForce &v) { taper(v, true); });
-        failed += vdw_only("run01 vdW LJ", lj);
-        failed += vdw_only("run01 vdW LJ taper", [&](AmoebaVdwForce &v) {
-            lj(v);
-            taper(v, false);
-        });
-        vdw_only("[info] vdW LJ taper+reduce", [&](AmoebaVdwForce &v) {
-            lj(v);
-            taper(v, true);
         });
     }
     std::printf("%s\n", failed ? "SOME FAILED" : "ALL PASSED");

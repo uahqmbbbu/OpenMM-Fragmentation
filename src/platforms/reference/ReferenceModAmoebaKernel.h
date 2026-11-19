@@ -37,7 +37,6 @@ class ReferenceModAmoebaKernel : public ModAmoebaKernel {
 
     int N{0};
     std::vector<int> solute_to_full;
-    amoeba::VdwSettings vdw_settings;
     amoeba::VdwPotentialFunction vdw_potential{nullptr};
 
     // 初始化后不变的参数
