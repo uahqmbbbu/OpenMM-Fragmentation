@@ -19,7 +19,8 @@
 //      求值报错；初始化校验（映射、PME、
 //      Extrapolated 极化、周期 vdW 与其他周期 Force）
 //   5. run01 的 252 个溶质原子：multipole only / vdW only，vdW 另覆盖
-//      LennardJones 势函数（ModAmoeba 从 AmoebaVdwForce 读出）
+//      LennardJones 势函数（ModAmoeba 从 AmoebaVdwForce 读出）；另有真实
+//      片段间原子对 S 的多极 + mutual 极化 + vdW，只对照 CUDA 与 Reference
 // 每个用例先在 Reference 上检查，再在 CUDA（double，mixed 仅作参考）上与
 // Reference 平台的 E_LR 对照：OpenMM 原生 CUDA AMOEBA 与原生 Reference 自身
 // 就相差 ~1e-7（相对），不适合作 CUDA 的基准，其差异只作为 dE_native 输出。
@@ -59,6 +60,7 @@
 #include <openmm/serialization/XmlSerializer.h>
 
 #include "ModAmoeba.h"
+#include "fragment/nucleic.h"
 #include "platforms/cuda/CudaModifyLoader.h"
 
 extern "C" void registerReferenceModifyKernelFactories();
@@ -206,12 +208,13 @@ using PairFilter = std::function<bool(int, int)>;
 // baseline 为空时（Reference）检查 ModAmoeba 为零、E_LR 与同平台的 OpenMM
 // 原生 AMOEBA 一致，并记录 E_LR 作为 baseline；否则与 baseline 对照 E_LR。
 // solute_xml 为溶质 Context 的 System（ModAmoeba 的唯一参数来源），空串表示
-// 与 xml 相同
+// 与 xml 相同。cancel_check 为 false 时（S 不含全部原子对，-E_sol + E_LR
+// 不为零）不检查对消，Reference 只产生 baseline
 auto CompareImpl(const char *name, const std::string &xml,
                  const std::string &solute_xml, const std::vector<Vec3> &pos,
                  double tol, const PairFilter &keep,
                  const PlatformCase &platform, Result &baseline,
-                 bool native_check) -> int {
+                 bool native_check, bool cancel_check) -> int {
     auto full = FromXml(xml);
     const int n = full->getNumParticles();
     Vdw(*full).setUseDispersionCorrection(false);
@@ -268,7 +271,7 @@ auto CompareImpl(const char *name, const std::string &xml,
     const double zero_f = MaxNorm(modified.forces);
     bool ok;
     if (platform.rel_tol == 0.0) {
-        ok = zero_e < tol && zero_f < tol;
+        ok = !cancel_check || (zero_e < tol && zero_f < tol);
         // 原生 AMOEBA 为 PME 时与 E_LR 不可比，只检查对消并产生 baseline
         if (native_check) ok = ok && eerr < tol && ferr < tol;
     } else {
@@ -276,8 +279,10 @@ auto CompareImpl(const char *name, const std::string &xml,
         const double frel = ferr / std::max(1.0, fmax);
         const double zrel_e = zero_e / std::max(1.0, std::fabs(sol.energy));
         const double zrel_f = zero_f / std::max(1.0, MaxNorm(sol.forces));
-        ok = erel < platform.rel_tol && frel < platform.rel_tol &&
-             zrel_e < platform.rel_tol && zrel_f < platform.rel_tol;
+        ok = erel < platform.rel_tol && frel < platform.rel_tol;
+        if (cancel_check) {
+            ok = ok && zrel_e < platform.rel_tol && zrel_f < platform.rel_tol;
+        }
     }
 
     // 全部 force group 一次求值应等于分组求值之和；新坐标下单独求 ModAmoeba
@@ -324,14 +329,15 @@ std::vector<PlatformCase> platforms;
 auto Compare(const char *name, const std::string &xml,
              const std::vector<Vec3> &pos, double tol,
              const PairFilter &keep = {}, bool native_check = true,
-             const std::string &solute_xml = {})
+             const std::string &solute_xml = {}, bool cancel_check = true)
     -> int {
     int failed = 0;
     Result baseline;
     for (const auto &platform : platforms) {
         try {
             failed += CompareImpl(name, xml, solute_xml, pos, tol, keep,
-                                  platform, baseline, native_check);
+                                  platform, baseline, native_check,
+                                  cancel_check);
         } catch (const std::exception &e) {
             std::printf("%-22s %-20s EXCEPTION: %s\n", name,
                         Label(platform).c_str(), e.what());
@@ -759,6 +765,28 @@ auto main(int argc, char **argv) -> int {
                 return Compare(name, Xml(*t), pos, 1e-8,
                                [&](int i, int j) { return !excl[i].count(j); });
             };
+        // 真实片段间原子对 S（NucleicFragment，按原始 System 的键连生成）：
+        // 多极 + mutual 极化 + vdW。S 不含片段内原子对，没有原生基准，也不再
+        // 对消，只检查 CUDA 与 Reference 的 E_LR 一致，覆盖 S 不完整时的原子对
+        // 索引与场累加
+        {
+            NucleicFragment fragment(*s, {{0, s->getNumParticles() - 1}});
+            fragment.Initialize();
+            std::set<std::pair<int, int>> fragment_pairs;
+            for (std::size_t k = 0; k < fragment.nb_i.size(); ++k) {
+                const int i = fragment.nb_i[k], j = fragment.nb_j[k];
+                fragment_pairs.emplace(std::min(i, j), std::max(i, j));
+            }
+            std::printf("run01 fragment pairs: %zu of %d\n",
+                        fragment_pairs.size(),
+                        s->getNumParticles() * (s->getNumParticles() - 1) / 2);
+            auto t = FromXml(original);
+            Sanitize(*t, false);
+            failed += Compare(
+                "run01 fragments", Xml(*t), pos, 1e-8,
+                [&](int i, int j) { return fragment_pairs.count({i, j}) > 0; },
+                false, {}, false);
+        }
         failed += vdw_only("run01 vdW only", [](AmoebaVdwForce &) {});
         failed += vdw_only("run01 vdW LJ", [](AmoebaVdwForce &vdw) {
             vdw.setPotentialFunction(AmoebaVdwForce::LennardJones);
