@@ -15,7 +15,8 @@
 //   1. 两粒子 NoAxisType：检查 multipole pair 公式本身
 //   2. 6 粒子覆盖全部坐标轴类型（含 vdW 缩减位点），及其镜像构型（ZThenX 手性）
 //   3. 跨越盒边界的周期 full System（溶质 Context 为 NoCutoff）
-//   4. full 与溶质均为 direct 极化（路线 2′）；初始化校验（映射、PME、
+//   4. full 与溶质均为 direct 极化（路线 2′）；SCF 不收敛与极化泛函非正定时
+//      求值报错；初始化校验（映射、PME、
 //      Extrapolated 极化、周期 vdW 与其他周期 Force）
 //   5. run01 的 252 个溶质原子：multipole only / vdW only，vdW 另覆盖
 //      LennardJones 势函数（ModAmoeba 从 AmoebaVdwForce 读出）
@@ -172,8 +173,11 @@ auto MaxDiff(const std::vector<Vec3> &a, const std::vector<Vec3> &b) -> double {
 }
 
 // 测试用的 System 与溶质 Context 一并创建；溶质 Context 须比 full Context
-// 活得久，由 shared_ptr 交给 ModAmoeba 持有
-auto MakeSoluteContext(const std::string &xml, const PlatformCase &platform)
+// 活得久，由 shared_ptr 交给 ModAmoeba 持有。after_create 在 Context 创建后
+// 修改其 System：原生 Kernel 已保存创建时的参数，ModAmoeba 初始化时才读取
+// System，借此只让 ModAmoeba 看到修改后的参数
+auto MakeSoluteContext(const std::string &xml, const PlatformCase &platform,
+                       const std::function<void(System &)> &after_create = {})
     -> std::shared_ptr<Context> {
     struct Holder {
         std::unique_ptr<System> system;
@@ -192,6 +196,7 @@ auto MakeSoluteContext(const std::string &xml, const PlatformCase &platform)
         *holder->system, holder->integrator,
         Platform::getPlatformByName(platform.solute_name),
         platform.solute_properties);
+    if (after_create) after_create(*holder->system);
     return {holder, holder->context.get()};
 }
 
@@ -372,6 +377,63 @@ auto ExpectRejected(
     return failed;
 }
 
+// ModAmoeba 初始化应成功，求值时报错且信息含 expected；after_create 见
+// MakeSoluteContext。连续两次求值都须报错：失败后清零的 nu 不得让第二次
+// 求值误判为收敛
+auto ExpectEvaluationRejected(
+    const char *name, const std::string &xml, const std::vector<Vec3> &pos,
+    const char *expected, const std::function<void(System &)> &after_create)
+    -> int {
+    int failed = 0;
+    for (const auto &platform : platforms) {
+        int rejected = 0;
+        std::string message = "no exception";
+        try {
+            auto full = FromXml(xml);
+            Vdw(*full).setUseDispersionCorrection(false);
+            const int n = full->getNumParticles();
+            std::vector<int> map(n), nb_i, nb_j;
+            for (int i = 0; i < n; ++i) {
+                map[i] = i;
+                for (int j = i + 1; j < n; ++j) {
+                    nb_i.push_back(i);
+                    nb_j.push_back(j);
+                }
+            }
+            auto *mod = new Modify::ModAmoeba();
+            mod->setSoluteToFull(map);
+            mod->setNonbondedI(nb_i);
+            mod->setNonbondedJ(nb_j);
+            mod->setSoluteContext(MakeSoluteContext(xml, platform, after_create));
+            mod->setForceGroup(1);
+            full->addForce(mod);
+            VerletIntegrator integ(0.001);
+            Context ctx(*full, integ,
+                        Platform::getPlatformByName(platform.name),
+                        platform.properties);
+            ctx.setPositions(pos);
+            for (int k = 0; k < 2; ++k) {
+                try {
+                    Evaluate(ctx, 1 << 1);
+                    message = "no exception";
+                } catch (const OpenMMException &e) {
+                    message = e.what();
+                    if (message.find(expected) != std::string::npos) {
+                        ++rejected;
+                    }
+                }
+            }
+        } catch (const OpenMMException &e) {
+            message = std::string("during setup: ") + e.what();
+        }
+        const bool ok = rejected == 2;
+        std::printf("%-22s %-20s %s%s\n", name, Label(platform).c_str(),
+                    ok ? "PASS" : "FAIL: ", ok ? "" : message.c_str());
+        failed += ok ? 0 : 1;
+    }
+    return failed;
+}
+
 auto BuildSmall(const std::vector<std::array<int, 4>> &frames,
                 int axisymmetric = -1) -> System * {
     auto *s = new System();
@@ -524,6 +586,51 @@ auto main(int argc, char **argv) -> int {
         Sanitize(*direct, false);
         Multipole(*direct).setPolarizationType(AmoebaMultipoleForce::Direct);
         failed += Compare("frames (direct)", Xml(*direct), pos, 1e-8);
+
+        // SCF 不收敛：原生 Kernel 保留 500 次的上限，ModAmoeba 只读到 1 次
+        failed += ExpectEvaluationRejected(
+            "scf not converged", Xml(*s), pos,
+            "inter-fragment induced dipoles did not converge",
+            [](System &solute) {
+                Multipole(solute).setMutualInducedMaxIterations(1);
+            });
+    }
+
+    // 极化泛函非正定：两个异号点电荷，ModAmoeba 读到的极化率放大到
+    //     10 nm^3（原生 Kernel 保留原值，自身 SCF 正常）。nu = 0 时初始残差
+    //     即 G，沿键轴且两原子同向，正是 A 的本征向量，本征值
+    //     kc / alpha - 2 kc / r^3 < 0，第一步就遇到负曲率
+    {
+        std::unique_ptr<System> s(
+            BuildSmall({{5, -1, -1, -1}, {5, -1, -1, -1}}));
+        Sanitize(*s, true);
+        auto &mp = Multipole(*s);
+        for (int i = 0; i < 2; ++i) {
+            double q, thole, damp, pol;
+            std::vector<double> d, qq;
+            int ax, az, axx, ay;
+            mp.getMultipoleParameters(i, q, d, qq, ax, az, axx, ay, thole,
+                                      damp, pol);
+            mp.setMultipoleParameters(i, i == 0 ? 0.3 : -0.3,
+                                      std::vector<double>(3, 0.0),
+                                      std::vector<double>(9, 0.0), ax, az, axx,
+                                      ay, thole, damp, pol);
+        }
+        failed += ExpectEvaluationRejected(
+            "scf not pos. definite", Xml(*s), {{0, 0, 0}, {0.2, 0, 0}},
+            "inter-fragment polarization is not positive definite",
+            [](System &solute) {
+                auto &m = Multipole(solute);
+                for (int i = 0; i < 2; ++i) {
+                    double q, thole, damp, pol;
+                    std::vector<double> d, qq;
+                    int ax, az, axx, ay;
+                    m.getMultipoleParameters(i, q, d, qq, ax, az, axx, ay,
+                                             thole, damp, pol);
+                    m.setMultipoleParameters(i, q, d, qq, ax, az, axx, ay,
+                                             thole, damp, 10.0);
+                }
+            });
     }
 
     // 4. 初始化校验：full System 保持合法，只检验 ModAmoeba 自身对 solute
