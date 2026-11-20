@@ -1156,7 +1156,8 @@ extern "C" __global__ void modAmoebaScfStep(
     }
     amoebaScfBlockSum(sums);
     const double pq = sums[0];
-    if (!(pq > 0)) {
+    // 先查非有限值：pq = +Inf 时 pq > 0 成立，不能靠非正定分支捕获
+    if (!isfinite(pq) || pq <= 0) {
         if (threadIdx.x == 0)
             scfState[AMOEBA_SCF_STATUS] = isfinite(pq) ? -1 : -3;
         return;

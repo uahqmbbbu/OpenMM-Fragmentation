@@ -136,13 +136,15 @@ auto Modify::ReferenceModAmoebaKernel::solveMutualDipoles() -> void {
         for (int i = 0; i < N; ++i) {
             pq += direction[i].dot(apply_a(i, direction[i], dipole_field[i]));
         }
-        if (!(pq > 0.0)) {
+        // 先查非有限值：pq = +Inf 时 pq > 0 成立，不能靠非正定分支捕获
+        if (!std::isfinite(pq)) {
             std::ranges::fill(induced_dipoles, OpenMM::Vec3());
-            if (!std::isfinite(pq)) {
-                throw OpenMM::OpenMMException(
-                    "ModAmoeba: inter-fragment polarization produced a "
-                    "non-finite value (NaN or Inf in positions or dipoles)");
-            }
+            throw OpenMM::OpenMMException(
+                "ModAmoeba: inter-fragment polarization produced a "
+                "non-finite value (NaN or Inf in positions or dipoles)");
+        }
+        if (pq <= 0.0) {
+            std::ranges::fill(induced_dipoles, OpenMM::Vec3());
             throw OpenMM::OpenMMException(
                 "ModAmoeba: inter-fragment polarization is not positive "
                 "definite");
