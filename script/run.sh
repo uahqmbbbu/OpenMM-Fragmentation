@@ -12,7 +12,13 @@ export OPENMM_PLUGIN_DIR="$CONDA_PREFIX/lib/plugins"
 
 ROOT=$(pwd)/../..
 MAIN="${MAIN:-$ROOT/release/main-nucleic}"
-CLIENT="${CLIENT:-$ROOT/release/client-nucleic}"
+BACKEND="${BACKEND:-torch}" # torch 或 symmetrix，决定默认 client 及是否传 --jit-artifact
+case "$BACKEND" in
+    torch) DEFAULT_CLIENT=client-nucleic ;;
+    symmetrix) DEFAULT_CLIENT=client-nucleic-symmetrix ;;
+    *) echo "未知 BACKEND=$BACKEND（可选 torch / symmetrix）" >&2; exit 1 ;;
+esac
+CLIENT="${CLIENT:-$ROOT/release/$DEFAULT_CLIENT}"
 
 PLAT=Reference
 THREADS=8
@@ -35,6 +41,7 @@ TRAJ=otraj.dcd
 RESTART=orestart.xml
 
 MODEL=model.pt
+JIT_ARTIFACT=model.cubin # 仅 BACKEND=symmetrix 时使用
 MODEL_KIND=mace
 DEVICE=cuda:0
 PRECISION=fp32
@@ -69,7 +76,10 @@ if ! kill -0 "$main_pid" 2>/dev/null; then
     exit 1
 fi
 
-"$CLIENT" -i "$INPUT" -m "$MODEL" \
+JIT_ARGS=()
+if [ "$BACKEND" = symmetrix ]; then JIT_ARGS=(--jit-artifact "$JIT_ARTIFACT"); fi
+
+"$CLIENT" -i "$INPUT" -m "$MODEL" "${JIT_ARGS[@]}" \
     --model-kind "$MODEL_KIND" --device "$DEVICE" \
     --precision "$PRECISION" --batch "$BATCH" > log.client 2>&1
 
