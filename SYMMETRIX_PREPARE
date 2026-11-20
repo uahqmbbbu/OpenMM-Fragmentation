@@ -56,6 +56,9 @@ git clone https://github.com/bonan-group/symmetrix-xl.git
 cd symmetrix-xl
 git submodule update --init --recursive
 
+# 确认版本
+git rev-parse HEAD; git submodule status --recursive
+
 II 补足依赖，指定好编译器
 conda install -c conda-forge uv gfortran_linux-64=12 \
       cuda-nvrtc=12.2.140 cuda-nvrtc-dev=12.2.140
@@ -67,16 +70,18 @@ conda install -c conda-forge uv gfortran_linux-64=12 \
 export CC="$CONDA_PREFIX/bin/x86_64-conda-linux-gnu-gcc"
 export CXX="$CONDA_PREFIX/bin/x86_64-conda-linux-gnu-c++"
 export FC="$CONDA_PREFIX/bin/x86_64-conda-linux-gnu-gfortran"
+export PATH="$PWD/toolchain":$PATH
+export LIBRARY_PATH="$CONDA_PREFIX/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+export LDFLAGS="${LDFLAGS:+$LDFLAGS }-L$CONDA_PREFIX/lib"
 
 III 编译CPU后端
 # 先检测
-python tools/symmetrix_build.py install --backend cpu --cpu-target native --blas openblas --openblas-root "$CONDA_PREFIX"
+python tools/symmetrix_build.py detect --backend cpu --cpu-target native --blas openblas --openblas-root "$CONDA_PREFIX"
 
 # 再编译
 python tools/symmetrix_build.py install --backend cpu --cpu-target native \
        --blas openblas --openblas-root "$CONDA_PREFIX" \
-	   --build-root "$PWD/build-cpu" --jobs 8
-
+       --build-root "$PWD/build-cpu" --jobs 8
 
 IV 编译CUDA后端
 # 定架构
@@ -99,7 +104,7 @@ python tools/symmetrix_build.py detect --backend cuda --arch "$ARCH" --cuda-root
 # 构建
 python tools/symmetrix_build.py install --backend cuda --arch "$ARCH" \
        --cuda-root "$CONDA_PREFIX" --host-cxx "$CXX" \
-	   --build-root "$PWD/build-cuda12-$ARCH" --jobs 8
+       --build-root "$PWD/build-cuda12-$ARCH" --jobs 8
 
 
 V 生成json与JIT artifact
