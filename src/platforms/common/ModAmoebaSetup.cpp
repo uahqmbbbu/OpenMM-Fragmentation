@@ -193,9 +193,10 @@ auto Modify::amoeba::LoadSetup(const OpenMM::System &system,
             "ModAmoeba: solute Context multipole must use NoCutoff");
     }
 
-    // E_LR 的诱导偶极在 S 上自行求出，不读溶质 Context 的诱导偶极；求法与
-    // SCF 精度跟随溶质的极化设置，S 取全部原子对时 E_LR 与 E_sol 严格对消。
-    // Extrapolated 没有对应的 S 上泛函，有原子对时拒绝（无原子对即只做扣除）
+    // E_LR 的诱导偶极自行求出（S 上的永久场、完整溶质的偶极耦合），不读溶质
+    // Context 的诱导偶极；求法与 SCF 精度跟随溶质的极化设置，S 取全部原子对时
+    // E_LR 与 E_sol 严格对消。Extrapolated 没有对应的极化泛函，有原子对时拒绝
+    // （无原子对即只做扣除）
     using M = OpenMM::AmoebaMultipoleForce;
     switch (solute_multipole->getPolarizationType()) {
     case M::Direct:

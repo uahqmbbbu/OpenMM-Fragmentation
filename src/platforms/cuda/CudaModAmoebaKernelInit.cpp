@@ -2,6 +2,9 @@
 #include "platforms/common/ModAmoebaSetup.h"
 
 #include <algorithm>
+#include <limits>
+
+#include <openmm/OpenMMException.h>
 
 namespace {
 
@@ -80,6 +83,29 @@ auto UploadPairs(OpenMM::CudaContext &cu, const Modify::amoeba::Setup &setup,
     pair_vdw.upload(vdw, true);
 }
 
+// 溶质全部 N(N-1)/2 个原子对（i < j），供 mutual SCF 的偶极场与诱导–诱导力
+// 使用；N 为几百时只占数 MB。调用方保证 S 非空，因而 N >= 2
+auto UploadSolutePairs(OpenMM::CudaContext &cu, int N,
+                       OpenMM::CudaArray &solute_pair_indices) -> int {
+    const std::size_t n = N;
+    const std::size_t num_pairs = n * (n - 1) / 2;
+    if (num_pairs > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: too many solute atoms for the all-pair list");
+    }
+    std::vector<int2> indices;
+    indices.reserve(num_pairs);
+    for (int i = 0; i < N; ++i) {
+        for (int j = i + 1; j < N; ++j) {
+            indices.push_back(int2{.x = i, .y = j});
+        }
+    }
+    solute_pair_indices.initialize<int2>(cu, indices.size(),
+                                         "modAmoebaSolutePairIndices");
+    solute_pair_indices.upload(indices);
+    return static_cast<int>(num_pairs);
+}
+
 } // namespace
 
 auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
@@ -116,7 +142,10 @@ auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
         scf_direction.initialize(*cu, 3 * n, real_size,
                                  "modAmoebaScfDirection");
         scf_state.initialize<double>(*cu, 5, "modAmoebaScfState");
+        if (num_pairs > 0) {
+            num_solute_pairs = UploadSolutePairs(*cu, N, solute_pair_indices);
+        }
     }
 
-    compileKernels(setup.vdw_potential, polarization.mutual);
+    compileKernels(setup.vdw_potential);
 }

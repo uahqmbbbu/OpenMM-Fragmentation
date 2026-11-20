@@ -106,15 +106,25 @@ main-nucleic \
 实验性的 AMOEBA long-range 使用独立入口 `main-nucleic-amoeba`：
 Full 平台可用 Reference 或 CUDA。该入口不添加 ModMM，由 ModAmoeba 同时计算
 溶质扣除与片段间长程项，返回 -E_sol + E_LR：E_sol 取自溶质 Context，E_LR 在
-片段间原子对 S 上计算永久多极静电、vdW 与片段间诱导。E_LR 的诱导偶极只在 S
-上求出，不读取溶质 Context 的诱导偶极，求法跟随溶质的极化类型：Mutual 时
-nu = alpha (G + T_S nu) / kc 迭代到自洽，G 为其他片段的永久多极场，T_S nu
-为其他片段诱导偶极的场，片段之间相互极化；收敛阈值与最大迭代数取自溶质的
-mutualinducedtargetepsilon / mutualinducedmaxiterations，不收敛时报错。
+片段间原子对 S 上计算永久多极静电、vdW 与片段间诱导。E_LR 的诱导偶极自行
+求出，不读取溶质 Context 的诱导偶极，求法跟随溶质的极化类型：Mutual 时解
+A_full nu = G，即 nu = alpha (G + T nu) / kc 迭代到自洽。右端项 G 只含 S 上
+的永久多极场（其他片段在本原子处的场，片段内的永久场不进入）；响应矩阵
+A_full = kc alpha^-1 - T 则是完整溶质的极化矩阵，T 含溶质全部原子对（片段内
+同样计入，与 OpenMM 原生诱导场一样不做共价排除或缩放）。诱导能
+-G·A_full^-1·G / 2 正是完整溶质 AMOEBA 极化能中纯片段间的一项。只用 S 上的
+耦合 T_S 时，A_S = kc alpha^-1 - T_S 缺少片段内的耦合，碱基对等片段间近距离
+接触被压紧时会失去正定、诱导能正反馈而崩溃；A_full 在标准参数与正常几何下
+正定，但这不是无条件保证。收敛阈值与最大迭代数取自溶质的
+mutualinducedtargetepsilon / mutualinducedmaxiterations，不收敛、A_full 非正定
+或出现 NaN 时报错。
 Direct 时 nu = alpha G / kc，诱导偶极之间不相互作用；Extrapolated 不支持。
-nu 是 S 上极化泛函的驻点：Direct 与 SCF 收敛极限下能量与力严格共轭（见
-test/amoeba-longrange/run_fd.sh）；有限收敛阈值下力保留小的响应残差，能量
-补上 SCF 残差项后误差为二阶。E_LR 的多极矩、极化率、坐标轴、极化类型与 vdW 参数全部取自溶质
+nu 是极化泛函的驻点，力取固定 nu 的 Hellmann–Feynman 力：永久静电与 vdW 的力
+只在 S 上，诱导偶极之间的力遍历溶质全部原子对。Direct 与 SCF 收敛极限下能量
+与力严格共轭（见 test/amoeba-longrange/run_fd.sh）；有限收敛阈值下力保留小的
+响应残差，能量补上 SCF 残差项后误差为二阶。偶极耦合遍历溶质全部
+N(N-1)/2 个原子对，计算与内存随溶质原子数平方增长。
+E_LR 的多极矩、极化率、坐标轴、极化类型与 vdW 参数全部取自溶质
 Context 的 System（-s 的第二个 XML），`--solute-system` 不参与计算：为与
 Amber 入口共用运行脚本仍须给出，与 -s 的第二个 XML 不一致时只打印告警。溶质
 Context 的 System 须非周期、多极静电与 vdW 均为 NoCutoff（否则初始化报错）；

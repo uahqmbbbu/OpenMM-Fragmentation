@@ -40,7 +40,7 @@ auto Modify::ReferenceModAmoebaKernel::induceDipoles() -> void {
     std::ranges::fill(fields, OpenMM::Vec3());
     for (const auto &pair : pairs) {
         const auto result = amoeba::ComputeMultipolePair(
-            lab_multipoles[pair.i], lab_multipoles[pair.j], false);
+            lab_multipoles[pair.i], lab_multipoles[pair.j]);
         fields[pair.i] += result.field_i;
         fields[pair.j] += result.field_j;
     }
@@ -57,28 +57,34 @@ auto Modify::ReferenceModAmoebaKernel::induceDipoles() -> void {
     }
 }
 
-// result = T_S dipoles：S 中与 i 成对的原子的偶极在 i 处的场
+// result = T dipoles：其余全部溶质原子的偶极在 i 处的场。遍历溶质的全部
+// N(N-1)/2 个原子对，片段内的原子对同样计入，与 OpenMM 原生诱导场一样不做
+// 共价排除或缩放（mutual 的 uScale 恒为 1）
 auto Modify::ReferenceModAmoebaKernel::applyDipoleField(
     const std::vector<OpenMM::Vec3> &dipoles, std::vector<OpenMM::Vec3> &result)
     -> void {
     std::ranges::fill(result, OpenMM::Vec3());
-    for (const auto &pair : pairs) {
-        const auto field = amoeba::ComputeDipoleFieldPair(
-            lab_multipoles[pair.i], lab_multipoles[pair.j], dipoles[pair.i],
-            dipoles[pair.j]);
-        result[pair.i] += field.field_i;
-        result[pair.j] += field.field_j;
+    for (int i = 0; i < N; ++i) {
+        for (int j = i + 1; j < N; ++j) {
+            const auto field = amoeba::ComputeDipoleFieldPair(
+                lab_multipoles[i], lab_multipoles[j], dipoles[i], dipoles[j]);
+            result[i] += field.field_i;
+            result[j] += field.field_j;
+        }
     }
 }
 
-// 解 A nu = G，A = kc alpha^-1 - T_S（对称正定），即 F_S 的驻点
-// nu = alpha (G + T_S nu) / kc。预条件共轭梯度，预条件子 M^-1 = alpha / kc，
-// 于是预条件残差 z = alpha (G + T_S nu) / kc - nu 正是 Jacobi 一步的偶极修正，
-// 其 RMS（Debye）与 OpenMM 的收敛判据相同。alpha = 0 的原子 z、p 恒为零，
-// nu 保持为零，不需要 alpha^-1。初值取上一步的 nu。
-// 成对公式的能量 E_pp - nu·G / 2 只在精确驻点上等于 F_S[nu]，对 SCF 误差是
-// 一阶的；F_S[nu] = E_pp - nu·G / 2 - nu·r / 2（r = G - A nu 为残差），
-// 补上 residual_energy = -nu·r / 2 后能量误差为二阶
+// 解 A nu = G，A = kc alpha^-1 - T 为完整溶质的极化矩阵（T 含全部溶质原子
+// 对，见 applyDipoleField），G 只含 S 上的永久场；即极化泛函
+// F[nu] = E_pp - nu·G + nu·A·nu / 2 的驻点 nu = alpha (G + T nu) / kc。
+// 预条件共轭梯度，预条件子 M^-1 = alpha / kc，于是预条件残差
+// z = alpha (G + T nu) / kc - nu 正是 Jacobi 一步的偶极修正，其 RMS（Debye）
+// 与 OpenMM 的收敛判据相同。alpha = 0 的原子 z、p 恒为零，nu 保持为零，不需要
+// alpha^-1。初值取上一步的 nu。
+// 成对公式的能量 E_pp - nu·G / 2 只在精确驻点上等于 F[nu]，对 SCF 误差是
+// 一阶的；F[nu] = E_pp - nu·G / 2 - nu·r / 2（r = G - A nu 为残差，已含
+// 片段内的偶极耦合），补上 residual_energy = -nu·r / 2 后能量误差为二阶。
+// A 在标准参数与正常几何下正定，但并非无条件成立：负曲率与 NaN 分别报错
 auto Modify::ReferenceModAmoebaKernel::solveMutualDipoles() -> void {
     constexpr double kc = unit::INV_4PI_EPSILON0;
     const auto alpha = [this](int i) { return multipole_sites[i].polarity; };
@@ -132,6 +138,11 @@ auto Modify::ReferenceModAmoebaKernel::solveMutualDipoles() -> void {
         }
         if (!(pq > 0.0)) {
             std::ranges::fill(induced_dipoles, OpenMM::Vec3());
+            if (!std::isfinite(pq)) {
+                throw OpenMM::OpenMMException(
+                    "ModAmoeba: inter-fragment polarization produced a "
+                    "non-finite value (NaN or Inf in positions or dipoles)");
+            }
             throw OpenMM::OpenMMException(
                 "ModAmoeba: inter-fragment polarization is not positive "
                 "definite");
@@ -172,12 +183,13 @@ auto Modify::ReferenceModAmoebaKernel::computeInteractions() -> void {
     induceDipoles();
     energy += residual_energy;
 
+    // S 上：永久–永久、永久–诱导静电（含力矩）与 vdW
     for (const auto &pair : pairs) {
         const int i = pair.i;
         const int j = pair.j;
 
-        const auto multipole = amoeba::ComputeMultipolePair(
-            lab_multipoles[i], lab_multipoles[j], polarization.mutual);
+        const auto multipole =
+            amoeba::ComputeMultipolePair(lab_multipoles[i], lab_multipoles[j]);
         energy += multipole.energy;
         forces[i] += multipole.force_i;
         forces[j] += multipole.force_j;
@@ -190,6 +202,19 @@ auto Modify::ReferenceModAmoebaKernel::computeInteractions() -> void {
         energy += vdw.energy;
         addVdwForce(i, vdw.force_i);
         addVdwForce(j, vdw.force_j);
+    }
+
+    // 全部溶质原子对：诱导偶极之间的力（固定 nu 的 Hellmann–Feynman 力，
+    // S 上不另算）。其能量已含在 -nu·G / 2 与 residual_energy 中，不再累加
+    if (polarization.mutual) {
+        for (int i = 0; i < N; ++i) {
+            for (int j = i + 1; j < N; ++j) {
+                const auto induced = amoeba::ComputeInducedDipolePairForce(
+                    lab_multipoles[i], lab_multipoles[j]);
+                forces[i] += induced.force_i;
+                forces[j] += induced.force_j;
+            }
+        }
     }
 
     for (int i = 0; i < N; ++i) {

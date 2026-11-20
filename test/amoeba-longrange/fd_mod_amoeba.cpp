@@ -3,14 +3,15 @@
 // ModAmoeba 返回 -E_sol + E_LR(nu)。本程序用中心差分
 //   g_FD = (E(x + h d) - E(x - h d)) / 2h
 // 与 -F·d 比较。E_sol 来自溶质 Context，本身共轭；溶质为 mutual 极化，E_LR 的
-// 诱导偶极 nu = alpha (G + T_S nu) / kc 是 S 上极化泛函的驻点（G、T_S 只含
-// 片段间原子对），力无需 dnu/dx 项，能量取泛函值、SCF 误差以二阶进入，
-// 因此 g_FD 与 -F·d 应只差有限差分噪声，与下面极化率置零的对照组同一量级，
-// h 减半时缩小约 4 倍。
+// 诱导偶极 nu = alpha (G + T nu) / kc 是极化泛函的驻点：永久场 G 只含片段间
+// 原子对 S，偶极耦合 T 含溶质全部原子对（片段内同样计入）。力无需 dnu/dx 项，
+// 能量取泛函值、SCF 误差以二阶进入，因此 g_FD 与 -F·d 应只差有限差分噪声，
+// 与下面极化率置零的对照组同一量级，h 减半时缩小约 4 倍。
 //
 // 体系：test/run01/inucleic.xml 同时作为 full System 与溶质 Context 的
 // System（ModAmoeba 的参数也取自后者），坐标取 istate.xml 的前 252 个原子；
-// 片段间原子对由 NucleicFragment（regions = {{0, 251}}）生成。
+// 片段间原子对由 NucleicFragment（regions = {{0, 251}}）按真实片段划分生成，
+// S 不含片段内原子对，因而同时检验了片段内偶极耦合的诱导–诱导力。
 // 全部在 Reference 上计算，mutualInducedTargetEpsilon 收紧到 1e-10（ModAmoeba
 // 的片段间 SCF 也取自溶质 Context，随之收紧）。
 //
@@ -196,9 +197,11 @@ auto Report(const char *label, Setup &setup, const std::vector<Vec3> &x,
     setup.context->setPositions(x);
     const auto state = setup.context->getState(State::Energy | State::Forces);
     const auto &forces = state.getForces();
-    std::printf("\n[%s] pairs=%d  E_total=% .10e kJ/mol  |F|=%.4e kJ/mol/nm\n",
-                label, setup.num_pairs, state.getPotentialEnergy(),
-                std::sqrt(Dot(forces, forces)));
+    const int n = static_cast<int>(x.size());
+    std::printf("\n[%s] pairs=%d of %d  E_total=% .10e kJ/mol  "
+                "|F|=%.4e kJ/mol/nm\n",
+                label, setup.num_pairs, n * (n - 1) / 2,
+                state.getPotentialEnergy(), std::sqrt(Dot(forces, forces)));
     std::printf("  %-14s %10s %-9s %18s %18s %12s\n", "direction", "|d|", "h",
                 "g_FD", "-F.d", "g_FD-(-F.d)");
     for (const auto &dir : directions) {

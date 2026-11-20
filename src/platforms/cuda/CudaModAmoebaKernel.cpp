@@ -35,7 +35,7 @@ auto ToString(double value) -> std::string {
     return out.str();
 }
 
-auto GetAmoebaDefines(Modify::amoeba::VdwPotential vdw_potential, bool mutual)
+auto GetAmoebaDefines(Modify::amoeba::VdwPotential vdw_potential)
     -> std::map<std::string, std::string> {
     using M = OpenMM::AmoebaMultipoleForce;
     std::map<std::string, std::string> defines;
@@ -48,7 +48,6 @@ auto GetAmoebaDefines(Modify::amoeba::VdwPotential vdw_potential, bool mutual)
     defines["AMOEBA_INV_4PI_EPSILON0"] = ToString(unit::INV_4PI_EPSILON0);
     defines["AMOEBA_DEBYE_PER_E_NM"] = ToString(Modify::amoeba::DEBYE_PER_E_NM);
     defines["AMOEBA_SCF_BLOCK_SIZE"] = std::to_string(scf_block_size);
-    if (mutual) { defines["AMOEBA_MUTUAL"] = "1"; }
     if (vdw_potential == Modify::amoeba::VdwPotential::LennardJones) {
         defines["AMOEBA_VDW_LENNARD_JONES"] = "1";
     }
@@ -58,10 +57,10 @@ auto GetAmoebaDefines(Modify::amoeba::VdwPotential vdw_potential, bool mutual)
 } // namespace
 
 auto Modify::CudaModAmoebaKernel::compileKernels(
-    amoeba::VdwPotential vdw_potential, bool mutual) -> void {
+    amoeba::VdwPotential vdw_potential) -> void {
     module =
         cu->createModule(GetCudaModifyCommonSource() + GetCudaModAmoebaSource(),
-                         GetAmoebaDefines(vdw_potential, mutual));
+                         GetAmoebaDefines(vdw_potential));
     gather_kernel = cu->getKernel(module, "modAmoebaGatherPositions");
     update_sites_kernel = cu->getKernel(module, "modAmoebaUpdateSites");
     field_kernel = cu->getKernel(module, "modAmoebaPermanentField");
@@ -70,6 +69,7 @@ auto Modify::CudaModAmoebaKernel::compileKernels(
     scf_init_kernel = cu->getKernel(module, "modAmoebaScfInit");
     scf_step_kernel = cu->getKernel(module, "modAmoebaScfStep");
     pair_kernel = cu->getKernel(module, "modAmoebaPairs");
+    induced_pair_kernel = cu->getKernel(module, "modAmoebaInducedPairs");
     map_torque_kernel = cu->getKernel(module, "modAmoebaMapTorque");
 }
 
@@ -98,7 +98,8 @@ auto Modify::CudaModAmoebaKernel::execute(OpenMM::ContextImpl &context,
     return includeEnergy ? residual_energy - solute_energy : 0.0;
 }
 
-// 片段间修正：E_LR、F_LR，诱导偶极 nu 在 S 上求出
+// 片段间修正：E_LR、F_LR。永久场、多极静电与 vdW 在 S 上，Mutual 时偶极
+// 耦合（SCF 的偶极场与诱导–诱导力）在溶质全部原子对上
 auto Modify::CudaModAmoebaKernel::computePairs(bool includeForces,
                                                bool includeEnergy) -> double {
     auto &cell_offsets = atom_map.updateCellOffsets();
@@ -147,7 +148,7 @@ auto Modify::CudaModAmoebaKernel::computePairs(bool includeForces,
                       thread_block_size);
     double residual_energy = 0.0;
     if (polarization.mutual) {
-        residual_energy = solveMutualDipoles(pair_work_units);
+        residual_energy = solveMutualDipoles();
     } else {
         void *induce_args[] = {&fields.getDevicePointer(),
                                &site_polarity.getDevicePointer(),
@@ -175,6 +176,20 @@ auto Modify::CudaModAmoebaKernel::computePairs(bool includeForces,
                          &include_energy};
     cu->executeKernel(pair_kernel, pair_args, pair_work_units,
                       thread_block_size);
+    // 诱导–诱导力遍历溶质全部原子对，S 上不另算；能量已含在残差项与成对
+    // 公式中
+    if (includeForces && polarization.mutual) {
+        void *induced_args[] = {&cu->getForce().getDevicePointer(),
+                                &positions.getDevicePointer(),
+                                &induced_dipoles.getDevicePointer(),
+                                &site_damping.getDevicePointer(),
+                                &atom_map.getDeviceArray().getDevicePointer(),
+                                &solute_pair_indices.getDevicePointer(),
+                                &num_solute_pairs,
+                                &padded_num_atoms};
+        cu->executeKernel(induced_pair_kernel, induced_args, num_solute_pairs,
+                          thread_block_size);
+    }
 
     if (includeForces) {
         void *torque_args[] = {&positions.getDevicePointer(),
@@ -189,11 +204,11 @@ auto Modify::CudaModAmoebaKernel::computePairs(bool includeForces,
     return residual_energy;
 }
 
-// fields 中已是永久场 G。先累加 T_S nu（nu 为上一步的诱导偶极）得到初始残差，
-// 再按 scf_check_interval 成批排入共轭梯度迭代，每批只下载一次设备端状态。
-// 返回 -nu·r / 2，见 ReferenceModAmoebaKernel::solveMutualDipoles
-auto Modify::CudaModAmoebaKernel::solveMutualDipoles(int pair_work_units)
-    -> double {
+// fields 中已是 S 上的永久场 G。先累加 T nu（nu 为上一步的诱导偶极，T 遍历
+// 溶质全部原子对）得到初始残差，再按 scf_check_interval 成批排入共轭梯度迭代，
+// 每批只下载一次设备端状态。返回 -nu·r / 2，见
+// ReferenceModAmoebaKernel::solveMutualDipoles
+auto Modify::CudaModAmoebaKernel::solveMutualDipoles() -> double {
     int num_atoms = N;
     double target_epsilon = polarization.target_epsilon;
     int max_iterations = polarization.max_iterations;
@@ -205,11 +220,11 @@ auto Modify::CudaModAmoebaKernel::solveMutualDipoles(int pair_work_units)
                         &positions.getDevicePointer(),
                         &dipoles.getDevicePointer(),
                         &site_damping.getDevicePointer(),
-                        &pair_indices.getDevicePointer(),
+                        &solute_pair_indices.getDevicePointer(),
                         &state,
-                        &num_pairs,
+                        &num_solute_pairs,
                         &num_atoms};
-        cu->executeKernel(dipole_field_kernel, args, pair_work_units,
+        cu->executeKernel(dipole_field_kernel, args, num_solute_pairs,
                           thread_block_size);
     };
     void *scf_args[] = {&fields.getDevicePointer(),
@@ -244,6 +259,11 @@ auto Modify::CudaModAmoebaKernel::solveMutualDipoles(int pair_work_units)
             throw OpenMM::OpenMMException(
                 "ModAmoeba: inter-fragment polarization is not positive "
                 "definite");
+        }
+        if (status == -3.0) {
+            throw OpenMM::OpenMMException(
+                "ModAmoeba: inter-fragment polarization produced a "
+                "non-finite value (NaN or Inf in positions or dipoles)");
         }
         throw OpenMM::OpenMMException(
             "ModAmoeba: inter-fragment induced dipoles did not converge "

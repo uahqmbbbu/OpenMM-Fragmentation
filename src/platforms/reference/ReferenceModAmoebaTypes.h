@@ -41,4 +41,9 @@ struct DipoleFieldPair {
     OpenMM::Vec3 field_j{};
 };
 
+struct InducedDipolePairForce {
+    OpenMM::Vec3 force_i{};
+    OpenMM::Vec3 force_j{};
+};
+
 } // namespace Modify::amoeba

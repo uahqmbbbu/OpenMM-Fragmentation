@@ -6,9 +6,10 @@
 // 与上游的差异：
 //   - m/d/p/u scale 恒为 1：只处理片段间长程对，无 1-2 ~ 1-5 排除；
 //   - 诱导偶极由调用方给出，direct 与 polar 相同（Uind == Uinp）；
-//   - 诱导偶极间的相互作用由 mutual 参数控制；
-//   - 另行输出永久多极的场（由 Vijd/Vjid 转回实验室坐标系）；
-//   - 另有 ComputeDipoleFieldPair 给出诱导偶极的场，供 mutual SCF 使用。
+//   - 不含诱导偶极之间的作用（上游的 mutual 项）：mutual 极化的偶极–偶极
+//     耦合遍历全部溶质原子对，而不只是 S，由 ComputeDipoleFieldPair（SCF 的
+//     场）与 ComputeInducedDipolePairForce（力）在笛卡尔坐标下单独计算；
+//   - 另行输出永久多极的场（由 Vijd/Vjid 转回实验室坐标系）。
 
 #include "ReferenceModAmoebaElectrostatic.h"
 #include "unit.h"
@@ -111,8 +112,8 @@ auto buildSphericalQuadrupoleRotationMatrix(const double (&D1)[3][3],
 }
 
 // Thole 阻尼的 a u^3 与 exp(-a u^3)，u = r / (damping_i damping_j)，
-// a = min(thole_i, thole_j)；ComputeMultipolePair 与 ComputeDipoleFieldPair
-// 共用，保证 SCF 的诱导场与 mutual 力项的阻尼一致
+// a = min(thole_i, thole_j)；ComputeMultipolePair、ComputeDipoleFieldPair 与
+// ComputeInducedDipolePairForce 共用，保证 SCF 的诱导场与力的阻尼一致
 struct TholeExponent {
     double au3;
     double expau3;
@@ -132,8 +133,10 @@ auto ComputeTholeExponent(const Modify::amoeba::LabMultipole &labI,
 } // namespace
 
 // 偶极 d 在 r 处的阻尼场：kc / r^3 [2 d0 (d·n) n - d1 (d - (d·n) n)]，
-// n = r / |r|。d0、d1 即 ComputeMultipolePair 中的 thole_d0、thole_d1，与
-// mutual 力项对应的耦合一致：-nu·T_S·nu / 2 对坐标的梯度就是 mutual 力项
+// n = r / |r|，d0 = 1 - e (1 + 3s/2)、d1 = 1 - e 与 OpenMM 原生诱导场的
+// thole_d0、thole_d1 相同（e = exp(-s)，s = a u^3）。平行分量 2 d0 = 3 l5 - l3，
+// 垂直分量 -d1 = -l3，l3 = 1 - e、l5 = 1 - e (1 + s) 为 Thole 阻尼的
+// lambda3、lambda5
 auto Modify::amoeba::ComputeDipoleFieldPair(const LabMultipole &labI,
                                             const LabMultipole &labJ,
                                             const Vec3 &dipoleI,
@@ -153,8 +156,38 @@ auto Modify::amoeba::ComputeDipoleFieldPair(const LabMultipole &labI,
         .field_j = n * (parallel * dipoleI.dot(n)) - dipoleI * perpendicular};
 }
 
+// E_dd = -nu_i·T_ij·nu_j，T_ij nu_j 即 ComputeDipoleFieldPair 的 field_i。
+// 记 R = r_j - r_i，r = |R|，n = R / r，a = nu_i，b = nu_j：
+//   E_dd = -f(r) (a·R)(b·R) + g(r) (a·b)，f = 3 kc l5 / r^5，g = kc l3 / r^3，
+//   dE_dd/dR = [-f'(r) (a·R)(b·R) + g'(r) (a·b)] n - f(r) [a (b·R) + b (a·R)]，
+// 由 dl3/dr = 3 e s / r、dl5/dr = 3 e s^2 / r 得
+//   f' = -3 kc (5 l5 - 3 e s^2) / r^6，g' = -3 kc l5 / r^4。
+// force_i = dE_dd/dR，force_j = -force_i。诱导偶极没有局部坐标系，不产生力矩
+auto Modify::amoeba::ComputeInducedDipolePairForce(const LabMultipole &labI,
+                                                   const LabMultipole &labJ)
+    -> InducedDipolePairForce {
+    const Vec3 deltaR = labJ.position - labI.position;
+    const double r = std::sqrt(deltaR.dot(deltaR));
+    const auto [au3, expau3] = ComputeTholeExponent(labI, labJ, r);
+    const double lambda5 = 1.0 - expau3 * (1.0 + au3);
+    const double rInv = 1.0 / r;
+    const double rInv2 = rInv * rInv;
+    const double kc3 = unit::INV_4PI_EPSILON0 * rInv * rInv2; // kc / r^3
+    const double f = 3.0 * kc3 * lambda5 * rInv2;
+    const double df = -3.0 * kc3 * rInv2 * rInv *
+                      (5.0 * lambda5 - 3.0 * expau3 * au3 * au3);
+    const double dg = -3.0 * kc3 * rInv * lambda5;
+    const Vec3 &a = labI.induced_dipole;
+    const Vec3 &b = labJ.induced_dipole;
+    const double aR = a.dot(deltaR);
+    const double bR = b.dot(deltaR);
+    const Vec3 gradient = deltaR * (rInv * (dg * a.dot(b) - df * aR * bR)) -
+                          (a * bR + b * aR) * f;
+    return {.force_i = gradient, .force_j = -gradient};
+}
+
 auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
-                                          const LabMultipole &labJ, bool mutual)
+                                          const LabMultipole &labJ)
     -> MultipolePairResult {
     const auto particleI = ToSpherical(labI);
     const auto particleJ = ToSpherical(labJ);
@@ -500,27 +533,6 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
                   qiUinpI[1] * Vijp[0] - qiUindI[1] * Vijd[0];
     double iEJY = qiUinpJ[0] * Vjip[1] + qiUindJ[0] * Vjid[1] -
                   qiUinpJ[1] * Vjip[0] - qiUindJ[1] * Vjid[0];
-
-    if (mutual) { // 诱导偶极之间的 mutual 极化项
-        double eCoef = -4.0 * rInvVec[3] * thole_d0;
-        double dCoef = 6.0 * rInvVec[4] * dthole_d0;
-        iEIX += eCoef * (qiUinpI[2] * qiUindJ[0] + qiUindI[2] * qiUinpJ[0]);
-        iEJX += eCoef * (qiUinpJ[2] * qiUindI[0] + qiUindJ[2] * qiUinpI[0]);
-        iEIY -= eCoef * (qiUinpI[1] * qiUindJ[0] + qiUindI[1] * qiUinpJ[0]);
-        iEJY -= eCoef * (qiUinpJ[1] * qiUindI[0] + qiUindJ[1] * qiUinpI[0]);
-        fIZ += dCoef * (qiUinpI[0] * qiUindJ[0] + qiUindI[0] * qiUinpJ[0]);
-        fJZ += dCoef * (qiUinpJ[0] * qiUindI[0] + qiUindJ[0] * qiUinpI[0]);
-        eCoef = 2.0 * rInvVec[3] * thole_d1;
-        dCoef = -3.0 * rInvVec[4] * dthole_d1;
-        iEIX -= eCoef * (qiUinpI[0] * qiUindJ[2] + qiUindI[0] * qiUinpJ[2]);
-        iEJX -= eCoef * (qiUinpJ[0] * qiUindI[2] + qiUindJ[0] * qiUinpI[2]);
-        iEIY += eCoef * (qiUinpI[0] * qiUindJ[1] + qiUindI[0] * qiUinpJ[1]);
-        iEJY += eCoef * (qiUinpJ[0] * qiUindI[1] + qiUindJ[0] * qiUinpI[1]);
-        fIZ += dCoef * (qiUinpI[1] * qiUindJ[1] + qiUindI[1] * qiUinpJ[1] +
-                        qiUinpI[2] * qiUindJ[2] + qiUindI[2] * qiUinpJ[2]);
-        fJZ += dCoef * (qiUinpJ[1] * qiUindI[1] + qiUindJ[1] * qiUinpI[1] +
-                        qiUinpJ[2] * qiUindI[2] + qiUindJ[2] * qiUinpI[2]);
-    }
 
     const double qiForce[3] = {rInv * (EIY + EJY + iEIY + iEJY),
                                -rInv * (EIX + EJX + iEIX + iEJX), -(fJZ + fIZ)};

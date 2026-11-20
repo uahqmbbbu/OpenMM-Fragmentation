@@ -5,12 +5,15 @@
 //   amoebaComputeMultipolePair ← ComputeMultipolePair
 //   amoebaComputeVdw           ← ComputeVdwPair
 //   amoebaComputeDipoleFieldPair ← ComputeDipoleFieldPair
+//   amoebaComputeInducedDipolePairForce ← ComputeInducedDipolePairForce
 //   modAmoebaPermanentField + modAmoebaInduceDirect ← induceDipoles（Direct）
 //   modAmoebaDipoleField + modAmoebaScfInit/Step ← solveMutualDipoles（Mutual）
+//   modAmoebaPairs + modAmoebaInducedPairs ← computeInteractions
 // 编译时需要先拼接 GetCudaModifyCommonSource()（real/mixed/real4 与定点转换），
 // 并由主机端定义 AMOEBA_* 宏（坐标轴类型编号、库仑常数、Debye 换算与 SCF 的
-// block 大小）；溶质为 Mutual 极化时定义 AMOEBA_MUTUAL，计入诱导偶极之间的
-// 作用（对应 Reference 的 mutual 参数）。
+// block 大小）。
+// 原子对列表有两份：S（片段间非键对）用于永久场、多极静电与 vdW；溶质全部
+// 原子对用于 mutual SCF 的偶极场与诱导–诱导力（片段内的偶极耦合同样计入）。
 //
 // 与 Reference 的差异：奇异坐标系在 Reference 中抛异常，设备端无法抛出，
 // 会得到 NaN。
@@ -519,8 +522,9 @@ __device__ inline void amoebaBuildSphericalQuadrupoleRotationMatrix(
 }
 
 // Thole 阻尼的 a u^3 与 exp(-a u^3)，u = r / (damping_i damping_j)，
-// a = min(thole_i, thole_j)；amoebaComputeMultipolePair 与
-// amoebaComputeDipoleFieldPair 共用，保证 SCF 的诱导场与 mutual 力项一致
+// a = min(thole_i, thole_j)；amoebaComputeMultipolePair、
+// amoebaComputeDipoleFieldPair 与 amoebaComputeInducedDipolePairForce 共用，
+// 保证 SCF 的诱导场与力的阻尼一致
 __device__ inline void amoebaTholeExponent(real r, real tholeI, real tholeJ,
                                            real dampingI, real dampingJ,
                                            real &au3, real &expau3) {
@@ -532,8 +536,8 @@ __device__ inline void amoebaTholeExponent(real r, real tholeI, real tholeJ,
 }
 
 // 单对偶极场（← ComputeDipoleFieldPair）：dipoleJ 在 i 处、dipoleI 在 j 处的
-// Thole 阻尼场 kc / r^3 [2 d0 (d·n) n - d1 (d - (d·n) n)]，d0/d1 即
-// amoebaComputeMultipolePair 的 thole_d0/thole_d1
+// Thole 阻尼场 kc / r^3 [2 d0 (d·n) n - d1 (d - (d·n) n)]，d0/d1 与 OpenMM
+// 原生诱导场的 thole_d0/thole_d1 相同
 __device__ inline void amoebaComputeDipoleFieldPair(
         avec3 positionI, avec3 positionJ, avec3 dipoleI, avec3 dipoleJ,
         real tholeI, real tholeJ, real dampingI, real dampingJ,
@@ -552,7 +556,30 @@ __device__ inline void amoebaComputeDipoleFieldPair(
     field_j = n * (parallel * dot(dipoleI, n)) - dipoleI * perpendicular;
 }
 
-// 单对 permanent multipole + 诱导偶极静电作用（非周期、无截断）。
+// 单对诱导偶极之间的作用 E_dd = -nu_i·T_ij·nu_j 在固定 nu 下的负梯度
+// （← ComputeInducedDipolePairForce，公式见该函数注释），返回作用在 i 上的力，
+// 作用在 j 上的为其相反数。只给出力：能量已含在 -nu·G / 2 - nu·r / 2 中
+__device__ inline avec3 amoebaComputeInducedDipolePairForce(
+        avec3 positionI, avec3 positionJ, avec3 a, avec3 b,
+        real tholeI, real tholeJ, real dampingI, real dampingJ) {
+    const avec3 deltaR = positionJ - positionI;
+    const real r = sqrt(dot(deltaR, deltaR));
+    real au3, expau3;
+    amoebaTholeExponent(r, tholeI, tholeJ, dampingI, dampingJ, au3, expau3);
+    const real lambda5 = 1 - expau3 * (1 + au3);
+    const real rInv = 1 / r;
+    const real rInv2 = rInv * rInv;
+    const real kc3 = (real) AMOEBA_INV_4PI_EPSILON0 * rInv * rInv2;
+    const real f = 3 * kc3 * lambda5 * rInv2;
+    const real df = -3 * kc3 * rInv2 * rInv * (5 * lambda5 - 3 * expau3 * au3 * au3);
+    const real dg = -3 * kc3 * rInv * lambda5;
+    const real aR = dot(a, deltaR);
+    const real bR = dot(b, deltaR);
+    return deltaR * (rInv * (dg * dot(a, b) - df * aR * bR)) - (a * bR + b * aR) * f;
+}
+
+// 单对 permanent multipole + 诱导偶极静电作用（非周期、无截断），只含
+// 永久–永久与永久–诱导作用，诱导偶极之间的力见 amoebaComputeInducedDipolePairForce。
 // labI/labJ 为实验室坐标系多极矩，uindI/uindJ 为诱导偶极；
 // 返回能量，force_i/torque_i/torque_j 为输出（force_j = -force_i），
 // field_i/field_j 为对方永久多极在本粒子处的场（与诱导偶极无关）
@@ -885,29 +912,6 @@ __device__ real amoebaComputeMultipolePair(
     real iEJY = qiUinpJ[0] * Vjip[1] + qiUindJ[0] * Vjid[1] -
                 qiUinpJ[1] * Vjip[0] - qiUindJ[1] * Vjid[0];
 
-#ifdef AMOEBA_MUTUAL
-    { // 诱导偶极之间的 mutual 极化项
-        real eCoef = -4 * rInvVec[3] * thole_d0;
-        real dCoef = 6 * rInvVec[4] * dthole_d0;
-        iEIX += eCoef * (qiUinpI[2] * qiUindJ[0] + qiUindI[2] * qiUinpJ[0]);
-        iEJX += eCoef * (qiUinpJ[2] * qiUindI[0] + qiUindJ[2] * qiUinpI[0]);
-        iEIY -= eCoef * (qiUinpI[1] * qiUindJ[0] + qiUindI[1] * qiUinpJ[0]);
-        iEJY -= eCoef * (qiUinpJ[1] * qiUindI[0] + qiUindJ[1] * qiUinpI[0]);
-        fIZ += dCoef * (qiUinpI[0] * qiUindJ[0] + qiUindI[0] * qiUinpJ[0]);
-        fJZ += dCoef * (qiUinpJ[0] * qiUindI[0] + qiUindJ[0] * qiUinpI[0]);
-        eCoef = 2 * rInvVec[3] * thole_d1;
-        dCoef = -3 * rInvVec[4] * dthole_d1;
-        iEIX -= eCoef * (qiUinpI[0] * qiUindJ[2] + qiUindI[0] * qiUinpJ[2]);
-        iEJX -= eCoef * (qiUinpJ[0] * qiUindI[2] + qiUindJ[0] * qiUinpI[2]);
-        iEIY += eCoef * (qiUinpI[0] * qiUindJ[1] + qiUindI[0] * qiUinpJ[1]);
-        iEJY += eCoef * (qiUinpJ[0] * qiUindI[1] + qiUindJ[0] * qiUinpI[1]);
-        fIZ += dCoef * (qiUinpI[1] * qiUindJ[1] + qiUindI[1] * qiUinpJ[1] +
-                        qiUinpI[2] * qiUindJ[2] + qiUindI[2] * qiUinpJ[2]);
-        fJZ += dCoef * (qiUinpJ[1] * qiUindI[1] + qiUindJ[1] * qiUinpI[1] +
-                        qiUinpJ[2] * qiUindI[2] + qiUindJ[2] * qiUinpI[2]);
-    }
-#endif
-
     const real qiForce[3] = {rInv * (EIY + EJY + iEIY + iEJY),
                              -rInv * (EIX + EJX + iEIX + iEJX), -(fJZ + fIZ)};
     const real qiTorqueI[3] = {-EIX, -EIY, -EIZ};
@@ -1011,13 +1015,16 @@ extern "C" __global__ void modAmoebaInduceDirect(
     inducedDipoles[3*i+2] = scale * (real) ((long long) fieldBuffers[i+2*numAtoms]);
 }
 
-// ---- mutual SCF：预条件共轭梯度解 A nu = G，A = kc alpha^-1 - T_S ----
+// ---- mutual SCF：预条件共轭梯度解 A nu = G，A = kc alpha^-1 - T ----
+// G 只含 S 上的永久场，T 含溶质的全部原子对（完整溶质的极化矩阵）。
 // 与 ReferenceModAmoebaKernel::solveMutualDipoles 逐步对应。向量按 3*i+c 存放；
 // 标量状态 scfState 留在设备上，主机每批迭代下载一次：
 //   AMOEBA_SCF_RZ：r·z；AMOEBA_SCF_RMS：z 的 RMS（Debye）；
-//   AMOEBA_SCF_STATUS：0 迭代中，1 已收敛，-1 A 非正定，-2 超过最大迭代数；
+//   AMOEBA_SCF_STATUS：0 迭代中，1 已收敛，-1 A 非正定（p·Ap <= 0），
+//                      -2 超过最大迭代数，-3 p·Ap 为 NaN/Inf（场按定点累加，
+//                      坐标中的 NaN 可能变成有限的大数，未必走到 -3）；
 //   AMOEBA_SCF_ITERATIONS：已完成的迭代数；
-//   AMOEBA_SCF_RESIDUAL_ENERGY：-nu·r / 2，F_S[nu] 与成对公式能量之差。
+//   AMOEBA_SCF_RESIDUAL_ENERGY：-nu·r / 2，F[nu] 与成对公式能量之差。
 // 状态非 0 时 modAmoebaDipoleField 与 modAmoebaScfStep 直接返回，因此主机可以
 // 一次排入多步迭代，收敛后的多余迭代不改变结果。
 #define AMOEBA_SCF_RZ 0
@@ -1032,7 +1039,7 @@ __device__ inline double amoebaFieldValue(
            4294967296.0;
 }
 
-// q = A p 的一个分量；alpha = 0 的原子 p 恒为零，只剩 -T_S p
+// q = A p 的一个分量；alpha = 0 的原子 p 恒为零，只剩 -T p
 __device__ inline double amoebaApplyA(double alpha, double p, double tp) {
     return alpha > 0 ? (double) AMOEBA_INV_4PI_EPSILON0 * p / alpha - tp : -tp;
 }
@@ -1067,7 +1074,8 @@ __device__ inline void amoebaScfFinish(double *scfState, const double *sums,
         rms < targetEpsilon ? 1 : (iterations >= maxIterations ? -2 : 0);
 }
 
-// 每个非键对一个线程（grid-stride）：累加 T_S dipoles。
+// 溶质的每个原子对一个线程（grid-stride）：累加 T dipoles。pairIndices 为
+// 溶质全部 N(N-1)/2 个原子对，不做共价排除或缩放（与 OpenMM 原生诱导场一致）。
 // scfState 为空时无条件计算（SCF 初值），否则 SCF 结束后直接返回
 extern "C" __global__ void modAmoebaDipoleField(
         unsigned long long* __restrict__ fieldBuffers,
@@ -1096,7 +1104,7 @@ extern "C" __global__ void modAmoebaDipoleField(
     }
 }
 
-// 单 block：fieldBuffers = G + T_S nu（nu 为上一步的诱导偶极），
+// 单 block：fieldBuffers = G + T nu（nu 为上一步的诱导偶极），
 // r = G - A nu，z = alpha r / kc，p = z；清零场缓冲供迭代使用
 extern "C" __global__ void modAmoebaScfInit(
         unsigned long long* __restrict__ fieldBuffers,
@@ -1126,7 +1134,7 @@ extern "C" __global__ void modAmoebaScfInit(
                         maxIterations);
 }
 
-// 单 block：一步共轭梯度，fieldBuffers = T_S p；结束时清零场缓冲
+// 单 block：一步共轭梯度，fieldBuffers = T p；结束时清零场缓冲
 extern "C" __global__ void modAmoebaScfStep(
         unsigned long long* __restrict__ fieldBuffers,
         const real* __restrict__ polarity,
@@ -1150,7 +1158,7 @@ extern "C" __global__ void modAmoebaScfStep(
     const double pq = sums[0];
     if (!(pq > 0)) {
         if (threadIdx.x == 0)
-            scfState[AMOEBA_SCF_STATUS] = -1;
+            scfState[AMOEBA_SCF_STATUS] = isfinite(pq) ? -1 : -3;
         return;
     }
     const double step = rz / pq;
@@ -1184,7 +1192,8 @@ extern "C" __global__ void modAmoebaScfStep(
                         maxIterations);
 }
 
-// 每个非键对一个线程（grid-stride）：多极静电 + vdW
+// S 中每个非键对一个线程（grid-stride）：永久–永久、永久–诱导静电（含力矩）
+// 与 vdW；诱导偶极之间的力不在这里，见 modAmoebaInducedPairs
 extern "C" __global__ void modAmoebaPairs(
         unsigned long long* __restrict__ forceBuffers,
         unsigned long long* __restrict__ torqueBuffers,
@@ -1238,6 +1247,33 @@ extern "C" __global__ void modAmoebaPairs(
     }
     if (includeEnergy && threadIndex < numPairs)
         energyBuffer[threadIndex] += threadEnergy;
+}
+
+// 溶质的每个原子对一个线程（grid-stride，pairIndices 为全部 N(N-1)/2 对）：
+// mutual 极化的诱导–诱导力，S 上不另算。只累加力：这部分能量已含在
+// -nu·G / 2 与 SCF 残差项中
+extern "C" __global__ void modAmoebaInducedPairs(
+        unsigned long long* __restrict__ forceBuffers,
+        const real4* __restrict__ positions,
+        const real* __restrict__ inducedDipoles,
+        const real* __restrict__ siteDamping,
+        const int* __restrict__ atomMap,
+        const int2* __restrict__ pairIndices,
+        int numPairs, int paddedNumAtoms) {
+    for (int index = blockIdx.x * blockDim.x + threadIdx.x; index < numPairs;
+         index += blockDim.x * gridDim.x) {
+        const int2 pair = pairIndices[index];
+        const int i = pair.x;
+        const int j = pair.y;
+        const avec3 force_i = amoebaComputeInducedDipolePairForce(
+            av(positions[i]), av(positions[j]),
+            av(inducedDipoles[3*i], inducedDipoles[3*i+1], inducedDipoles[3*i+2]),
+            av(inducedDipoles[3*j], inducedDipoles[3*j+1], inducedDipoles[3*j+2]),
+            siteDamping[2*i], siteDamping[2*j],
+            siteDamping[2*i+1], siteDamping[2*j+1]);
+        amoebaAddForce(forceBuffers, atomMap[i], paddedNumAtoms, force_i);
+        amoebaAddForce(forceBuffers, atomMap[j], paddedNumAtoms, -force_i);
+    }
 }
 )CUDA";
 }

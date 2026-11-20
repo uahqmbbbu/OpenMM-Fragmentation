@@ -67,8 +67,9 @@ auto FindForce(const OpenMM::System &system) -> const ForceType * {
 
 // E_LR 诱导偶极的求法，跟随溶质 Context 的 AmoebaMultipoleForce：
 //   - Direct：nu = alpha G / kc，诱导偶极之间不相互作用；
-//   - Mutual：nu = alpha (G + T_S nu) / kc 迭代到自洽，T_S 只含 S 中的原子对。
-// 收敛判据与 OpenMM 一致：Jacobi 修正量 alpha (G + T_S nu) / kc - nu 的 RMS
+//   - Mutual：nu = alpha (G + T nu) / kc 迭代到自洽，G 只含 S 中的原子对，
+//     偶极耦合 T 含溶质的全部原子对（完整溶质的极化矩阵）。
+// 收敛判据与 OpenMM 一致：Jacobi 修正量 alpha (G + T nu) / kc - nu 的 RMS
 // （Debye）小于 target_epsilon；超过 max_iterations 仍未收敛则报错
 struct Polarization {
     bool mutual{false};

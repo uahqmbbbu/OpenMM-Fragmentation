@@ -2,25 +2,32 @@
 //
 // ModAmoeba 返回 -E_sol + E_LR：E_sol 来自溶质 Context，E_LR 是指定原子对 S
 // 上的 multipole + vdW + 诱导。诱导偶极的求法跟随溶质 Context：Mutual 时
-// nu = alpha (G + T_S nu) / kc 迭代到自洽，Direct 时 nu = alpha G / kc；
-// G、T_S 只含 S 上的原子对。
+// nu = alpha (G + T nu) / kc 迭代到自洽，Direct 时 nu = alpha G / kc；
+// 永久场 G 只含 S 上的原子对，偶极耦合 T 含溶质的全部原子对（含片段内）。
 // 做法：清空 multipole covalent map，NoCutoff，mutual 极化（SCF 收紧到
 // 1e-12 Debye），pair 列表取全部 i<j，此时 nu 就是原生 mutual 极化的诱导偶极：
 //   - ModAmoeba（force group 1）的能量与力应为 0（-E_sol + E_LR 严格对消）
 //   - E_LR = ModAmoeba + E_sol 应等于 OpenMM 原生 AMOEBA（group 0）
 // 原生 mutual 极化的力是能量的精确梯度，后者因此同时检验了 E_LR 的共轭，以及
-// SCF 所用的诱导场与 mutual 力项一致。
+// SCF 所用的诱导场与诱导–诱导力项一致。
+// S 不含全部原子对时，把 S 的补集（片段内原子对）放进 Covalent12 与
+// PolarizationCovalent11（m/p/d scale 为 0，u scale 恒为 1，见 MaskComplement），
+// 原生 AMOEBA 的能量就是 E_pp,S - G_S·A_full^-1·G_S / 2，与 E_LR 的定义一致，
+// 同样可以要求严格对消并与原生 AMOEBA 对照；若 SCF 漏掉片段内的偶极耦合，
+// 或 S 上的诱导–诱导力算了两次，这两项检查都会失败。
 //
 // 用例：
 //   1. 两粒子 NoAxisType：检查 multipole pair 公式本身
 //   2. 6 粒子覆盖全部坐标轴类型（含 vdW 缩减位点），及其镜像构型（ZThenX 手性）
 //   3. 跨越盒边界的周期 full System（溶质 Context 为 NoCutoff）
-//   4. full 与溶质均为 direct 极化（路线 2′）；SCF 不收敛与极化泛函非正定时
-//      求值报错；初始化校验（映射、PME、
+//   4. full 与溶质均为 direct 极化（路线 2′）；SCF 不收敛、极化泛函非正定与
+//      出现 NaN 时求值报错；初始化校验（映射、PME、
 //      Extrapolated 极化、周期 vdW 与其他周期 Force）
+//      另有 6 粒子分成三个片段、S 只含片段间原子对的 masked 用例
 //   5. run01 的 252 个溶质原子：multipole only / vdW only，vdW 另覆盖
 //      LennardJones 势函数（ModAmoeba 从 AmoebaVdwForce 读出）；另有真实
-//      片段间原子对 S 的多极 + mutual 极化 + vdW，只对照 CUDA 与 Reference
+//      片段间原子对 S（NucleicFragment）的多极 + mutual 极化 + vdW：未屏蔽时
+//      只对照 CUDA 与 Reference，masked 时严格对消并与原生 AMOEBA 对照
 // 每个用例先在 Reference 上检查，再在 CUDA（double，mixed 仅作参考）上与
 // Reference 平台的 E_LR 对照：OpenMM 原生 CUDA AMOEBA 与原生 Reference 自身
 // 就相差 ~1e-7（相对），不适合作 CUDA 的基准，其差异只作为 dE_native 输出。
@@ -385,13 +392,14 @@ auto ExpectRejected(
 
 // ModAmoeba 初始化应成功，求值时报错且信息含 expected；after_create 见
 // MakeSoluteContext。连续两次求值都须报错：失败后清零的 nu 不得让第二次
-// 求值误判为收敛
+// 求值误判为收敛。reference_only 时只在 Reference 上检查
 auto ExpectEvaluationRejected(
     const char *name, const std::string &xml, const std::vector<Vec3> &pos,
-    const char *expected, const std::function<void(System &)> &after_create)
-    -> int {
+    const char *expected, const std::function<void(System &)> &after_create,
+    bool reference_only = false) -> int {
     int failed = 0;
     for (const auto &platform : platforms) {
+        if (reference_only && platform.name != "Reference") continue;
         int rejected = 0;
         std::string message = "no exception";
         try {
@@ -438,6 +446,41 @@ auto ExpectEvaluationRejected(
         failed += ok ? 0 : 1;
     }
     return failed;
+}
+
+// S 的补集（keep 为 false 的原子对，即片段内原子对）放进 Covalent12 与
+// PolarizationCovalent11：OpenMM 原生 AMOEBA 对这些原子对取 mScale = pScale =
+// dScale = 0（无永久–永久作用、不贡献永久场），uScale 恒为 1（mutual 极化的
+// 偶极耦合照常计入）。于是原生能量 = E_pp,S - G_S·A_full^-1·G_S / 2 + S 上的
+// vdW（mask_vdw 时把补集加入 vdW 排除；setParticleExclusions 是追加，只传入
+// 尚未排除的原子）。须在 Sanitize 之后调用
+void MaskComplement(System &s, const std::function<bool(int, int)> &keep,
+                    bool mask_vdw) {
+    const int n = s.getNumParticles();
+    std::vector<std::vector<int>> intra(n);
+    for (int i = 0; i < n; ++i)
+        for (int j = i + 1; j < n; ++j)
+            if (!keep(i, j)) {
+                intra[i].push_back(j);
+                intra[j].push_back(i);
+            }
+    auto &mp = Multipole(s);
+    for (int i = 0; i < n; ++i) {
+        mp.setCovalentMap(i, AmoebaMultipoleForce::Covalent12, intra[i]);
+        mp.setCovalentMap(i, AmoebaMultipoleForce::PolarizationCovalent11,
+                          intra[i]);
+    }
+    if (!mask_vdw) return;
+    auto &vdw = Vdw(s);
+    for (int i = 0; i < n; ++i) {
+        std::vector<int> existing;
+        vdw.getParticleExclusions(i, existing);
+        const std::set<int> excluded(existing.begin(), existing.end());
+        std::vector<int> added;
+        for (const int j : intra[i])
+            if (!excluded.count(j)) added.push_back(j);
+        vdw.setParticleExclusions(i, added);
+    }
 }
 
 auto BuildSmall(const std::vector<std::array<int, 4>> &frames,
@@ -593,6 +636,30 @@ auto main(int argc, char **argv) -> int {
         Multipole(*direct).setPolarizationType(AmoebaMultipoleForce::Direct);
         failed += Compare("frames (direct)", Xml(*direct), pos, 1e-8);
 
+        // 三个片段 {0, 1}、{2, 3}、{4, 5}，S 只含片段间原子对。片段内原子对
+        // 用 MaskComplement 屏蔽后原生 AMOEBA 即 E_LR 的精确基准：G 不含片段内
+        // 永久场，偶极耦合含全部原子对。mutual 与 direct 各一次（direct 时
+        // 偶极之间不耦合，屏蔽与否只改变永久场）
+        {
+            const auto inter = [](int i, int j) { return i / 2 != j / 2; };
+            std::unique_ptr<System> masked(BuildSmall({
+                {M::ZThenX, 1, 2, 3},
+                {M::Bisector, 0, 2, -1},
+                {M::ZBisect, 0, 3, 4},
+                {M::ThreeFold, 0, 1, 4},
+                {M::ZOnly, 2, 0, -1},
+                {M::NoAxisType, -1, -1, -1},
+            }));
+            Sanitize(*masked, false);
+            MaskComplement(*masked, inter, true);
+            failed += Compare("frames (3 fragments)", Xml(*masked), pos, 1e-8,
+                              inter);
+            Multipole(*masked).setPolarizationType(
+                AmoebaMultipoleForce::Direct);
+            failed += Compare("frames (3 frag direct)", Xml(*masked), pos,
+                              1e-8, inter);
+        }
+
         // SCF 不收敛：原生 Kernel 保留 500 次的上限，ModAmoeba 只读到 1 次
         failed += ExpectEvaluationRejected(
             "scf not converged", Xml(*s), pos,
@@ -637,6 +704,19 @@ auto main(int argc, char **argv) -> int {
                                              thole, damp, 10.0);
                 }
             });
+
+        // 坐标含 NaN：p·Ap 为 NaN，应报 non-finite 而非“非正定”。原生 Kernel
+        // 保留 Direct（不做 SCF，不会先行报错），ModAmoeba 读到 Mutual。只在
+        // Reference 上检查：CUDA 的定点场累加会把 NaN 变成有限的大数
+        Multipole(*s).setPolarizationType(AmoebaMultipoleForce::Direct);
+        failed += ExpectEvaluationRejected(
+            "scf non-finite", Xml(*s), {{0, 0, 0}, {std::nan(""), 0, 0}},
+            "inter-fragment polarization produced a non-finite value",
+            [](System &solute) {
+                Multipole(solute).setPolarizationType(
+                    AmoebaMultipoleForce::Mutual);
+            },
+            true);
     }
 
     // 4. 初始化校验：full System 保持合法，只检验 ModAmoeba 自身对 solute
@@ -786,6 +866,26 @@ auto main(int argc, char **argv) -> int {
                 "run01 fragments", Xml(*t), pos, 1e-8,
                 [&](int i, int j) { return fragment_pairs.count({i, j}) > 0; },
                 false, {}, false);
+
+            // 同一 S 去掉原有的 vdW 排除后，补集用 MaskComplement 屏蔽：原生
+            // AMOEBA 给出 E_LR 的精确基准（片段内偶极耦合照常计入）
+            auto m = FromXml(original);
+            Sanitize(*m, false);
+            auto &vdw = Vdw(*m);
+            std::set<std::pair<int, int>> vdw_excluded;
+            for (int i = 0; i < vdw.getNumParticles(); ++i) {
+                std::vector<int> e;
+                vdw.getParticleExclusions(i, e);
+                for (const int j : e)
+                    vdw_excluded.emplace(std::min(i, j), std::max(i, j));
+            }
+            const auto keep = [&](int i, int j) {
+                return fragment_pairs.count({i, j}) > 0 &&
+                       vdw_excluded.count({i, j}) == 0;
+            };
+            MaskComplement(*m, keep, true);
+            failed += Compare("run01 fragments masked", Xml(*m), pos, 1e-8,
+                              keep);
         }
         failed += vdw_only("run01 vdW only", [](AmoebaVdwForce &) {});
         failed += vdw_only("run01 vdW LJ", [](AmoebaVdwForce &vdw) {

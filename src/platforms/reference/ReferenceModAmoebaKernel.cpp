@@ -49,7 +49,7 @@ auto Modify::ReferenceModAmoebaKernel::execute(OpenMM::ContextImpl &context,
     const double solute_energy = solute_state.getPotentialEnergy();
     const auto &solute_forces = solute_state.getForces();
 
-    // 片段间修正：E_LR、F_LR，诱导偶极在 S 上求出
+    // 片段间修正：E_LR、F_LR，诱导偶极由 S 上的永久场与完整溶质的极化矩阵求出
     energy = 0.0;
     if (!pairs.empty()) { computeInteractions(); }
 
