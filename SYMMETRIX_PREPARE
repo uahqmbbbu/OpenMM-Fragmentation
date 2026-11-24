@@ -76,10 +76,10 @@ export LDFLAGS="${LDFLAGS:+$LDFLAGS }-L$CONDA_PREFIX/lib"
 
 III 编译CPU后端
 # 先检测
-python tools/symmetrix_build.py detect --backend cpu --cpu-target native --blas openblas --openblas-root "$CONDA_PREFIX"
+python tools/symmetrix_build.py detect --backend cpu --cpu-target none --blas openblas --openblas-root "$CONDA_PREFIX"
 
 # 再编译
-python tools/symmetrix_build.py install --backend cpu --cpu-target native \
+python tools/symmetrix_build.py install --backend cpu --cpu-target none \
        --blas openblas --openblas-root "$CONDA_PREFIX" \
        --build-root "$PWD/build-cpu" --jobs 8
 
@@ -93,6 +93,11 @@ export CUDA_ROOT="$CONDA_PREFIX"
 export CUDACXX="$CONDA_PREFIX/bin/nvcc"
 export PATH="$CONDA_PREFIX/bin:$PATH"
 hash -r
+
+# 关闭uv默认联网解析依赖
+printf '[pip]\nno-deps = true\n' > "./uv-symmetrix-no-deps.toml"
+export UV_CONFIG_FILE="./uv-symmetrix-no-deps.toml"
+export UV_OFFLINE=1
 
 # 检测确认
 # C++ compiler: nvcc_wrapper

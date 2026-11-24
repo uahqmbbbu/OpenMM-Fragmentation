@@ -98,6 +98,9 @@ CC / CXX (GCC 12.x)
 CUDACXX (nvcc)\n"
 
     local symmetrix_prefix=${SYMMETRIX_CONDA_PREFIX:-$CONDA_PREFIX}
+    # WSL 会把 Windows 的 /mnt/* 目录追加进 PATH，FindCUDAToolkit 的 find_library
+    # 会经 9P 逐个搜索这些目录，configure 因此极慢，这里先去掉
+    PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)
     export PATH="$symmetrix_prefix/bin:$PATH"
 
     local cuda_cxx=${CUDACXX:-$symmetrix_prefix/bin/nvcc}
