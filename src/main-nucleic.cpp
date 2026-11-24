@@ -65,9 +65,7 @@ auto main(int argc, char *argv[]) -> int {
     main_setup::CreateFullContext(full, opt, *full_state);
     const auto run = main_setup::BuildRunOptions(opt, inp, *full.system);
     if (!opt.frames_file.empty()) {
-        main_setup::SinglePointFrames(*full.context, energy_groups,
-                                      opt.frames_file, opt.state_file,
-                                      opt.energies_file);
+        main_setup::SinglePointFrames(*full.context, energy_groups, opt);
     } else if (opt.sp) {
         md::SinglePoint(*full.context, run, full_atomic_numbers);
     } else {

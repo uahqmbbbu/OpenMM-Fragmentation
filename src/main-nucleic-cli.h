@@ -25,6 +25,8 @@ struct CliOptions {
     // 多帧单点：每行一个 State XML，按 force group 输出能量
     std::string frames_file;
     std::string energies_file{"energies.txt"};
+    // 多帧单点时另存各 force group 的力（二进制），为空则不输出
+    std::string forces_file;
 };
 
 inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
@@ -78,6 +80,11 @@ inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
     app.add_option("-e,--energies", opt.energies_file,
                    "Per-frame energy table written by --frames (Eh)")
         ->capture_default_str()
+        ->needs(frames_opt);
+    app.add_option("-f,--forces", opt.forces_file,
+                   "Per-frame per-force-group forces written by --frames "
+                   "(raw float64, Eh/Angstrom; layout in the energy table "
+                   "header)")
         ->needs(frames_opt);
 
     try {

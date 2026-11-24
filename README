@@ -154,8 +154,12 @@ State XML，Context 只建一次，逐帧像单帧 --sp 那样应用 State（Sta
 取初始 --state 的值）后按 force group 取能量。各 Modify Force（ModAmoeba/ModMM/ModNonbonded/ModMLP）各占一个独立 group，
 其余标准力合为 standard。-e 指定输出表（默认 energies.txt），每帧一行：
 帧名（文件名去掉扩展名）、总 Ep、standard、各 Modify Force，单位 Eh；
-此模式不写轨迹，-t 可省略，--state 仍用于建 Context；-e 不能指向帧列表、--state
-或列表中的 State XML，写入失败时以非零状态退出。
+此模式不写轨迹，-t 可省略，--state 仍用于建 Context；写入失败时以非零状态退出。
+再加 -f <file> 时，同时输出各部分的力：每帧一条记录，按 standard、各 Modify Force
+的顺序，每部分为全部粒子的力 [粒子数][3]，float64，单位 Eh/Angstrom，记录顺序与
+能量表的行一致，布局也写在能量表的表头；一帧算完才整条写入。
+-e 与 -f 不能指向任何输入文件（-i、-s、--solute-system、--state、--integrator、
+帧列表及其中的 State XML，含硬链接），两者也不能是同一个文件。
 --no-mlp 禁用 ModMLP 和共享内存 client；--no-long-range 禁用
 ModNonbonded/ModAmoeba long-range 修正。两个选项可独立或同时使用。
 

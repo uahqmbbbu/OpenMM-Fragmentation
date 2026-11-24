@@ -254,22 +254,54 @@ inline auto AssignEnergyGroups(OpenMM::System &system)
     return groups;
 }
 
-// -e 若指向帧列表、--state 或列表中的某个 State XML，打开时会把输入截断
-inline void CheckEnergyFileIsNotInput(const std::string &energies_file,
-                                      const std::string &frames_file,
-                                      const std::string &state_file,
-                                      const std::vector<std::string> &frames) {
+// 两个路径是否指向同一文件：先转绝对路径再规范化比较（文件不存在时
+// weakly_canonical 对相对路径可能原样返回），两者都存在时再按文件身份比较，
+// 以识别硬链接
+inline auto SameFile(const std::string &a, const std::string &b) -> bool {
     namespace fs = std::filesystem;
-    const auto target = fs::weakly_canonical(energies_file);
-    const auto same = [&target](const std::string &path) {
-        return fs::weakly_canonical(path) == target;
+    if (a.empty() || b.empty()) { return false; }
+    if (fs::weakly_canonical(fs::absolute(a)) ==
+        fs::weakly_canonical(fs::absolute(b))) {
+        return true;
+    }
+    std::error_code ec;
+    const bool same = fs::equivalent(a, b, ec);
+    return !ec && same;
+}
+
+// 多帧单点的输出（-e/-f）若指向任何输入文件，打开时会把输入截断；
+// 两个输出指向同一文件时会互相覆盖
+inline void CheckFrameOutputs(const CliOptions &opt,
+                              const std::vector<std::string> &frames) {
+    std::vector<std::pair<std::string, std::string>> inputs{
+        {"-i", opt.input_file},
+        {"--system", opt.system_files[0]},
+        {"--system", opt.system_files[1]},
+        {"--solute-system", opt.solute_system},
+        {"--state", opt.state_file},
+        {"--integrator", opt.integrator_file},
+        {"--frames", opt.frames_file},
     };
-    if (same(frames_file) || same(state_file) ||
-        std::ranges::any_of(frames, same)) {
+    for (const auto &frame : frames) { inputs.emplace_back("frame", frame); }
+
+    std::vector<std::pair<std::string, std::string>> outputs{
+        {"--energies", opt.energies_file}};
+    if (!opt.forces_file.empty()) {
+        outputs.emplace_back("--forces", opt.forces_file);
+    }
+    for (const auto &[option, output] : outputs) {
+        for (const auto &[source, input] : inputs) {
+            if (SameFile(output, input)) {
+                throw std::runtime_error("ERROR: " + option + " " + output +
+                                         " points to an input file (" +
+                                         source + " " + input + ")");
+            }
+        }
+    }
+    if (SameFile(opt.energies_file, opt.forces_file)) {
         throw std::runtime_error(
-            "ERROR: --energies " + energies_file +
-            " points to an input file (--frames list, --state or a frame "
-            "State XML)");
+            "ERROR: --forces and --energies point to the same file: " +
+            opt.forces_file);
     }
 }
 
@@ -294,50 +326,91 @@ inline auto ReadFrameList(const std::string &path) -> std::vector<std::string> {
 
 // 多帧单点：Context 只建一次，逐帧按单帧 --sp 的方式应用 State 后，按 force
 // group 分别取能量。每行输出：帧名、总 Ep、标准力（其余所有 group）、各
-// Modify Force，单位 Eh
+// Modify Force，单位 Eh。forces_file 非空时，每帧在其后追加一条记录：按
+// standard、各 Modify Force 的顺序，每部分为全部粒子的力 [num_atoms][3]，
+// float64（本机字节序），单位 Eh/Angstrom；记录顺序与能量表的行一致，
+// 一帧的各部分全部算完后才整条写入
 inline void SinglePointFrames(OpenMM::Context &context,
                               const std::vector<EnergyGroup> &groups,
-                              const std::string &frames_file,
-                              const std::string &state_file,
-                              const std::string &energies_file) {
+                              const CliOptions &opt) {
     std::cout << "\n"
               << "-------   OpenMM Multi-Frame Single Point   -------\n"
               << std::flush;
 
-    const auto frames = ReadFrameList(frames_file);
-    CheckEnergyFileIsNotInput(energies_file, frames_file, state_file, frames);
+    const auto &energies_file = opt.energies_file;
+    const auto &forces_file = opt.forces_file;
+    const auto frames = ReadFrameList(opt.frames_file);
+    CheckFrameOutputs(opt, frames);
+    const bool with_forces = !forces_file.empty();
     std::ofstream out(energies_file);
     if (!out) {
         throw std::runtime_error("ERROR: energy file not opened: " +
                                  energies_file);
+    }
+    std::ofstream force_out;
+    if (with_forces) {
+        force_out.open(forces_file, std::ios::binary);
+        if (!force_out) {
+            throw std::runtime_error("ERROR: force file not opened: " +
+                                     forces_file);
+        }
     }
 
     int mod_mask = 0;
     for (const auto &g : groups) { mod_mask |= 1 << g.group; }
     const int standard_mask = ~mod_mask;
 
+    const auto &system = context.getSystem();
+    const int num_atoms = system.getNumParticles();
+
     out << "# frame Ep standard";
     for (const auto &g : groups) { out << ' ' << g.label; }
     out << "   (Eh; standard = all force groups except";
     for (const auto &g : groups) { out << ' ' << g.group; }
     out << ")\n";
+    if (with_forces) {
+        out << "# forces " << forces_file << ": per frame float64 ["
+            << groups.size() + 1 << "][" << num_atoms
+            << "][3] Eh/Angstrom, parts in the column order above\n";
+    }
 
-    const auto check_written = [&out, &energies_file] {
+    const auto check_written = [&out, &energies_file, &force_out,
+                                &forces_file, with_forces] {
         if (!out) {
             throw std::runtime_error("ERROR: failed writing energy file: " +
                                      energies_file);
         }
+        if (with_forces && !force_out) {
+            throw std::runtime_error("ERROR: failed writing force file: " +
+                                     forces_file);
+        }
     };
 
-    const auto &system = context.getSystem();
-    const int num_atoms = system.getNumParticles();
     // 帧 State 没有的参数统一取初始 --state 的值，不沿用上一帧的
     const std::map<std::string, double> base_parameters =
         context.getParameters();
-    const auto energy_of = [&context](int mask) {
-        return context.getState(OpenMM::State::Energy, false, mask)
-                   .getPotentialEnergy() /
-               unit::HATREE2KJ;
+    // kJ/mol/nm -> Eh/Angstrom
+    const double force_scale = unit::ANGSTROM2NANOMETER / unit::HATREE2KJ;
+    // 一帧的力记录：[standard, 各 Modify Force][num_atoms][3]
+    const std::size_t part_size = static_cast<std::size_t>(num_atoms) * 3;
+    std::vector<double> frame_forces;
+    if (with_forces) { frame_forces.resize(part_size * (groups.size() + 1)); }
+    const auto energy_of = [&context, with_forces, force_scale, part_size,
+                            &frame_forces](int mask, std::size_t part) {
+        const int types = with_forces
+                              ? (OpenMM::State::Energy | OpenMM::State::Forces)
+                              : OpenMM::State::Energy;
+        const auto state = context.getState(types, false, mask);
+        if (with_forces) {
+            const auto &forces = state.getForces();
+            double *dst = frame_forces.data() + part * part_size;
+            for (std::size_t i = 0; i < forces.size(); ++i) {
+                for (int d = 0; d < 3; ++d) {
+                    dst[3 * i + d] = forces[i][d] * force_scale;
+                }
+            }
+        }
+        return state.getPotentialEnergy() / unit::HATREE2KJ;
     };
 
     const int total = static_cast<int>(frames.size());
@@ -358,12 +431,12 @@ inline void SinglePointFrames(OpenMM::Context &context,
         // 速度保持不变），周期体系再设一次盒子
         ApplyFullState(context, *state);
 
-        const double standard = energy_of(standard_mask);
+        const double standard = energy_of(standard_mask, 0);
         std::vector<double> parts;
         parts.reserve(groups.size());
         double ep = standard;
-        for (const auto &g : groups) {
-            parts.push_back(energy_of(1 << g.group));
+        for (std::size_t i = 0; i < groups.size(); ++i) {
+            parts.push_back(energy_of(1 << groups[i].group, i + 1));
             ep += parts.back();
         }
         const double seconds =
@@ -381,6 +454,13 @@ inline void SinglePointFrames(OpenMM::Context &context,
             out << buffer;
         }
         out << '\n' << std::flush;
+        if (with_forces) {
+            force_out.write(
+                reinterpret_cast<const char *>(frame_forces.data()),
+                static_cast<std::streamsize>(frame_forces.size() *
+                                             sizeof(double)));
+            force_out.flush();
+        }
         check_written();
 
         std::snprintf(buffer, sizeof(buffer), "%.7f Eh  %.2f s", ep, seconds);
@@ -389,6 +469,7 @@ inline void SinglePointFrames(OpenMM::Context &context,
                   << std::flush;
     }
     out.close();
+    if (with_forces) { force_out.close(); }
     check_written();
     std::cout << std::endl;
 }
