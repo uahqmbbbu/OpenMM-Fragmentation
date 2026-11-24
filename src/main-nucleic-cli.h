@@ -22,6 +22,9 @@ struct CliOptions {
     std::string integrator_file;
     std::string traj_file;
     std::string restart_file{"restart.xml"};
+    // 多帧单点：每行一个 State XML，按 force group 输出能量
+    std::string frames_file;
+    std::string energies_file{"energies.txt"};
 };
 
 inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
@@ -30,7 +33,7 @@ inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
 
     auto mode_group =
         app.add_option_group("Running mode: single point & dynamics");
-    mode_group->add_flag("--sp", opt.sp, "Single point");
+    auto *sp_flag = mode_group->add_flag("--sp", opt.sp, "Single point");
     mode_group->add_flag("--md", opt.md, "Molecular dynamics");
     mode_group->require_option(1);
     app.add_flag("--no-mlp", opt.no_mlp,
@@ -61,15 +64,27 @@ inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
     app.add_option("--integrator", opt.integrator_file,
                    "Shared Integrator XML file")
         ->required();
+    // --frames 模式不写轨迹，-t 只在其它模式下必需（解析后检查）
     app.add_option("-t,--traj", opt.traj_file,
-                   "Trajectory file (.dcd, .xyz or .extxyz)")
-        ->required();
+                   "Trajectory file (.dcd, .xyz or .extxyz)");
     app.add_option("-r,--restart", opt.restart_file,
                    "Restart State XML, rewritten every MD interval")
         ->capture_default_str();
+    auto *frames_opt = app.add_option(
+        "--frames", opt.frames_file,
+        "Text file listing one State XML per line; with --sp, evaluate every "
+        "frame in one Context and write per-force-group energies");
+    frames_opt->needs(sp_flag);
+    app.add_option("-e,--energies", opt.energies_file,
+                   "Per-frame energy table written by --frames (Eh)")
+        ->capture_default_str()
+        ->needs(frames_opt);
 
     try {
         app.parse(argc, argv);
+        if (opt.traj_file.empty() && opt.frames_file.empty()) {
+            throw CLI::RequiredError("-t,--traj");
+        }
     } catch (const CLI::ParseError &e) { std::exit(app.exit(e)); }
 
     return opt;

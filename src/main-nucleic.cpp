@@ -1,5 +1,6 @@
 #include <iostream>
 #include <utility>
+#include <vector>
 
 #include "fragment/nucleic.h"
 #include "inp.h"
@@ -55,9 +56,19 @@ auto main(int argc, char *argv[]) -> int {
             prepared.solute_to_full);
     }
 
+    // 多帧单点按 force group 拆分能量；group 须在建 Context 前设好
+    std::vector<main_setup::EnergyGroup> energy_groups;
+    if (!opt.frames_file.empty()) {
+        energy_groups = main_setup::AssignEnergyGroups(*full.system);
+    }
+
     main_setup::CreateFullContext(full, opt, *full_state);
     const auto run = main_setup::BuildRunOptions(opt, inp, *full.system);
-    if (opt.sp) {
+    if (!opt.frames_file.empty()) {
+        main_setup::SinglePointFrames(*full.context, energy_groups,
+                                      opt.frames_file, opt.state_file,
+                                      opt.energies_file);
+    } else if (opt.sp) {
         md::SinglePoint(*full.context, run, full_atomic_numbers);
     } else {
         md::Dynamics(full.integrator.get(), *full.context, run,

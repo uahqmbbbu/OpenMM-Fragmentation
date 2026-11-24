@@ -149,6 +149,13 @@ main-mm 的 inp 只需 steps、interval 和可选最小化参数，不需要 reg
 minimize=1 可在步进前最小化，minimize_tol 和 minimize_steps 分别控制容差与最大迭代数。
 每个输出间隔写一帧轨迹、打印日志并重写 restart；
 --sp 输出总能量和一帧轨迹，不写 restart。
+main-nucleic 和 main-nucleic-amoeba 的 --sp 可加 --frames <list>：list 每行一个
+State XML，Context 只建一次，逐帧像单帧 --sp 那样应用 State（State 中没有的参数
+取初始 --state 的值）后按 force group 取能量。各 Modify Force（ModAmoeba/ModMM/ModNonbonded/ModMLP）各占一个独立 group，
+其余标准力合为 standard。-e 指定输出表（默认 energies.txt），每帧一行：
+帧名（文件名去掉扩展名）、总 Ep、standard、各 Modify Force，单位 Eh；
+此模式不写轨迹，-t 可省略，--state 仍用于建 Context；-e 不能指向帧列表、--state
+或列表中的 State XML，写入失败时以非零状态退出。
 --no-mlp 禁用 ModMLP 和共享内存 client；--no-long-range 禁用
 ModNonbonded/ModAmoeba long-range 修正。两个选项可独立或同时使用。
 

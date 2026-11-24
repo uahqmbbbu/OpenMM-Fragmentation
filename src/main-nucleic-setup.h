@@ -1,6 +1,13 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -21,6 +28,7 @@
 #include "main-nucleic-cli.h"
 #include "md/md.h"
 #include "system-prepare.h"
+#include "unit.h"
 
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/AmoebaVdwForce.h>
@@ -179,10 +187,210 @@ inline auto BuildRunOptions(const CliOptions &opt, const InpOptions &inp,
     run.minimize_tolerance = inp.GetDouble("minimize_tol", 10.0);
     run.minimize_max_iterations = inp.GetInt("minimize_steps", 0);
     run.traj = opt.traj_file;
-    run.format = md::FormatFromTraj(opt.traj_file);
+    // --frames 模式可以不给 -t
+    if (!opt.traj_file.empty()) {
+        run.format = md::FormatFromTraj(opt.traj_file);
+    }
     run.pbc = full_system.usesPeriodicBoundaryConditions();
     run.restart = opt.restart_file;
     return run;
+}
+
+struct EnergyGroup {
+    std::string label;
+    int group;
+};
+
+// 多帧单点用：给每个 Modify Force 分配独立的 force group，取标准力没用到的
+// 最小编号；标准力保持原 group。NonbondedForce 的倒易空间部分可以单独指定
+// group，同样算作标准力占用。须在建 full Context 之前调用
+inline auto AssignEnergyGroups(OpenMM::System &system)
+    -> std::vector<EnergyGroup> {
+    const auto label_of = [](const OpenMM::Force &force) -> std::string {
+        if (dynamic_cast<const Modify::ModAmoeba *>(&force) != nullptr) {
+            return "ModAmoeba";
+        }
+        if (dynamic_cast<const Modify::ModMLP *>(&force) != nullptr) {
+            return "ModMLP";
+        }
+        if (dynamic_cast<const Modify::ModMM *>(&force) != nullptr) {
+            return "ModMM";
+        }
+        if (dynamic_cast<const Modify::ModNonbonded *>(&force) != nullptr) {
+            return "ModNonbonded";
+        }
+        return {};
+    };
+
+    std::array<bool, 32> used{};
+    for (int i = 0; i < system.getNumForces(); ++i) {
+        const auto &force = system.getForce(i);
+        if (!label_of(force).empty()) { continue; }
+        used.at(force.getForceGroup()) = true;
+        // 目前的 OpenMM 中只有 NonbondedForce 有单独的倒易空间 group，
+        // AMOEBA 的 Force 都没有这个接口；值为 -1 时沿用 force group
+        const auto *nonbonded =
+            dynamic_cast<const OpenMM::NonbondedForce *>(&force);
+        if (nonbonded != nullptr &&
+            nonbonded->getReciprocalSpaceForceGroup() >= 0) {
+            used.at(nonbonded->getReciprocalSpaceForceGroup()) = true;
+        }
+    }
+
+    std::vector<EnergyGroup> groups;
+    int next = 0;
+    for (int i = 0; i < system.getNumForces(); ++i) {
+        auto &force = system.getForce(i);
+        auto label = label_of(force);
+        if (label.empty()) { continue; }
+        while (next < 32 && used.at(next)) { ++next; }
+        if (next >= 32) {
+            throw std::runtime_error("ERROR: no free force group for " + label);
+        }
+        force.setForceGroup(next);
+        used.at(next) = true;
+        groups.push_back({std::move(label), next});
+    }
+    return groups;
+}
+
+// -e 若指向帧列表、--state 或列表中的某个 State XML，打开时会把输入截断
+inline void CheckEnergyFileIsNotInput(const std::string &energies_file,
+                                      const std::string &frames_file,
+                                      const std::string &state_file,
+                                      const std::vector<std::string> &frames) {
+    namespace fs = std::filesystem;
+    const auto target = fs::weakly_canonical(energies_file);
+    const auto same = [&target](const std::string &path) {
+        return fs::weakly_canonical(path) == target;
+    };
+    if (same(frames_file) || same(state_file) ||
+        std::ranges::any_of(frames, same)) {
+        throw std::runtime_error(
+            "ERROR: --energies " + energies_file +
+            " points to an input file (--frames list, --state or a frame "
+            "State XML)");
+    }
+}
+
+inline auto ReadFrameList(const std::string &path) -> std::vector<std::string> {
+    std::ifstream input(path);
+    if (!input) {
+        throw std::runtime_error("ERROR: frame list not opened: " + path);
+    }
+    std::vector<std::string> frames;
+    std::string line;
+    while (std::getline(input, line)) {
+        const auto first = line.find_first_not_of(" \t\r");
+        if (first == std::string::npos || line[first] == '#') { continue; }
+        const auto last = line.find_last_not_of(" \t\r");
+        frames.push_back(line.substr(first, last - first + 1));
+    }
+    if (frames.empty()) {
+        throw std::runtime_error("ERROR: frame list is empty: " + path);
+    }
+    return frames;
+}
+
+// 多帧单点：Context 只建一次，逐帧按单帧 --sp 的方式应用 State 后，按 force
+// group 分别取能量。每行输出：帧名、总 Ep、标准力（其余所有 group）、各
+// Modify Force，单位 Eh
+inline void SinglePointFrames(OpenMM::Context &context,
+                              const std::vector<EnergyGroup> &groups,
+                              const std::string &frames_file,
+                              const std::string &state_file,
+                              const std::string &energies_file) {
+    std::cout << "\n"
+              << "-------   OpenMM Multi-Frame Single Point   -------\n"
+              << std::flush;
+
+    const auto frames = ReadFrameList(frames_file);
+    CheckEnergyFileIsNotInput(energies_file, frames_file, state_file, frames);
+    std::ofstream out(energies_file);
+    if (!out) {
+        throw std::runtime_error("ERROR: energy file not opened: " +
+                                 energies_file);
+    }
+
+    int mod_mask = 0;
+    for (const auto &g : groups) { mod_mask |= 1 << g.group; }
+    const int standard_mask = ~mod_mask;
+
+    out << "# frame Ep standard";
+    for (const auto &g : groups) { out << ' ' << g.label; }
+    out << "   (Eh; standard = all force groups except";
+    for (const auto &g : groups) { out << ' ' << g.group; }
+    out << ")\n";
+
+    const auto check_written = [&out, &energies_file] {
+        if (!out) {
+            throw std::runtime_error("ERROR: failed writing energy file: " +
+                                     energies_file);
+        }
+    };
+
+    const auto &system = context.getSystem();
+    const int num_atoms = system.getNumParticles();
+    // 帧 State 没有的参数统一取初始 --state 的值，不沿用上一帧的
+    const std::map<std::string, double> base_parameters =
+        context.getParameters();
+    const auto energy_of = [&context](int mask) {
+        return context.getState(OpenMM::State::Energy, false, mask)
+                   .getPotentialEnergy() /
+               unit::HATREE2KJ;
+    };
+
+    const int total = static_cast<int>(frames.size());
+    for (int k = 0; k < total; ++k) {
+        const auto &path = frames[k];
+        const auto begin = std::chrono::high_resolution_clock::now();
+        const auto state = LoadXml<OpenMM::State>(path);
+        if (static_cast<int>(state->getPositions().size()) != num_atoms) {
+            throw std::runtime_error(
+                "ERROR: frame State and full System have different particle "
+                "counts: " +
+                path);
+        }
+        for (const auto &[name, value] : base_parameters) {
+            context.setParameter(name, value);
+        }
+        // 与单帧 --sp 相同：setState 只应用 State 中有的数据（如只有坐标时
+        // 速度保持不变），周期体系再设一次盒子
+        ApplyFullState(context, *state);
+
+        const double standard = energy_of(standard_mask);
+        std::vector<double> parts;
+        parts.reserve(groups.size());
+        double ep = standard;
+        for (const auto &g : groups) {
+            parts.push_back(energy_of(1 << g.group));
+            ep += parts.back();
+        }
+        const double seconds =
+            std::chrono::duration<double>(
+                std::chrono::high_resolution_clock::now() - begin)
+                .count();
+
+        const auto name = std::filesystem::path(path).stem().string();
+        char buffer[64];
+        out << name;
+        std::snprintf(buffer, sizeof(buffer), " %.10f %.10f", ep, standard);
+        out << buffer;
+        for (const double e : parts) {
+            std::snprintf(buffer, sizeof(buffer), " %.10f", e);
+            out << buffer;
+        }
+        out << '\n' << std::flush;
+        check_written();
+
+        std::snprintf(buffer, sizeof(buffer), "%.7f Eh  %.2f s", ep, seconds);
+        std::cout << "Frame " << (k + 1) << '/' << total << ' ' << name
+                  << "  Ep " << buffer << '\n'
+                  << std::flush;
+    }
+    out.close();
+    check_written();
+    std::cout << std::endl;
 }
 
 } // namespace main_setup
