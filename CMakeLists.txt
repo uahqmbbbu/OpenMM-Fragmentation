@@ -8,7 +8,7 @@
 cmake_minimum_required(VERSION 3.12)
 project(OpenMMMLP LANGUAGES CXX)
 
-option(BUILD_MAIN "Build main-nucleic and main-mm (XML-only OpenMM)" ON)
+option(BUILD_MAIN "Build main-nucleic, main-protein and main-mm (XML-only OpenMM)" ON)
 option(BUILD_TORCH_CLIENT "Build client-nucleic-torch and client-protein-torch (libtorch only)" ON)
 option(BUILD_SYMMETRIX_CLIENT "Build client-nucleic-symmetrix" OFF)
 if(NOT BUILD_MAIN AND NOT BUILD_TORCH_CLIENT AND NOT BUILD_SYMMETRIX_CLIENT)
@@ -33,7 +33,7 @@ if(BUILD_MAIN)
 endif()
 
 # ----------------------------------------------------------------------------
-# main-nucleic / main-mm: XML-only OpenMM 主程序
+# main-nucleic / main-protein (各含 -amoeba) / main-mm: XML-only OpenMM 主程序
 # ----------------------------------------------------------------------------
 if(BUILD_MAIN)
     add_library(modifyforce STATIC
@@ -97,46 +97,30 @@ if(BUILD_MAIN)
         target_link_libraries(modifyforce PUBLIC OpenMM::OpenMMAmoeba)
     endif()
 
-    add_executable(main-nucleic ${CMAKE_CURRENT_SOURCE_DIR}/src/main-nucleic.cpp)
-    target_include_directories(main-nucleic PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(main-nucleic PRIVATE
-        modifyforce Threads::Threads rt ${CMAKE_DL_LIBS})
-    if(TARGET OpenMM::OpenMMAmoeba)
-        target_link_libraries(main-nucleic PRIVATE OpenMM::OpenMMAmoeba)
-        target_compile_definitions(main-nucleic PRIVATE OPENMM_HAS_AMOEBA)
-    endif()
-    if(TARGET modifyforce_cuda)
-        target_compile_definitions(main-nucleic PRIVATE OPENMM_HAS_CUDA)
-    endif()
-    set_target_properties(main-nucleic PROPERTIES
-        BUILD_RPATH "$ORIGIN"
-        INSTALL_RPATH "$ORIGIN"
-        DISABLE_PRECOMPILE_HEADERS ON)
-    target_compile_options(main-nucleic PRIVATE ${EXTRA_COMPILE_FLAGS})
-    target_link_options(main-nucleic PRIVATE ${EXTRA_COMPILE_FLAGS})
-    install(TARGETS main-nucleic DESTINATION release)
-
-    add_executable(main-nucleic-amoeba
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/main-nucleic-amoeba.cpp)
-    target_include_directories(main-nucleic-amoeba PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(main-nucleic-amoeba PRIVATE
-        modifyforce Threads::Threads rt ${CMAKE_DL_LIBS})
-    if(TARGET OpenMM::OpenMMAmoeba)
-        target_link_libraries(main-nucleic-amoeba PRIVATE OpenMM::OpenMMAmoeba)
-        target_compile_definitions(main-nucleic-amoeba PRIVATE OPENMM_HAS_AMOEBA)
-    endif()
-    if(TARGET modifyforce_cuda)
-        target_compile_definitions(main-nucleic-amoeba PRIVATE OPENMM_HAS_CUDA)
-    endif()
-    set_target_properties(main-nucleic-amoeba PROPERTIES
-        BUILD_RPATH "$ORIGIN"
-        INSTALL_RPATH "$ORIGIN"
-        DISABLE_PRECOMPILE_HEADERS ON)
-    target_compile_options(main-nucleic-amoeba PRIVATE ${EXTRA_COMPILE_FLAGS})
-    target_link_options(main-nucleic-amoeba PRIVATE ${EXTRA_COMPILE_FLAGS})
-    install(TARGETS main-nucleic-amoeba DESTINATION release)
+    # 四个入口只差分块方式（核酸 / 蛋白）与外层力场（Amber / AMOEBA），
+    # 共用 main-run.h 中的流程
+    foreach(_main main-nucleic main-nucleic-amoeba main-protein
+            main-protein-amoeba)
+        add_executable(${_main} ${CMAKE_CURRENT_SOURCE_DIR}/src/${_main}.cpp)
+        target_include_directories(${_main} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        target_link_libraries(${_main} PRIVATE
+            modifyforce Threads::Threads rt ${CMAKE_DL_LIBS})
+        if(TARGET OpenMM::OpenMMAmoeba)
+            target_link_libraries(${_main} PRIVATE OpenMM::OpenMMAmoeba)
+            target_compile_definitions(${_main} PRIVATE OPENMM_HAS_AMOEBA)
+        endif()
+        if(TARGET modifyforce_cuda)
+            target_compile_definitions(${_main} PRIVATE OPENMM_HAS_CUDA)
+        endif()
+        set_target_properties(${_main} PROPERTIES
+            BUILD_RPATH "$ORIGIN"
+            INSTALL_RPATH "$ORIGIN"
+            DISABLE_PRECOMPILE_HEADERS ON)
+        target_compile_options(${_main} PRIVATE ${EXTRA_COMPILE_FLAGS})
+        target_link_options(${_main} PRIVATE ${EXTRA_COMPILE_FLAGS})
+        install(TARGETS ${_main} DESTINATION release)
+    endforeach()
 
     add_executable(main-mm ${CMAKE_CURRENT_SOURCE_DIR}/src/main-mm.cpp)
     target_include_directories(main-mm PRIVATE

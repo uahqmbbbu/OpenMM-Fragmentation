@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <cstdlib>
 #include <string>
 
@@ -27,9 +28,14 @@ struct CliOptions {
     std::string energies_file{"energies.txt"};
     // 多帧单点时另存各 force group 的力（二进制），为空则不输出
     std::string forces_file;
+    // 蛋白入口的残基信息文件（prepare_system.py --residue-info）
+    std::string residue_info;
 };
 
-inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
+// 分块方式：蛋白入口另需残基信息文件
+enum class SoluteKind : std::uint8_t { Nucleic, Protein };
+
+inline auto ParseCLI(int argc, char *argv[], SoluteKind kind) -> CliOptions {
     CliOptions opt;
     CLI::App app{"Run full and solute OpenMM contexts"};
 
@@ -58,10 +64,16 @@ inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
     app.add_option("-s,--system", opt.system_files,
                    "Full and solute System XML files, in that order")
         ->required();
-    // main-nucleic 的 ModNonbonded 长程项需要；main-nucleic-amoeba 的长程项
-    // 取自溶质 System，不接受此选项
+    // Amber 入口的 ModNonbonded 长程项需要；AMOEBA 入口的长程项取自溶质
+    // System，不接受此选项
     app.add_option("--solute-system", opt.solute_system,
-                   "Long-range System XML for ModNonbonded (main-nucleic)");
+                   "Long-range System XML for ModNonbonded (Amber entries)");
+    if (kind == SoluteKind::Protein) {
+        app.add_option("--residue-info", opt.residue_info,
+                       "Residue info of the solute System, one line per atom "
+                       "(prepare_system.py --residue-info)")
+            ->required();
+    }
     app.add_option("--state", opt.state_file, "Full State or restart XML file")
         ->required();
     app.add_option("--integrator", opt.integrator_file,

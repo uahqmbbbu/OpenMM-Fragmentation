@@ -96,6 +96,20 @@ ACE_NME 模型输出 Hartree，其余输出 eV，力为对应能量单位每 Ang
 的图优化：默认执行器对每个模型要预热十余秒，且边数变化时会重新特化。
 推理检查见 test/protein-infer/run.sh（需设置 MODEL_PREFIX，可设 DEVICE）。
 
+蛋白体系的 main 入口是 main-protein（Amber）与 main-protein-amoeba（AMOEBA），
+除分块方式外与下面的 main-nucleic、main-nucleic-amoeba 完全相同（长程项、
+--frames 等选项一致），另需 --residue-info 给出溶质 System 的残基信息文件
+（prepare_system.py --residue-info 生成）:
+
+main-protein \
+    --system full-system.xml solute-system.xml \
+    --solute-system long-range-amber.xml --residue-info solute.res \
+    --state full-state.xml --integrator integrator.xml \
+    -i input.inp -p Reference Reference -j 8 8 \
+    --md -t traj.dcd -r restart.xml
+
+真空测试肽的端到端示例见 test/protein-sp/run.sh（MODE=frames 或 md）。
+
 Amber 体系使用 main-nucleic：ModMM 扣除溶质，ModNonbonded 在片段间原子对上
 补回长程项，--solute-system 给出 long-range 用的 Amber 溶质 System（--no-long-range
 时可省略）:
@@ -159,7 +173,7 @@ main-mm 的 inp 只需 steps、interval 和可选最小化参数，不需要 reg
 minimize=1 可在步进前最小化，minimize_tol 和 minimize_steps 分别控制容差与最大迭代数。
 每个输出间隔写一帧轨迹、打印日志并重写 restart；
 --sp 输出总能量和一帧轨迹，不写 restart。
-main-nucleic 和 main-nucleic-amoeba 的 --sp 可加 --frames <list>：list 每行一个
+main-nucleic、main-protein 及其 -amoeba 入口的 --sp 可加 --frames <list>：list 每行一个
 State XML，Context 只建一次，逐帧像单帧 --sp 那样应用 State（State 中没有的参数
 取初始 --state 的值）后按 force group 取能量。各 Modify Force（ModAmoeba/ModMM/ModNonbonded/ModMLP）各占一个独立 group，
 其余标准力合为 standard。-e 指定输出表（默认 energies.txt），每帧一行：

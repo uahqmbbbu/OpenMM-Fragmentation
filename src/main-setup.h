@@ -20,11 +20,11 @@
 #include "ModNonbonded.h"
 
 #include "element.h"
-#include "fragment/nucleic.h"
+#include "fragment/basic.h"
 #include "fragment/serialize.h"
 #include "inp.h"
 #include "ipc/shm_channel.h"
-#include "main-nucleic-cli.h"
+#include "main-cli.h"
 #include "md/md.h"
 #include "system-prepare.h"
 #include "unit.h"
@@ -56,7 +56,7 @@ inline auto CreateSoluteContext(PreparedContext &solute, const CliOptions &opt,
     solute.context = std::make_unique<OpenMM::Context>(
         *solute.system, *solute.integrator, platform);
     ApplySoluteState(*solute.context, full_state, solute_to_full);
-    PrintPreparedSystem("Nucleic", solute);
+    PrintPreparedSystem("Solute", solute);
     std::cout << "Mapped solute atoms: " << solute_to_full.size() << std::endl;
     return {std::move(solute.context)};
 }
@@ -72,7 +72,7 @@ inline auto GetAtomicNumbers(const OpenMM::System &system) -> std::vector<int> {
 
 inline auto CreateMLPChannel(const OpenMM::System &solute_system,
                              const InpOptions &inp,
-                             const NucleicFragment &fragment,
+                             const Fragment &fragment,
                              const std::vector<int> &atomic_numbers)
     -> std::unique_ptr<MLPipc::Channel> {
     const auto frags_blob = frag_ser::Serialize(fragment.frags);
@@ -95,13 +95,13 @@ inline void AddModMM(OpenMM::System &full_system,
 inline void AddLongRangeForce(OpenMM::System &full_system,
                               std::unique_ptr<OpenMM::System> long_range_system,
                               const std::vector<int> &solute_to_full,
-                              const NucleicFragment &fragment) {
+                              const Fragment &fragment) {
     const bool has_nonbonded =
         detail::HasForce<OpenMM::NonbondedForce>(*long_range_system);
     if (!has_nonbonded) {
         throw std::runtime_error(
             "ERROR: --solute-system has no NonbondedForce; AMOEBA systems "
-            "require main-nucleic-amoeba");
+            "require the -amoeba entry");
     }
     // 截断与计算方式取自 long-range System 中的 Force，不再读 inp
     auto *mod_nonbonded = new Modify::ModNonbonded();
@@ -118,7 +118,7 @@ inline void AddLongRangeForce(OpenMM::System &full_system,
 inline void AddModAmoeba(OpenMM::System &full_system,
                          const std::shared_ptr<OpenMM::Context> &solute_context,
                          const std::vector<int> &solute_to_full,
-                         const NucleicFragment &fragment, bool long_range) {
+                         const Fragment &fragment, bool long_range) {
     const auto &solute_system = solute_context->getSystem();
     if (!detail::HasForce<OpenMM::AmoebaMultipoleForce>(solute_system) ||
         !detail::HasForce<OpenMM::AmoebaVdwForce>(solute_system)) {
@@ -141,8 +141,8 @@ inline void AddModAmoeba(OpenMM::System &full_system,
 inline void CheckLongRangeOption(const CliOptions &opt, bool amoeba) {
     if (amoeba && !opt.solute_system.empty()) {
         throw std::runtime_error(
-            "ERROR: main-nucleic-amoeba takes long-range parameters from the "
-            "solute System (second -s file); drop --solute-system");
+            "ERROR: AMOEBA entries take long-range parameters from the solute "
+            "System (second -s file); drop --solute-system");
     }
     if (!amoeba && !opt.no_long_range && opt.solute_system.empty()) {
         throw std::runtime_error(
@@ -274,6 +274,7 @@ inline void CheckFrameOutputs(const CliOptions &opt,
         {"--state", opt.state_file},
         {"--integrator", opt.integrator_file},
         {"--frames", opt.frames_file},
+        {"--residue-info", opt.residue_info},
     };
     for (const auto &frame : frames) { inputs.emplace_back("frame", frame); }
 
