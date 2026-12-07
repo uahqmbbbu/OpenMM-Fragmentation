@@ -46,6 +46,7 @@ inline auto Serialize(const std::vector<FragUnit> &frags) -> std::vector<char> {
     for (const auto &frag : frags) {
         FillBuffer(buffer, frag.type);
         FillBuffer(buffer, frag.region);
+        FillBuffer(buffer, frag.kind);
         FillBuffer(buffer, frag.atoms.size());
         FillBuffer(buffer, frag.atoms);
         FillBuffer(buffer, frag.addh.size());
@@ -71,6 +72,7 @@ inline auto Deserialize(const std::vector<char> &buffer)
         std::size_t cap_count;
         ExtractBuffer(ptr, frag.type);
         ExtractBuffer(ptr, frag.region);
+        ExtractBuffer(ptr, frag.kind);
         ExtractBuffer(ptr, atom_count);
         ExtractBuffer(ptr, frag.atoms, atom_count);
         ExtractBuffer(ptr, cap_count);

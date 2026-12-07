@@ -10,9 +10,6 @@
 
 #include "fragment/basic.h"
 
-#include <openmm/CustomBondForce.h>
-#include <openmm/HarmonicBondForce.h>
-
 namespace nucleic_detail {
 
 using Edge = std::pair<int, int>;
@@ -49,8 +46,6 @@ class ChainBuilder {
 
     std::vector<std::vector<int>> bonds;
 
-    auto ValidateRegionsCoverage() const -> void;
-    auto BuildBondGraph() -> std::vector<std::vector<int>>;
     auto BuildChain(int region) -> Chain;
 
     [[nodiscard]] auto HeavyDegree(int atom) const -> int {
@@ -78,9 +73,9 @@ inline auto ChainBuilder::Build() -> std::vector<Chain> {
             "NucleicFragment: empty assigned solute region");
     }
 
-    ValidateRegionsCoverage();
+    ValidateRegionsCoverage("NucleicFragment", N, regions);
 
-    bonds = BuildBondGraph();
+    bonds = BuildBondGraph(system);
 
     std::vector<Chain> chains;
     chains.reserve(regions.size());
@@ -88,64 +83,6 @@ inline auto ChainBuilder::Build() -> std::vector<Chain> {
         chains.push_back(BuildChain(static_cast<int>(region)));
     }
     return chains;
-}
-
-inline auto ChainBuilder::ValidateRegionsCoverage() const -> void {
-    std::vector<int> coverage(N, 0);
-
-    for (std::size_t region = 0; region < regions.size(); ++region) {
-        const auto [begin, end] = regions[region];
-
-        if (begin < 0 || end < begin || end >= N) {
-            throw std::runtime_error("NucleicFragment: invalid atom region " +
-                                     std::to_string(region + 1));
-        }
-        for (int atom = begin; atom <= end; ++atom) { ++coverage[atom]; }
-    }
-
-    for (int atom = 0; atom < N; ++atom) {
-        if (coverage[atom] != 1) {
-            throw std::runtime_error(
-                "NucleicFragment: regions must cover every solute atom "
-                "exactly once");
-        }
-    }
-}
-
-inline auto ChainBuilder::BuildBondGraph() -> std::vector<std::vector<int>> {
-    std::set<Edge> custom_bonds;
-    std::set<Edge> harmonic_bonds;
-
-    for (int i = 0; i < system.getNumForces(); ++i) {
-        const auto &force = system.getForce(i);
-        if (const auto *custom =
-                dynamic_cast<const OpenMM::CustomBondForce *>(&force)) {
-            for (int bond = 0; bond < custom->getNumBonds(); ++bond) {
-                int a, b;
-                std::vector<double> parameters;
-                custom->getBondParameters(bond, a, b, parameters);
-                custom_bonds.insert(std::minmax(a, b));
-            }
-        } else if (const auto *harmonic =
-                       dynamic_cast<const OpenMM::HarmonicBondForce *>(
-                           &force)) {
-            for (int bond = 0; bond < harmonic->getNumBonds(); ++bond) {
-                int a, b;
-                double length, strength;
-                harmonic->getBondParameters(bond, a, b, length, strength);
-                harmonic_bonds.insert(std::minmax(a, b));
-            }
-        }
-    }
-
-    const auto &unique_bonds =
-        custom_bonds.empty() ? harmonic_bonds : custom_bonds;
-    std::vector<std::vector<int>> graph(N);
-    for (const auto &[a, b] : unique_bonds) {
-        graph[a].push_back(b);
-        graph[b].push_back(a);
-    }
-    return graph;
 }
 
 inline auto ChainBuilder::BuildChain(int region) -> Chain {

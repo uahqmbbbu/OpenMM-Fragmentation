@@ -422,6 +422,25 @@ def build_solute_amber(files, config, solute_amoeba):
     )
 
 
+def write_residue_info(path, topology, num_particles):
+    """蛋白分块用的残基信息：每个原子一行，原子序号 残基序号 残基名 原子名。
+
+    原子顺序必须与对应的溶质 System 一致；main 据此确定残基归属与残基类型。
+    """
+    if topology is None:
+        raise ValueError("--residue-info requires a structure with residues")
+    atoms = list(topology.atoms())
+    if len(atoms) != num_particles:
+        raise ValueError(
+            f"--residue-info: topology has {len(atoms)} atoms, "
+            f"System has {num_particles}"
+        )
+    lines = ["# protein residue info: atom residue residue_name atom_name"]
+    for index, atom in enumerate(atoms):
+        lines.append(f"{index} {atom.residue.index} {atom.residue.name} {atom.name}")
+    Path(path).write_text("\n".join(lines) + "\n")
+
+
 def prepare(args):
     from openmm import MonteCarloBarostat, XmlSerializer
 
@@ -467,6 +486,15 @@ def prepare(args):
         Path(args.long_range_system).write_text(
             XmlSerializer.serialize(long_range_result.system)
         )
+    if args.residue_info:
+        # amoeba 子命令对应溶质 System；残基名取自与之同序的 Amber 拓扑，
+        # TinkerFiles 的拓扑不一定保留残基名
+        info_result = long_range_result if solute_result else result
+        write_residue_info(
+            args.residue_info,
+            info_result.topology,
+            info_result.system.getNumParticles(),
+        )
     if args.state:
         Path(args.state).write_text(state_xml)
     if args.integrator:
@@ -493,6 +521,11 @@ def make_parser():
         subparser.add_argument("--coord", help="State XML overriding coordinates")
         subparser.add_argument(
             "--platform", default="Reference", help="platform used to create State"
+        )
+        subparser.add_argument(
+            "--residue-info",
+            help="output protein residue info for fragmentation "
+            "(amoeba: follows --solute-system order)",
         )
     amoeba_parser = subparsers.choices["amoeba"]
     amoeba_parser.add_argument(

@@ -9,6 +9,7 @@ test/*
 !test/nonbonded-longrange/
 !test/run01/
 !test/sp/
+!test/protein-fragment/
 dynamics/*
 valid/*
 compile_commands.json
