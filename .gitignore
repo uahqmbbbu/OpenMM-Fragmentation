@@ -10,6 +10,7 @@ test/*
 !test/run01/
 !test/sp/
 !test/protein-fragment/
+!test/protein-infer/
 dynamics/*
 valid/*
 compile_commands.json

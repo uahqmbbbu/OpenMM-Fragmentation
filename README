@@ -9,7 +9,7 @@ TinkerFiles 路线需要 OpenMM >= 8.4。
 主程序只读取 OpenMM XML，不内嵌 Python；Python 只用于体系转换脚本。
 
 ./compile.sh main       # 只编 main，需要 CONDA_PREFIX、CC、CXX
-./compile.sh torch      # 只编 torch 后端的 client，需要 LIBTORCH_ROOT/TORCH_HOME
+./compile.sh torch      # 只编 torch 后端的 client（核酸与蛋白），需要 LIBTORCH_ROOT/TORCH_HOME
 ./compile.sh symmetrix  # 只编 Symmetrix 后端的 client，需要 CUDA >= 12.2、OpenBLAS
 ./compile.sh all        # 三个目标都编
 
@@ -80,6 +80,21 @@ client-nucleic-symmetrix -i input.inp -m model.json \
 
 Symmetrix client 使用 compact MACE JSON；JIT artifact 必须与当前 Symmetrix 源码、
 模型、精度和 GPU 架构匹配，不能复用其他版本后端的旧缓存。
+
+蛋白片段（ProteinFragment，ACE-X-NME 主片段减 NMA 重叠片段）使用
+client-protein-torch，每种残基一个 HotPP 模型，-m 给出模型路径前缀，按
+<前缀><名称>.pt 加载 ACE_NME、ALA、…、VAL 中体系实际出现的类别：
+
+client-protein-torch -i input.inp -m /path/to/models/ \
+    --device cuda:0 --precision fp32 --batch 64
+
+片段按中心残基类型分到对应模型，同类片段每 --batch 个一批。模型约定与
+LAMMPS FRAGPROTEIN 相同：元素序号 H/C/N/O/S = 0…4，坐标为 Angstrom；
+ACE_NME 模型输出 Hartree，其余输出 eV，力为对应能量单位每 Angstrom（已用
+有限差分核对，与 LAMMPS 版本把 ACE_NME 的力当作 Hartree/Bohr 不同）。
+片段原子数与类别不符（例如收到核酸片段）时报错。client 关闭了 TorchScript
+的图优化：默认执行器对每个模型要预热十余秒，且边数变化时会重新特化。
+推理检查见 test/protein-infer/run.sh（需设置 MODEL_PREFIX，可设 DEVICE）。
 
 Amber 体系使用 main-nucleic：ModMM 扣除溶质，ModNonbonded 在片段间原子对上
 补回长程项，--solute-system 给出 long-range 用的 Amber 溶质 System（--no-long-range

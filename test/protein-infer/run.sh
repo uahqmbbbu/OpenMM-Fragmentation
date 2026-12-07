@@ -1,0 +1,58 @@
+#! /usr/bin/bash
+# 蛋白片段模型推理（client-protein-torch）检查：能量量级、分批无关、有限差分。
+# 复用 test/protein-fragment 的 17 残基肽；本脚本自行编译充当 main 一侧的测试
+# 驱动，client 需先用 ./compile.sh torch 编译。换机器时只需修改下面的配置区。
+set -ue
+
+# ---------------------------- 配置区 ----------------------------
+OPENMM_PREFIX="${OPENMM_PREFIX:-/home/uahq/soft/miniconda/envs/frag-openmm}" # 含 OpenMM 头文件与库的 conda 环境
+CXX="${CXX:-g++}"
+MODEL_PREFIX="${MODEL_PREFIX:?set MODEL_PREFIX to the prefix of ACE_NME.pt, ALA.pt, ... (e.g. /path/to/models/)}"
+DEVICE="${DEVICE:-cpu}" # client 的 torch 设备，如 cuda:0
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)  # 仓库根目录
+DATA="$ROOT/test/protein-fragment"         # 体系、State 与残基信息
+CLIENT="${CLIENT:-$ROOT/release/client-protein-torch}"
+OUT="${OUT:-$ROOT/build/main/test-protein-infer}" # 测试可执行文件与中间文件目录
+# ---------------------------------------------------------------
+
+mkdir -p "$OUT"
+"$CXX" -std=c++20 -O2 -Wall \
+    "$ROOT/test/protein-infer/check_protein_infer.cpp" \
+    "$ROOT/src/ipc/shm_os.cpp" "$ROOT/src/ipc/shm_channel.cpp" \
+    "$ROOT/src/ipc/shm_server.cpp" \
+    -I"$ROOT/src" -I"$OPENMM_PREFIX/include" -L"$OPENMM_PREFIX/lib" \
+    -Wl,-rpath,"$OPENMM_PREFIX/lib" -lOpenMM -lrt -pthread \
+    -o "$OUT/check_protein_infer"
+
+SHM="protein-infer-$$"
+# inp 的第一行是标题，不解析
+printf 'protein inference test\nshm = %s,\n' "$SHM" > "$OUT/input"
+REF="$OUT/reference.bin"
+
+client_pid=""
+cleanup() { [ -n "$client_pid" ] && kill "$client_pid" 2>/dev/null || true; }
+trap cleanup EXIT
+
+# 启动 client 后运行驱动；驱动结束时关闭共享内存，client 随之退出
+run_case() {
+    local title=$1 precision=$2 batch=$3
+    shift 3
+    echo "######## $title (precision $precision, batch $batch, $DEVICE)"
+    "$CLIENT" -i "$OUT/input" -m "$MODEL_PREFIX" --device "$DEVICE" \
+        --precision "$precision" --batch "$batch" &
+    client_pid=$!
+    "$OUT/check_protein_infer" "$DATA/iprotein.xml" "$DATA/istate.xml" \
+        "$DATA/iprotein.res" "$SHM" "$@"
+    wait "$client_pid"
+    client_pid=""
+}
+
+status=0
+run_case "reference, one fragment per forward" fp64 1 --write "$REF" || status=1
+run_case "uneven batches + finite difference" fp64 5 --compare "$REF" \
+    --fd ACE,GLY,PRO,NME || status=1
+run_case "fp32 smoke test" fp32 64 || status=1
+
+[ "$status" -eq 0 ] && echo "ALL OK" || echo "SOME CASES FAILED"
+exit "$status"

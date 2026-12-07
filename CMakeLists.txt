@@ -9,7 +9,7 @@ cmake_minimum_required(VERSION 3.12)
 project(OpenMMMLP LANGUAGES CXX)
 
 option(BUILD_MAIN "Build main-nucleic and main-mm (XML-only OpenMM)" ON)
-option(BUILD_TORCH_CLIENT "Build client-nucleic-torch (libtorch only)" ON)
+option(BUILD_TORCH_CLIENT "Build client-nucleic-torch and client-protein-torch (libtorch only)" ON)
 option(BUILD_SYMMETRIX_CLIENT "Build client-nucleic-symmetrix" OFF)
 if(NOT BUILD_MAIN AND NOT BUILD_TORCH_CLIENT AND NOT BUILD_SYMMETRIX_CLIENT)
     message(FATAL_ERROR "nothing to build: all client options are OFF")
@@ -157,7 +157,8 @@ if(BUILD_MAIN)
 endif()
 
 # ----------------------------------------------------------------------------
-# client-nucleic-torch: 独立进程的推理 client, 只链 libtorch + 系统库,
+# client-nucleic-torch / client-protein-torch: 独立进程的推理 client,
+# 只链 libtorch + 系统库,
 # 刻意不链 OpenMM/mlpforce —— 跨进程边界只交换共享内存里的 POD 数据,
 # 两边 C++ ABI 不同也无所谓
 # ----------------------------------------------------------------------------
@@ -281,44 +282,55 @@ if(BUILD_TORCH_CLIENT)
     list(REMOVE_ITEM CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES
         "${LIBTORCH_INCLUDE_DIR}"
         "${LIBTORCH_INCLUDE_DIR}/torch/csrc/api/include")
-    add_executable(client-nucleic-torch
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic-torch.cpp
+    # 两个 torch client 共用 shm 与片段输入的源码，各自的推理后端不同：
+    # client-nucleic-torch 跑单个 MACE 模型，client-protein-torch 按残基类型
+    # 跑各自的 HotPP 模型
+    set(_torch_client_common
         ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/input_builder.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/torch_inferencer.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/torch_inferencer_init.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_os.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_channel.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_client.cpp)
-    target_include_directories(client-nucleic-torch PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    # libtorch 头按 SYSTEM 包含: 第三方头的警告不进我们的编译与 clang-tidy 输出
-    target_include_directories(client-nucleic-torch SYSTEM PRIVATE
-        ${LIBTORCH_INCLUDE_DIR}
-        ${LIBTORCH_INCLUDE_DIR}/torch/csrc/api/include)
-    target_compile_options(client-nucleic-torch PRIVATE
-        "-D_GLIBCXX_USE_CXX11_ABI=${LIBTORCH_CXX11_ABI}")
-    target_link_libraries(client-nucleic-torch PRIVATE
-        ${LIBTORCH_LIBRARY} ${LIBTORCH_CPU_LIBRARY} ${LIBC10_LIBRARY}
-        Threads::Threads rt ${CMAKE_DL_LIBS})
-    # CUDA 版 libtorch: torch_cuda/c10_cuda 必须显式链接且禁止
-    # as-needed 丢弃 —— client 不直接引用其符号, 但 CUDA 设备注册依赖
-    # 其中的静态初始化, 缺了会在运行时报 CUDA unavailable
-    # (与上游 TorchConfig 的链接策略一致)
-    if(LIBTORCH_CUDA_LIBRARY AND LIBC10_CUDA_LIBRARY)
-        target_link_libraries(client-nucleic-torch PRIVATE
-            -Wl,--no-as-needed
-            ${LIBTORCH_CUDA_LIBRARY} ${LIBC10_CUDA_LIBRARY}
-            -Wl,--as-needed)
-    endif()
-    # 使用新式 DT_RUNPATH: 老的 DT_RPATH 优先级高于 LD_LIBRARY_PATH,
-    # 会堵死用环境变量切换 libtorch 的方式 (旧项目 run.sh 的用法)
-    target_link_options(client-nucleic-torch PRIVATE -Wl,--enable-new-dtags)
-    set_target_properties(client-nucleic-torch PROPERTIES
-        BUILD_RPATH "${LIBTORCH_LIB_DIR}"
-        INSTALL_RPATH "${LIBTORCH_LIB_DIR}"
-        DISABLE_PRECOMPILE_HEADERS ON)
+    add_executable(client-nucleic-torch
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic-torch.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/torch_inferencer.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/torch_inferencer_init.cpp
+        ${_torch_client_common})
+    add_executable(client-protein-torch
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/client-protein-torch.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/protein_inferencer.cpp
+        ${_torch_client_common})
+    foreach(_client client-nucleic-torch client-protein-torch)
+        target_include_directories(${_client} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        # libtorch 头按 SYSTEM 包含: 第三方头的警告不进我们的编译与 clang-tidy 输出
+        target_include_directories(${_client} SYSTEM PRIVATE
+            ${LIBTORCH_INCLUDE_DIR}
+            ${LIBTORCH_INCLUDE_DIR}/torch/csrc/api/include)
+        target_compile_options(${_client} PRIVATE
+            "-D_GLIBCXX_USE_CXX11_ABI=${LIBTORCH_CXX11_ABI}")
+        target_link_libraries(${_client} PRIVATE
+            ${LIBTORCH_LIBRARY} ${LIBTORCH_CPU_LIBRARY} ${LIBC10_LIBRARY}
+            Threads::Threads rt ${CMAKE_DL_LIBS})
+        # CUDA 版 libtorch: torch_cuda/c10_cuda 必须显式链接且禁止
+        # as-needed 丢弃 —— client 不直接引用其符号, 但 CUDA 设备注册依赖
+        # 其中的静态初始化, 缺了会在运行时报 CUDA unavailable
+        # (与上游 TorchConfig 的链接策略一致)
+        if(LIBTORCH_CUDA_LIBRARY AND LIBC10_CUDA_LIBRARY)
+            target_link_libraries(${_client} PRIVATE
+                -Wl,--no-as-needed
+                ${LIBTORCH_CUDA_LIBRARY} ${LIBC10_CUDA_LIBRARY}
+                -Wl,--as-needed)
+        endif()
+        # 使用新式 DT_RUNPATH: 老的 DT_RPATH 优先级高于 LD_LIBRARY_PATH,
+        # 会堵死用环境变量切换 libtorch 的方式 (旧项目 run.sh 的用法)
+        target_link_options(${_client} PRIVATE -Wl,--enable-new-dtags)
+        set_target_properties(${_client} PROPERTIES
+            BUILD_RPATH "${LIBTORCH_LIB_DIR}"
+            INSTALL_RPATH "${LIBTORCH_LIB_DIR}"
+            DISABLE_PRECOMPILE_HEADERS ON)
 
-    install(TARGETS client-nucleic-torch DESTINATION release)
+        install(TARGETS ${_client} DESTINATION release)
+    endforeach()
 endif()
 
 # ----------------------------------------------------------------------------

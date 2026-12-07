@@ -25,6 +25,7 @@ auto AddForce(double *forces, int atom, double x, double y, double z) -> void {
 auto ModelInputBuilder::Build(const std::vector<FragUnit> &frags,
                               const std::vector<int> &atomic_numbers) -> void {
     input.ptr.clear();
+    input.kind.clear();
     input.z.clear();
     input.positions.clear();
     mfrags.clear();
@@ -62,6 +63,7 @@ auto ModelInputBuilder::Build(const std::vector<FragUnit> &frags,
             }
         }
         input.ptr.push_back(input.ptr.back() + local);
+        input.kind.push_back(unit.kind);
         mfrags.push_back(std::move(mfrag));
     }
     input.positions.assign(3 * input.z.size(), 0.0);
