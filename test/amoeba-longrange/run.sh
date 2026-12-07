@@ -26,8 +26,7 @@ if [ "$NEED_BUILD_LIB" -eq 1 ]; then
     # 参数与 compile.sh 的 build_main 一致，只编译 modifyforce 相关目标
     cmake -S "$ROOT" -B "$BUILD_DIR" \
         -D BUILD_MAIN=ON \
-        -D BUILD_CLIENT=OFF \
-        -D BUILD_AMOEBA_CLIENT=OFF \
+        -D BUILD_TORCH_CLIENT=OFF \
         -D CMAKE_INSTALL_PREFIX="$ROOT" \
         -D CMAKE_PREFIX_PATH="$OPENMM_PREFIX" \
         -D CMAKE_C_COMPILER="$CC" \

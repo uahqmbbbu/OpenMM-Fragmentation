@@ -1,9 +1,8 @@
 #! /usr/bin/bash
 # 编译入口。所有构建目录统一位于 build/ 下：
-#   ./compile.sh main        只编 main-nucleic 和 main-mm
-#   ./compile.sh client      只编 libtorch client-nucleic
-#   ./compile.sh amoeba      只编 OpenMM AMOEBA client-amoeba
-#   ./compile.sh symmetrix   只编 client-nucleic-symmetrix
+#   ./compile.sh main        只编 main-nucleic、main-nucleic-amoeba 和 main-mm
+#   ./compile.sh torch       只编 torch 后端的 client-nucleic-torch
+#   ./compile.sh symmetrix   只编 Symmetrix 后端的 client-nucleic-symmetrix
 #   ./compile.sh all         全部编译（默认）
 
 set -e
@@ -13,9 +12,9 @@ cd "$TARGET_DIR"
 
 TARGET=${1:-all}
 case $TARGET in
-    main|client|amoeba|symmetrix|all) ;;
+    main|torch|symmetrix|all) ;;
     *)
-        echo "usage: $0 [main|client|amoeba|symmetrix|all]" >&2
+        echo "usage: $0 [main|torch|symmetrix|all]" >&2
         exit 1
         ;;
 esac
@@ -32,8 +31,7 @@ CXX\n"
 
     cmake -S "$TARGET_DIR" -B build/main \
         -D BUILD_MAIN=ON \
-        -D BUILD_CLIENT=OFF \
-        -D BUILD_AMOEBA_CLIENT=OFF \
+        -D BUILD_TORCH_CLIENT=OFF \
         -D CMAKE_INSTALL_PREFIX="$TARGET_DIR" \
         -D CMAKE_PREFIX_PATH="$CONDA_PREFIX" \
         -D CMAKE_C_COMPILER="$CC" \
@@ -46,40 +44,17 @@ CXX\n"
     cmake --build build/main --target install -j
 }
 
-build_amoeba() {
-    printf "Before compile AMOEBA client, please check listed env available:
-CONDA_PREFIX (with OpenMM C++ headers and libraries)
-CC
-CXX\n"
-
-    export OPENMM_PLUGIN_DIR=$CONDA_PREFIX/lib/plugins
-
-    cmake -S "$TARGET_DIR" -B build/client-amoeba \
-        -D BUILD_MAIN=OFF \
-        -D BUILD_CLIENT=OFF \
-        -D BUILD_SYMMETRIX_CLIENT=OFF \
-        -D BUILD_AMOEBA_CLIENT=ON \
-        -D CMAKE_INSTALL_PREFIX="$TARGET_DIR" \
-        -D CMAKE_PREFIX_PATH="$CONDA_PREFIX" \
-        -D CMAKE_C_COMPILER="$CC" \
-        -D CMAKE_CXX_COMPILER="$CXX" \
-        -D CMAKE_BUILD_TYPE=Release \
-        -D CMAKE_CXX_FLAGS_RELEASE="-O2 -march=native" \
-        -D CUDAToolkit_ROOT="${CUDAToolkit_ROOT:-${CUDA_HOME:-${CUDA_PATH:-}}}"
-    cmake --build build/client-amoeba --target install -j
-}
-
-build_client() {
-    printf "Before compile client, please check listed env available:
+build_torch() {
+    printf "Before compile torch client, please check listed env available:
 TORCH_HOME (or LIBTORCH_ROOT, or pip torch in CONDA_PREFIX)
 CC
 CXX\n"
 
     export LD_LIBRARY_PATH=${TORCH_HOME}/lib:${LD_LIBRARY_PATH:-}
 
-    cmake -S "$TARGET_DIR" -B build/client \
+    cmake -S "$TARGET_DIR" -B build/client-torch \
         -D BUILD_MAIN=OFF \
-        -D BUILD_CLIENT=ON \
+        -D BUILD_TORCH_CLIENT=ON \
         -D CMAKE_INSTALL_PREFIX="$TARGET_DIR" \
         -D CMAKE_PREFIX_PATH="${TORCH_HOME};${CONDA_PREFIX}" \
         -D CMAKE_C_COMPILER="$CC" \
@@ -87,8 +62,8 @@ CXX\n"
         -D CMAKE_BUILD_TYPE=Release \
         -D CMAKE_CXX_FLAGS_RELEASE="-O2 -march=native" \
         -D LIBTORCH_ROOT="$TORCH_HOME"
-    cmake --build build/client -j
-    cmake --install build/client
+    cmake --build build/client-torch -j
+    cmake --install build/client-torch
 }
 
 build_symmetrix() {
@@ -111,7 +86,7 @@ CUDACXX (nvcc)\n"
     CONDA_PREFIX="$symmetrix_prefix" \
     cmake -S "$TARGET_DIR" -B build/client-symmetrix \
         -D BUILD_MAIN=OFF \
-        -D BUILD_CLIENT=OFF \
+        -D BUILD_TORCH_CLIENT=OFF \
         -D BUILD_SYMMETRIX_CLIENT=ON \
         -D CMAKE_BUILD_TYPE=Release \
         -D CMAKE_INSTALL_PREFIX="$TARGET_DIR" \
@@ -134,8 +109,7 @@ CUDACXX (nvcc)\n"
 
 case $TARGET in
     main)      build_main ;;
-    client)    build_client ;;
-    amoeba)    build_amoeba ;;
+    torch)     build_torch ;;
     symmetrix) build_symmetrix ;;
-    all)       build_main; build_client; build_amoeba; build_symmetrix ;;
+    all)       build_main; build_torch; build_symmetrix ;;
 esac

@@ -9,14 +9,13 @@ TinkerFiles 路线需要 OpenMM >= 8.4。
 主程序只读取 OpenMM XML，不内嵌 Python；Python 只用于体系转换脚本。
 
 ./compile.sh main       # 只编 main，需要 CONDA_PREFIX、CC、CXX
-./compile.sh client     # 只编共享内存 client，需要 LIBTORCH_ROOT/TORCH_HOME
-./compile.sh amoeba     # 只编 AMOEBA client，需要 CONDA_PREFIX、CC、CXX
-./compile.sh symmetrix  # 只编 Symmetrix client，需要 CUDA >= 12.2、OpenBLAS
-./compile.sh all        # 四个目标都编
+./compile.sh torch      # 只编 torch 后端的 client，需要 LIBTORCH_ROOT/TORCH_HOME
+./compile.sh symmetrix  # 只编 Symmetrix 后端的 client，需要 CUDA >= 12.2、OpenBLAS
+./compile.sh all        # 三个目标都编
 
-四个构建目录统一位于 build/main、build/client、build/client-amoeba 和
-build/client-symmetrix。
-所有目标共用根 CMakeLists.txt；Symmetrix 目标由 BUILD_SYMMETRIX_CLIENT 控制，
+三个构建目录统一位于 build/main、build/client-torch 和 build/client-symmetrix。
+所有目标共用根 CMakeLists.txt；torch 与 Symmetrix 两种模型后端的 client 分别由
+BUILD_TORCH_CLIENT 和 BUILD_SYMMETRIX_CLIENT 控制，Symmetrix 目标
 通过 SYMMETRIX_ROOT、SYMMETRIX_KOKKOS_ARCH 和 SYMMETRIX_CUDA_ARCHITECTURES
 指定源码位置和 GPU 架构。Symmetrix 构建默认单并发，内存充足时可用
 BUILD_JOBS=2 ./compile.sh symmetrix 提高并发。
@@ -42,35 +41,29 @@ integrator.xml。
 完整和纯核酸体系分别序列化；核酸不需要单独 state，main 会从完整 state 按原子选区裁剪初始状态。
 可用 script/prepare_system.py 生成这些 XML。
 
+long-range 跟随外层力场：Amber 体系的 long-range System 是 Amber 溶质 System，
+AMOEBA 体系的 long-range 直接取自溶质 AMOEBA System，不再另建 Amber System。
+
 AMOEBA full 和 solute 分别使用各自的 Tinker XYZ + PRM/KEY。
-amoeba 子命令一次生成 full AMOEBA、solute AMOEBA、full State
-与 solute 顺序对齐的 Amber long-range:
+amoeba 子命令一次生成 full AMOEBA、solute AMOEBA 与 full State:
 
 python script/prepare_system.py amoeba full.xyz full.prm \
     --solute-amoeba nucleic.xyz nucleic.prm \
-    --solute-amber nucleic.pdb \
     -i input.inp \
     --system full-system.xml \
     --solute-system solute-system.xml \
-    --long-range-system long-range-amber.xml \
     --state full-state.xml --integrator integrator.xml
 
 也可不使用 TinkerFiles，将 full.xyz full.prm 和 nucleic.xyz nucleic.prm 分别替换为
 full.pdb 和 nucleic.pdb（也支持 PDBx/mmCIF），并在 inp 中设置
 amoebaff = amoeba2018.xml。此路线支持 OpenMM 8.2；周期盒子优先使用结构文件中的值，
-缺失时才使用 inp 的 boxsize。
-
---solute-amber 使用 PDB 时，脚本根据坐标唯一匹配并重排 Amber Topology，再检查
-AMOEBA/Amber 元素序列
-inp 的 ff 必须列出构建 Amber System 所需的力场 XML。
-也可使用 prmtop + rst7/inpcrd 校验顺序，但需要重排时应改用 PDB，不会静默生成
-错位参数。full-state 始终按 full AMOEBA 顺序生成，solute 不需要单独 state。
+缺失时才使用 inp 的 boxsize。full-state 始终按 full AMOEBA 顺序生成，solute
+不需要单独 state。
 
 inp 的 pdc/nonbonded/cutoff 只作用于 full System。solute AMOEBA System
-（--solute-system）与 long-range System（--long-range-system）固定为 NoCutoff、
-非周期：溶质 System 若用 PME，扣除项会多扣掉溶质与自身周期像的作用，而这部分
-应保留在 full System 中。AMOEBA 溶质的 polarization、mutualinducedtargetepsilon
-等其余选项仍取自 inp。
+（--solute-system）固定为 NoCutoff、非周期：溶质 System 若用 PME，扣除项会多扣
+掉溶质与自身周期像的作用，而这部分应保留在 full System 中。AMOEBA 溶质的
+polarization、mutualinducedtargetepsilon 等其余选项仍取自 inp。
 
 3. 运行 main/client
 
@@ -78,23 +71,19 @@ inp 的 regions 现在按完整 System 的 1-based 原子序号定义闭区间�
 各区间按书写顺序展开，第 k 个选中原子对应核酸 System 的第 k 个原子。
 选中原子总数必须与核酸粒子数一致，区间不得重叠。shm 指定通道名，缺省 mlp0。
 
-client-nucleic -i input.inp -m model.pt \
+client-nucleic-torch -i input.inp -m model.pt \
     --model-kind mace --device cpu --precision fp32 --batch 8
 
 client-nucleic-symmetrix -i input.inp -m model.json \
     --jit-artifact factorized_cuda_module.cubin \
     --model-kind mace --device cuda:0 --precision fp32 --batch 8
 
-client-amoeba -i input.inp -s solute-system.xml \
-    -p Reference -j 8
-
-client-amoeba 直接为共享内存中的完整溶质坐标建立 AMOEBA Context 计算，
-返回势能（kJ/mol）和逐原子力（kJ/mol/nm），不执行片段推理，也不需要模型。
-可用 --integrator 指定 Integrator XML；省略时使用仅用于 Context 的零步长
-VerletIntegrator。-p/-j/--cuda 的含义与 main-mm 相同。
-
 Symmetrix client 使用 compact MACE JSON；JIT artifact 必须与当前 Symmetrix 源码、
 模型、精度和 GPU 架构匹配，不能复用其他版本后端的旧缓存。
+
+Amber 体系使用 main-nucleic：ModMM 扣除溶质，ModNonbonded 在片段间原子对上
+补回长程项，--solute-system 给出 long-range 用的 Amber 溶质 System（--no-long-range
+时可省略）:
 
 main-nucleic \
     --system full-system.xml solute-system.xml \
@@ -103,7 +92,14 @@ main-nucleic \
     -i input.inp -p Reference Reference -j 8 8 \
     --md -t traj.dcd -r restart.xml
 
-实验性的 AMOEBA long-range 使用独立入口 `main-nucleic-amoeba`：
+AMOEBA 体系使用 main-nucleic-amoeba，不接受 --solute-system:
+
+main-nucleic-amoeba \
+    --system full-system.xml solute-system.xml \
+    --state full-state.xml --integrator integrator.xml \
+    -i input.inp -p CUDA Reference -j 8 8 \
+    --md -t traj.dcd -r restart.xml
+
 Full 平台可用 Reference 或 CUDA。该入口不添加 ModMM，由 ModAmoeba 同时计算
 溶质扣除与片段间长程项，返回 -E_sol + E_LR：E_sol 取自溶质 Context，E_LR 在
 片段间原子对 S 上计算永久多极静电、vdW 与片段间诱导。E_LR 的诱导偶极自行
@@ -125,12 +121,11 @@ nu 是极化泛函的驻点，力取固定 nu 的 Hellmann–Feynman 力：永�
 响应残差，能量补上 SCF 残差项后误差为二阶。偶极耦合遍历溶质全部
 N(N-1)/2 个原子对，计算与内存随溶质原子数平方增长。
 E_LR 的多极矩、极化率、坐标轴、极化类型与 vdW 参数全部取自溶质
-Context 的 System（-s 的第二个 XML），`--solute-system` 不参与计算：为与
-Amber 入口共用运行脚本仍须给出，与 -s 的第二个 XML 不一致时只打印告警。溶质
-Context 的 System 须非周期、多极静电与 vdW 均为 NoCutoff（否则初始化报错）；
-Full System 不限制极化类型。此时片段间的永久静电与 vdW 与 E_sol 中的对应部分
-严格对消，只扣除片段内部的作用；极化部分则是扣除溶质整体的极化能，换成片段
-间的诱导能，片段内的极化交给 ML。
+Context 的 System（-s 的第二个 XML）。溶质 Context 的 System 须非周期、多极
+静电与 vdW 均为 NoCutoff（否则初始化报错）；Full System 不限制极化类型。
+此时片段间的永久静电与 vdW 与 E_sol 中的对应部分严格对消，只扣除片段内部的
+作用；极化部分则是扣除溶质整体的极化能，换成片段间的诱导能，片段内的极化
+交给 ML。
 --no-long-range 时 ModAmoeba 只做溶质扣除。
 
 纯力场模拟使用 main-mm，只需完整 System，不创建溶质 Context，也不添加任何

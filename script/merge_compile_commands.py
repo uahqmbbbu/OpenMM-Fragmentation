@@ -4,7 +4,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 commands = []
-build_dirs = ("build/main", "build/client", "build/client-symmetrix")
+build_dirs = ("build/main", "build/client-torch", "build/client-symmetrix")
 for build_dir in build_dirs:
     database = root / build_dir / "compile_commands.json"
     if database.exists():

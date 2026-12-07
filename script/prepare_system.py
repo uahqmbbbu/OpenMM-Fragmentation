@@ -57,7 +57,7 @@ def get_box(config):
 def get_system_options(config, kind, nocutoff=False):
     """nocutoff=True 时固定为 NoCutoff、非周期，不读 inp 的 nonbonded/cutoff。
 
-    溶质与 long-range System 使用此模式：周期溶质 System 会把溶质与自身周期像
+    amoeba 子命令的溶质 System 使用此模式：周期溶质 System 会把溶质与自身周期像
     的作用一并扣除，而这部分应保留在 full System 中。
     """
     from openmm import app
@@ -278,150 +278,6 @@ def serialize_state(result, platform_name):
     return XmlSerializer.serialize(state)
 
 
-def position_key(position):
-    from openmm import unit
-
-    values = (
-        position.value_in_unit(unit.angstrom)
-        if unit.is_quantity(position)
-        else position
-    )
-    return tuple(round(float(values[axis]), 3) for axis in range(3))
-
-
-def coordinate_order(reference_positions, amber_positions):
-    if len(reference_positions) != len(amber_positions):
-        raise ValueError(
-            "solute Tinker and Amber coordinate counts differ: "
-            f"{len(reference_positions)} vs {len(amber_positions)}"
-        )
-    lookup = {}
-    for index, position in enumerate(amber_positions):
-        key = position_key(position)
-        if key in lookup:
-            raise ValueError(
-                "cannot uniquely align Amber atoms with duplicate coordinates at "
-                f"indices {lookup[key]} and {index}"
-            )
-        lookup[key] = index
-    order = []
-    for index, position in enumerate(reference_positions):
-        key = position_key(position)
-        if key not in lookup:
-            raise ValueError(
-                f"no Amber coordinate matches solute Tinker atom {index} at {key}"
-            )
-        order.append(lookup[key])
-    return order
-
-
-def reorder_topology(topology, order):
-    from openmm import app
-
-    reordered = app.Topology()
-    atoms = list(topology.atoms())
-    chains = {}
-    residues = {}
-    atom_map = {}
-    for index in order:
-        old_atom = atoms[index]
-        old_residue = old_atom.residue
-        old_chain = old_residue.chain
-        if old_chain not in chains:
-            chains[old_chain] = reordered.addChain(old_chain.id)
-        if old_residue not in residues:
-            residues[old_residue] = reordered.addResidue(
-                old_residue.name,
-                chains[old_chain],
-                old_residue.id,
-                old_residue.insertionCode,
-            )
-        atom_map[old_atom] = reordered.addAtom(
-            old_atom.name, old_atom.element, residues[old_residue]
-        )
-    for bond in topology.bonds():
-        reordered.addBond(atom_map[bond[0]], atom_map[bond[1]])
-    if topology.getPeriodicBoxVectors() is not None:
-        reordered.setPeriodicBoxVectors(topology.getPeriodicBoxVectors())
-    return reordered
-
-
-def check_element_order(amoeba_topology, amber_topology):
-    def elements(topology):
-        return [
-            atom.element.atomic_number if atom.element is not None else None
-            for atom in topology.atoms()
-        ]
-
-    amoeba_elements = elements(amoeba_topology)
-    amber_elements = elements(amber_topology)
-    if amoeba_elements != amber_elements:
-        index = next(
-            i
-            for i, (amoeba, amber) in enumerate(
-                zip(amoeba_elements, amber_elements)
-            )
-            if amoeba != amber
-        )
-        raise ValueError(
-            "solute AMOEBA/Amber element mismatch at atom "
-            f"{index}: {amoeba_elements[index]} vs {amber_elements[index]}"
-        )
-
-
-def build_solute_amber(files, config, solute_amoeba):
-    from openmm import app
-
-    options, periodic = get_system_options(config, "amber", nocutoff=True)
-    suffix = Path(files[0]).suffix.lower()
-    if suffix == ".pdb":
-        if len(files) != 1:
-            raise ValueError("solute Amber PDB does not accept a coordinate file")
-        structure = app.PDBFile(files[0])
-        order = coordinate_order(solute_amoeba.positions, structure.positions)
-        topology = reorder_topology(structure.topology, order)
-        check_element_order(solute_amoeba.topology, topology)
-        if periodic and topology.getPeriodicBoxVectors() is None:
-            topology.setPeriodicBoxVectors(get_box(config))
-        system = app.ForceField(*config["ff"]).createSystem(topology, **options)
-        return BuildResult(
-            system,
-            structure.positions,
-            box=topology.getPeriodicBoxVectors(),
-            topology=topology,
-        )
-
-    if len(files) not in (1, 2):
-        raise ValueError("solute Amber requires prmtop and an optional rst7/inpcrd")
-    structure = app.AmberPrmtopFile(files[0])
-    coordinates = app.AmberInpcrdFile(files[1]) if len(files) == 2 else None
-    if coordinates is None:
-        raise ValueError(
-            "aligning solute AMOEBA/Amber requires Amber coordinates; "
-            "supply rst7/inpcrd or use a PDB"
-        )
-    order = coordinate_order(solute_amoeba.positions, coordinates.positions)
-    if order != list(range(len(order))):
-        raise ValueError(
-            "reordering a prmtop is not supported without an external parameter "
-            "writer; provide the solute Amber input as PDB instead"
-        )
-    check_element_order(solute_amoeba.topology, structure.topology)
-    box = coordinates.boxVectors or structure.topology.getPeriodicBoxVectors()
-    if box is None and periodic:
-        box = get_box(config)
-    if box is not None:
-        structure.topology.setPeriodicBoxVectors(box)
-    system = structure.createSystem(**options)
-    return BuildResult(
-        system,
-        coordinates.positions,
-        getattr(coordinates, "velocities", None),
-        box,
-        topology=structure.topology,
-    )
-
-
 def write_residue_info(path, topology, num_particles):
     """蛋白分块用的残基信息：每个原子一行，原子序号 残基序号 残基名 原子名。
 
@@ -453,17 +309,14 @@ def prepare(args):
     }
     result = builders[args.command](args.files, config, options, periodic)
     solute_result = None
-    long_range_result = None
     if args.command == "amoeba":
-        # 溶质与 long-range System 固定为 NoCutoff、非周期，其余选项仍取自 inp
+        # 溶质 System 固定为 NoCutoff、非周期，其余选项仍取自 inp；
+        # main-nucleic-amoeba 的溶质扣除与长程项都取自它
         solute_options, solute_periodic = get_system_options(
             config, args.command, nocutoff=True
         )
         solute_result = build_amoeba(
             args.solute_amoeba, config, solute_options, solute_periodic
-        )
-        long_range_result = build_solute_amber(
-            args.solute_amber, config, solute_result
         )
     if args.coord:
         apply_coord(result, args.coord)
@@ -483,13 +336,9 @@ def prepare(args):
         Path(args.solute_system).write_text(
             XmlSerializer.serialize(solute_result.system)
         )
-        Path(args.long_range_system).write_text(
-            XmlSerializer.serialize(long_range_result.system)
-        )
     if args.residue_info:
-        # amoeba 子命令对应溶质 System；残基名取自与之同序的 Amber 拓扑，
-        # TinkerFiles 的拓扑不一定保留残基名
-        info_result = long_range_result if solute_result else result
+        # amoeba 子命令对应溶质 System
+        info_result = solute_result or result
         write_residue_info(
             args.residue_info,
             info_result.topology,
@@ -536,22 +385,9 @@ def make_parser():
         help="solute Tinker XYZ with PRM/KEY, or PDB/PDBx/mmCIF with amoebaff XML",
     )
     amoeba_parser.add_argument(
-        "--solute-amber",
-        nargs="+",
-        required=True,
-        metavar="FILE",
-        help="solute Amber PDB, or prmtop with rst7/inpcrd for alignment",
-    )
-    amoeba_parser.add_argument(
         "--solute-system",
         required=True,
         help="output solute AMOEBA System XML (always NoCutoff, non-periodic)",
-    )
-    amoeba_parser.add_argument(
-        "--long-range-system",
-        required=True,
-        help="output solute Amber System XML aligned to solute AMOEBA "
-        "(always NoCutoff, non-periodic)",
     )
     return parser
 

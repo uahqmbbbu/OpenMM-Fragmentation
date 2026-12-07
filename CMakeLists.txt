@@ -1,20 +1,17 @@
 # ----------------------------------------------------------------------------
-# OpenMM-Fragmentation: main、libtorch/AMOEBA/Symmetrix client 共用工程,
-# 由 BUILD_MAIN / BUILD_CLIENT / BUILD_AMOEBA_CLIENT / BUILD_SYMMETRIX_CLIENT
-# 开关隔离依赖。
+# OpenMM-Fragmentation: main 与 torch/Symmetrix 两种模型后端的 client 共用工程,
+# 由 BUILD_MAIN / BUILD_TORCH_CLIENT / BUILD_SYMMETRIX_CLIENT 开关隔离依赖。
 #
-#   cmake -S . -B build/main   -D BUILD_CLIENT=OFF   # 只编 main
-#   cmake -S . -B build/client -D BUILD_MAIN=OFF     # 只编 libtorch client
+#   cmake -S . -B build/main         -D BUILD_TORCH_CLIENT=OFF  # 只编 main
+#   cmake -S . -B build/client-torch -D BUILD_MAIN=OFF          # 只编 torch client
 # ----------------------------------------------------------------------------
 cmake_minimum_required(VERSION 3.12)
 project(OpenMMMLP LANGUAGES CXX)
 
 option(BUILD_MAIN "Build main-nucleic and main-mm (XML-only OpenMM)" ON)
-option(BUILD_CLIENT "Build client-nucleic (libtorch only)" ON)
+option(BUILD_TORCH_CLIENT "Build client-nucleic-torch (libtorch only)" ON)
 option(BUILD_SYMMETRIX_CLIENT "Build client-nucleic-symmetrix" OFF)
-option(BUILD_AMOEBA_CLIENT "Build client-amoeba (OpenMM AMOEBA)" OFF)
-if(NOT BUILD_MAIN AND NOT BUILD_CLIENT AND NOT BUILD_SYMMETRIX_CLIENT AND
-   NOT BUILD_AMOEBA_CLIENT)
+if(NOT BUILD_MAIN AND NOT BUILD_TORCH_CLIENT AND NOT BUILD_SYMMETRIX_CLIENT)
     message(FATAL_ERROR "nothing to build: all client options are OFF")
 endif()
 
@@ -30,7 +27,7 @@ endif(APPLE)
 
 find_package(Threads REQUIRED)
 
-if(BUILD_MAIN OR BUILD_AMOEBA_CLIENT)
+if(BUILD_MAIN)
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
     find_package(OpenMM REQUIRED)
 endif()
@@ -160,41 +157,14 @@ if(BUILD_MAIN)
 endif()
 
 # ----------------------------------------------------------------------------
-# client-amoeba: 独立进程的 OpenMM AMOEBA 能量/力 client
-# ----------------------------------------------------------------------------
-if(BUILD_AMOEBA_CLIENT)
-    if(NOT TARGET OpenMM::OpenMMAmoeba)
-        message(FATAL_ERROR "client-amoeba requires the OpenMM AMOEBA library")
-    endif()
-    add_executable(client-amoeba
-        src/client-amoeba.cpp
-        src/ipc/shm_os.cpp
-        src/ipc/shm_channel.cpp
-        src/ipc/shm_client.cpp)
-    target_include_directories(client-amoeba PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_compile_definitions(client-amoeba PRIVATE OPENMM_HAS_AMOEBA)
-    target_link_libraries(client-amoeba PRIVATE
-        OpenMM::OpenMM OpenMM::OpenMMAmoeba
-        Threads::Threads rt ${CMAKE_DL_LIBS})
-    set_target_properties(client-amoeba PROPERTIES
-        BUILD_RPATH "$ORIGIN"
-        INSTALL_RPATH "$ORIGIN"
-        DISABLE_PRECOMPILE_HEADERS ON)
-    target_compile_options(client-amoeba PRIVATE ${EXTRA_COMPILE_FLAGS})
-    target_link_options(client-amoeba PRIVATE ${EXTRA_COMPILE_FLAGS})
-    install(TARGETS client-amoeba DESTINATION release)
-endif()
-
-# ----------------------------------------------------------------------------
-# client-nucleic: 独立进程的推理 client, 只链 libtorch + 系统库,
+# client-nucleic-torch: 独立进程的推理 client, 只链 libtorch + 系统库,
 # 刻意不链 OpenMM/mlpforce —— 跨进程边界只交换共享内存里的 POD 数据,
 # 两边 C++ ABI 不同也无所谓
 # ----------------------------------------------------------------------------
-if(BUILD_CLIENT)
+if(BUILD_TORCH_CLIENT)
     # 定位 libtorch。优先级: -DLIBTORCH_ROOT=... > 环境变量 LIBTORCH_ROOT /
     # TORCH_HOME (沿用旧项目 compile.sh 的约定) > conda 环境里 pip 安装的 torch。
-    # 找不到直接报错 —— 不想编 client 就 -DBUILD_CLIENT=OFF, 不做静默跳过。
+    # 找不到直接报错 —— 不想编 torch client 就 -DBUILD_TORCH_CLIENT=OFF, 不做静默跳过。
     # 不用 find_package(Torch): libtorch 2.4 的 Caffe2Config 会
     # enable_language(CUDA), 在 cmake >= 3.27 + 新版 gcc 下无法通过;
     # client 只链接库、不编译任何 CUDA 代码, 手动定位头文件与库即可。
@@ -311,23 +281,23 @@ if(BUILD_CLIENT)
     list(REMOVE_ITEM CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES
         "${LIBTORCH_INCLUDE_DIR}"
         "${LIBTORCH_INCLUDE_DIR}/torch/csrc/api/include")
-    add_executable(client-nucleic
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic.cpp
+    add_executable(client-nucleic-torch
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/client-nucleic-torch.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/input_builder.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/torch_inferencer.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/torch_inferencer_init.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_os.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_channel.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_client.cpp)
-    target_include_directories(client-nucleic PRIVATE
+    target_include_directories(client-nucleic-torch PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src)
     # libtorch 头按 SYSTEM 包含: 第三方头的警告不进我们的编译与 clang-tidy 输出
-    target_include_directories(client-nucleic SYSTEM PRIVATE
+    target_include_directories(client-nucleic-torch SYSTEM PRIVATE
         ${LIBTORCH_INCLUDE_DIR}
         ${LIBTORCH_INCLUDE_DIR}/torch/csrc/api/include)
-    target_compile_options(client-nucleic PRIVATE
+    target_compile_options(client-nucleic-torch PRIVATE
         "-D_GLIBCXX_USE_CXX11_ABI=${LIBTORCH_CXX11_ABI}")
-    target_link_libraries(client-nucleic PRIVATE
+    target_link_libraries(client-nucleic-torch PRIVATE
         ${LIBTORCH_LIBRARY} ${LIBTORCH_CPU_LIBRARY} ${LIBC10_LIBRARY}
         Threads::Threads rt ${CMAKE_DL_LIBS})
     # CUDA 版 libtorch: torch_cuda/c10_cuda 必须显式链接且禁止
@@ -335,20 +305,20 @@ if(BUILD_CLIENT)
     # 其中的静态初始化, 缺了会在运行时报 CUDA unavailable
     # (与上游 TorchConfig 的链接策略一致)
     if(LIBTORCH_CUDA_LIBRARY AND LIBC10_CUDA_LIBRARY)
-        target_link_libraries(client-nucleic PRIVATE
+        target_link_libraries(client-nucleic-torch PRIVATE
             -Wl,--no-as-needed
             ${LIBTORCH_CUDA_LIBRARY} ${LIBC10_CUDA_LIBRARY}
             -Wl,--as-needed)
     endif()
     # 使用新式 DT_RUNPATH: 老的 DT_RPATH 优先级高于 LD_LIBRARY_PATH,
     # 会堵死用环境变量切换 libtorch 的方式 (旧项目 run.sh 的用法)
-    target_link_options(client-nucleic PRIVATE -Wl,--enable-new-dtags)
-    set_target_properties(client-nucleic PROPERTIES
+    target_link_options(client-nucleic-torch PRIVATE -Wl,--enable-new-dtags)
+    set_target_properties(client-nucleic-torch PROPERTIES
         BUILD_RPATH "${LIBTORCH_LIB_DIR}"
         INSTALL_RPATH "${LIBTORCH_LIB_DIR}"
         DISABLE_PRECOMPILE_HEADERS ON)
 
-    install(TARGETS client-nucleic DESTINATION release)
+    install(TARGETS client-nucleic-torch DESTINATION release)
 endif()
 
 # ----------------------------------------------------------------------------

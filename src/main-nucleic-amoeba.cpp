@@ -20,6 +20,7 @@ auto main(int argc, char *argv[]) -> int {
     std::cerr.tie(nullptr);
 
     const auto opt = ParseCLI(argc, argv);
+    main_setup::CheckLongRangeOption(opt, true);
     const auto inp = ParseInpFile(opt.input_file);
     auto prepared = PrepareSystems(opt, inp);
     auto nucleic = std::move(prepared.solute);
@@ -40,9 +41,7 @@ auto main(int argc, char *argv[]) -> int {
 #ifdef OPENMM_HAS_CUDA
     if (opt.platform_names[0] == "CUDA") { RegisterCudaModifyKernels(); }
 #endif
-    // ModAmoeba 同时计算溶质扣除与片段间长程项，参数都取自溶质 Context；
-    // --solute-system 只做一致性检查
-    main_setup::WarnIfSoluteSystemDiffers(*nucleic.system, opt.solute_system);
+    // ModAmoeba 同时计算溶质扣除与片段间长程项，参数都取自溶质 Context
     main_setup::AddModAmoeba(*full.system, solute_context,
                              prepared.solute_to_full, fragment,
                              !opt.no_long_range);

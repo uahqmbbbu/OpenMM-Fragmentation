@@ -9,7 +9,6 @@
 #include <iostream>
 #include <map>
 #include <memory>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -33,7 +32,6 @@
 #include <openmm/AmoebaMultipoleForce.h>
 #include <openmm/AmoebaVdwForce.h>
 #include <openmm/NonbondedForce.h>
-#include <openmm/serialization/XmlSerializer.h>
 
 namespace main_setup {
 
@@ -102,8 +100,8 @@ inline void AddLongRangeForce(OpenMM::System &full_system,
         detail::HasForce<OpenMM::NonbondedForce>(*long_range_system);
     if (!has_nonbonded) {
         throw std::runtime_error(
-            "ERROR: --solute-system has no NonbondedForce; AMOEBA long-range "
-            "System requires main-nucleic-amoeba");
+            "ERROR: --solute-system has no NonbondedForce; AMOEBA systems "
+            "require main-nucleic-amoeba");
     }
     // 截断与计算方式取自 long-range System 中的 Force，不再读 inp
     auto *mod_nonbonded = new Modify::ModNonbonded();
@@ -138,23 +136,18 @@ inline void AddModAmoeba(OpenMM::System &full_system,
     full_system.addForce(mod_amoeba);
 }
 
-// AMOEBA 入口不使用 --solute-system，只为与 Amber 入口共用运行脚本而保留：
-// 与 -s 的第二个 System 不一致时告警，不报错
-inline void WarnIfSoluteSystemDiffers(const OpenMM::System &solute_system,
-                                      const std::string &path) {
-    const auto other = LoadXml<OpenMM::System>(path);
-    std::stringstream expected;
-    std::stringstream actual;
-    OpenMM::XmlSerializer::serialize<OpenMM::System>(&solute_system, "System",
-                                                     expected);
-    OpenMM::XmlSerializer::serialize<OpenMM::System>(other.get(), "System",
-                                                     actual);
-    if (expected.str() != actual.str()) {
-        std::cerr << "WARNING: --solute-system " << path
-                  << " differs from the solute System (second -s file); "
-                     "main-nucleic-amoeba ignores --solute-system and takes "
-                     "all AMOEBA parameters from the solute System"
-                  << std::endl;
+// Amber 入口的长程项取自 --solute-system；AMOEBA 入口的长程项取自溶质
+// System（-s 的第二个 XML），不接受 --solute-system
+inline void CheckLongRangeOption(const CliOptions &opt, bool amoeba) {
+    if (amoeba && !opt.solute_system.empty()) {
+        throw std::runtime_error(
+            "ERROR: main-nucleic-amoeba takes long-range parameters from the "
+            "solute System (second -s file); drop --solute-system");
+    }
+    if (!amoeba && !opt.no_long_range && opt.solute_system.empty()) {
+        throw std::runtime_error(
+            "ERROR: --solute-system is required for the ModNonbonded "
+            "long-range correction; pass --no-long-range to disable it");
     }
 }
 

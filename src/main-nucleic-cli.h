@@ -58,9 +58,10 @@ inline auto ParseCLI(int argc, char *argv[]) -> CliOptions {
     app.add_option("-s,--system", opt.system_files,
                    "Full and solute System XML files, in that order")
         ->required();
+    // main-nucleic 的 ModNonbonded 长程项需要；main-nucleic-amoeba 的长程项
+    // 取自溶质 System，不接受此选项
     app.add_option("--solute-system", opt.solute_system,
-                   "Solute System XML file used by ModNonbonded or ModAmoeba")
-        ->required();
+                   "Long-range System XML for ModNonbonded (main-nucleic)");
     app.add_option("--state", opt.state_file, "Full State or restart XML file")
         ->required();
     app.add_option("--integrator", opt.integrator_file,

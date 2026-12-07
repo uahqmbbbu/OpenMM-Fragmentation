@@ -6,10 +6,10 @@ export LD_LIBRARY_PATH="$TORCH_HOME/lib:$CONDA_PREFIX/lib:${LD_LIBRARY_PATH:-}"
 export OPENMM_PLUGIN_DIR="$CONDA_PREFIX/lib/plugins"
 
 ROOT='/home/uahq/source/OpenMM-Fragmentation'
-MAIN="${MAIN:-$ROOT/release/main-nucleic}"
+MAIN="${MAIN:-$ROOT/release/main-nucleic-amoeba}"
 BACKEND="${BACKEND:-symmetrix}" # torch 或 symmetrix，决定默认 client 及是否传 --jit-artifact
 case "$BACKEND" in
-    torch) DEFAULT_CLIENT=client-nucleic ;;
+    torch) DEFAULT_CLIENT=client-nucleic-torch ;;
     symmetrix) DEFAULT_CLIENT=client-nucleic-symmetrix ;;
     *) echo "未知 BACKEND=$BACKEND（可选 torch / symmetrix）" >&2; exit 1 ;;
 esac
@@ -28,7 +28,6 @@ SOLUTE_PDB=2oj7-nuc.pdb
 
 FULL_SYSTEM=ifull.xml
 SOLUTE_AMOEBA=inucleic.xml
-SOLUTE_AMBER=inucleic-amber.xml
 STATE=istate.xml
 INTEGRATOR=iintegrator.xml
 
@@ -43,13 +42,11 @@ PRECISION=fp32
 BATCH=11
 
 if [ "$NEED_PREPARE" -eq 1 ]; then
-    python prepare_system.py amoeba $FULL_PDB \
+    python "$ROOT/script/prepare_system.py" amoeba $FULL_PDB \
         --solute-amoeba $SOLUTE_PDB \
-        --solute-amber $SOLUTE_PDB \
         -i $INPUT \
         --system $FULL_SYSTEM \
         --solute-system $SOLUTE_AMOEBA \
-        --long-range-system $SOLUTE_AMBER \
         --state $STATE --integrator $INTEGRATOR
 fi
 
@@ -60,13 +57,12 @@ echo "client:  $CLIENT"
 "$MAIN" -p "$PLAT" "$PLAT" -j "$THREADS" "$THREADS" \
     -i "$INPUT" \
     --system "$FULL_SYSTEM" "$SOLUTE_AMOEBA" \
-    --solute-system "$SOLUTE_AMBER" \
     --state "$STATE" --integrator "$INTEGRATOR" \
     --md -t "$TRAJ" -r "$RESTART" > log 2>&1 &
 main_pid=$!
 sleep 5
 if ! kill -0 "$main_pid" 2>/dev/null; then
-    echo "main-nucleic 已退出，见 log" >&2
+    echo "main 已退出，见 log" >&2
     wait "$main_pid"
     exit 1
 fi

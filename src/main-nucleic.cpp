@@ -20,6 +20,7 @@ auto main(int argc, char *argv[]) -> int {
     std::cerr.tie(nullptr);
 
     const auto opt = ParseCLI(argc, argv);
+    main_setup::CheckLongRangeOption(opt, false);
     const auto inp = ParseInpFile(opt.input_file);
     auto prepared = PrepareSystems(opt, inp);
     auto nucleic = std::move(prepared.solute);
