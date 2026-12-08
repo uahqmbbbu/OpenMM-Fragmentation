@@ -54,5 +54,26 @@ run_case "uneven batches + finite difference" fp64 5 --compare "$REF" \
     --fd ACE,GLY,PRO,NME || status=1
 run_case "fp32 smoke test" fp32 64 || status=1
 
+# client 出错（模型不存在）时驱动应立即收到 client 的错误信息，而不是等满超时
+echo "######## client error is reported to main"
+"$CLIENT" -i "$OUT/input" -m "$OUT/no-such-model-" --device "$DEVICE" \
+    > "$OUT/client-error.log" 2>&1 &
+client_pid=$!
+begin=$SECONDS
+if "$OUT/check_protein_infer" "$DATA/iprotein.xml" "$DATA/istate.xml" \
+    "$DATA/iprotein.res" "$SHM" > "$OUT/driver-error.log" 2>&1; then
+    echo "[FAIL] driver succeeded with a missing model"
+    status=1
+elif grep -q "client error: .*no-such-model-" "$OUT/driver-error.log" &&
+    [ $((SECONDS - begin)) -lt 60 ]; then
+    echo "[PASS] $(grep -o 'client error: [^(]*' "$OUT/driver-error.log")"
+else
+    echo "[FAIL] client error not reported:"
+    cat "$OUT/driver-error.log"
+    status=1
+fi
+wait "$client_pid" || true
+client_pid=""
+
 [ "$status" -eq 0 ] && echo "ALL OK" || echo "SOME CASES FAILED"
 exit "$status"

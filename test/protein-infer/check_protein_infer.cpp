@@ -63,7 +63,8 @@ auto Evaluate(MLPipc::Channel &channel, const std::vector<double> &positions,
               bool want_forces) -> Result {
     MLPipc::server::Request(channel, positions.data(), true, want_forces);
     if (!MLPipc::server::WaitResponse(channel, kTimeoutMs)) {
-        throw std::runtime_error("client did not respond");
+        throw std::runtime_error("client did not respond: " +
+                                 MLPipc::server::FailureReason(channel));
     }
     Result result;
     result.energy = channel.header->energy;
@@ -227,7 +228,8 @@ auto main(int argc, char *argv[]) -> int {
                     N, fragment.frags.size(), argv[4]);
         std::fflush(stdout);
         if (!MLPipc::server::WaitClientReady(*channel, kTimeoutMs)) {
-            throw std::runtime_error("client did not attach");
+            throw std::runtime_error("client did not attach: " +
+                                     MLPipc::server::FailureReason(*channel));
         }
 
         const auto begin = std::chrono::steady_clock::now();

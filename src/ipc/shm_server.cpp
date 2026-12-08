@@ -1,5 +1,6 @@
 #include <cstring>
 #include <stdexcept>
+#include <string>
 
 #include "shm_channel.h"
 #include "shm_futex.h"
@@ -31,6 +32,7 @@ auto Create(const std::string &name, u32 num_atoms, const void *frags_data,
     h->response_seq = 0;
     h->num_atoms = num_atoms;
     h->flags = 0;
+    h->client_pid = 0;
     h->energy = 0.0;
     std::memcpy(ch->data, frags_data, frags_size);
     auto *atomic_numbers_destination =
@@ -50,8 +52,9 @@ auto Create(const std::string &name, u32 num_atoms,
 }
 
 auto WaitClientReady(Channel &ch, long timeout_ms) -> bool {
-    return internal::WaitOn(ch.header, ch.header->state, timeout_ms,
-                            [](u32 state) { return state == kStateReady; });
+    return internal::WaitOn(
+        ch.header, ch.header->state, timeout_ms,
+        [](u32 state) { return state == kStateReady; }, true);
 }
 
 auto Request(Channel &ch, const double *positions, bool want_energy,
@@ -69,8 +72,26 @@ auto Request(Channel &ch, const double *positions, bool want_energy,
 
 auto WaitResponse(Channel &ch, long timeout_ms) -> bool {
     const u32 seq = ch.header->request_seq.load(std::memory_order_acquire);
-    return internal::WaitOn(ch.header, ch.header->response_seq, timeout_ms,
-                            [seq](u32 cur) { return cur == seq; });
+    return internal::WaitOn(
+        ch.header, ch.header->response_seq, timeout_ms,
+        [seq](u32 cur) { return cur == seq; }, true);
+}
+
+auto FailureReason(const Channel &ch) -> std::string {
+    const Header *h = ch.header;
+    const u32 state = h->state.load(std::memory_order_acquire);
+    if (state == kStateClientError) {
+        const auto *message = reinterpret_cast<const char *>(ch.data);
+        const std::size_t capacity = ch.map_size - DataOffset;
+        return "client error: " +
+               std::string(message, strnlen(message, capacity));
+    }
+    if (internal::ClientGone(*h)) {
+        return "client process " + std::to_string(h->client_pid.load()) +
+               " exited without reporting an error";
+    }
+    if (state == kStateShutdown) { return "channel shut down"; }
+    return {};
 }
 
 } // namespace MLPipc::server

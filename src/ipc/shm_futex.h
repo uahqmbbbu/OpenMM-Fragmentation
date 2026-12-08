@@ -1,7 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <ctime>
 
 #include <linux/futex.h>
@@ -32,20 +35,34 @@ inline auto FutexWake(std::atomic<u32> &addr, int count) -> void {
 
 namespace internal {
 
+// client 已 attach 且其进程已不存在（崩溃或被杀，未能报告错误）
+inline auto ClientGone(const Header &h) -> bool {
+    const u32 pid = h.client_pid.load(std::memory_order_acquire);
+    return pid != 0 && kill(static_cast<pid_t>(pid), 0) != 0 &&
+           errno == ESRCH;
+}
+
+// server 等待时检查 client 进程的间隔
+constexpr long kClientPollMs = 500;
+
+// 等待 word 满足 cond。通道关闭或 client 报告错误时返回 false；check_client
+// 时（server 一侧）每隔 kClientPollMs 检查 client 进程，已退出时同样返回 false
 template <typename F>
-inline auto WaitOn(Header *h, std::atomic<u32> &word, long timeout_ms, F &&cond)
-    -> bool {
+inline auto WaitOn(Header *h, std::atomic<u32> &word, long timeout_ms, F &&cond,
+                   bool check_client = false) -> bool {
     const bool infinite = timeout_ms < 0;
     const auto deadline = std::chrono::steady_clock::now() +
                           std::chrono::milliseconds(infinite ? 0 : timeout_ms);
     while (true) {
         const u32 cur = word.load(std::memory_order_acquire);
         if (cond(cur)) { return true; }
-        if (h->state.load(std::memory_order_acquire) == kStateShutdown) {
+        const u32 state = h->state.load(std::memory_order_acquire);
+        if (state == kStateShutdown || state == kStateClientError) {
             return false;
         }
+        if (check_client && ClientGone(*h)) { return false; }
 
-        long slice = -1;
+        long slice = check_client ? kClientPollMs : -1;
         if (!infinite) {
             const auto now = std::chrono::steady_clock::now();
             if (now >= deadline) { return false; }
@@ -53,7 +70,8 @@ inline auto WaitOn(Header *h, std::atomic<u32> &word, long timeout_ms, F &&cond)
                 std::chrono::duration_cast<std::chrono::milliseconds>(deadline -
                                                                       now)
                     .count();
-            slice = left < 1 ? 1 : static_cast<long>(left);
+            const long remaining = left < 1 ? 1 : static_cast<long>(left);
+            slice = slice < 0 ? remaining : std::min(slice, remaining);
         }
         FutexWait(word, cur, slice);
     }

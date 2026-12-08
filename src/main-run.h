@@ -6,6 +6,7 @@
 //   AMOEBA：ModAmoeba 同时负责溶质扣除与片段间长程项
 
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -32,6 +33,7 @@ enum class ForceField : std::uint8_t { Amber, Amoeba };
 using MakeFragment = std::function<std::unique_ptr<Fragment>(
     const OpenMM::System &, const std::vector<std::pair<int, int>> &)>;
 
+namespace detail {
 inline auto Run(const CliOptions &opt, ForceField force_field,
                 const MakeFragment &make_fragment) -> int {
     const bool amoeba = force_field == ForceField::Amoeba;
@@ -100,6 +102,19 @@ inline auto Run(const CliOptions &opt, ForceField force_field,
                      full_atomic_numbers);
     }
     return 0;
+}
+} // namespace detail
+
+// 出错时正常返回而不是终止进程：析构 Context 与 System 时 shm 通道被标记为
+// 关闭并删除，client 随之退出，也不会留下旧通道给下次运行的 client 接入
+inline auto Run(const CliOptions &opt, ForceField force_field,
+                const MakeFragment &make_fragment) -> int {
+    try {
+        return detail::Run(opt, force_field, make_fragment);
+    } catch (const std::exception &error) {
+        std::cerr << "ERROR: " << error.what() << std::endl;
+        return 1;
+    }
 }
 
 } // namespace main_run

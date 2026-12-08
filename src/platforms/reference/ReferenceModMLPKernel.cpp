@@ -28,8 +28,10 @@ auto Modify::ReferenceModMLPKernel::initialize(const OpenMM::System &system,
               << channel->header->num_atoms
               << " atoms). Waiting for client attach..." << std::endl;
     if (!MLPipc::server::WaitClientReady(*channel, timeout_ms)) {
-        throw OpenMM::OpenMMException("ModMLP: no client attached to /dev/shm" +
-                                      channel->name + " within timeout");
+        const auto reason = MLPipc::server::FailureReason(*channel);
+        throw OpenMM::OpenMMException(
+            "ModMLP: no client attached to /dev/shm" + channel->name +
+            (reason.empty() ? " within timeout" : " (" + reason + ")"));
     }
     std::cout << "MLP shm client attached." << std::endl;
 }
@@ -52,9 +54,10 @@ auto Modify::ReferenceModMLPKernel::execute(OpenMM::ContextImpl &context,
                             reinterpret_cast<double *>(solute_positions.data()),
                             includeEnergy, includeForces);
     if (!MLPipc::server::WaitResponse(*channel, timeout_ms)) {
+        const auto reason = MLPipc::server::FailureReason(*channel);
         throw OpenMM::OpenMMException(
-            "ModMLP: client response timeout on /dev/shm" + channel->name +
-            " (request #" +
+            "ModMLP: " + (reason.empty() ? "client response timeout" : reason) +
+            " on /dev/shm" + channel->name + " (request #" +
             std::to_string(channel->header->request_seq.load()) + ")");
     }
 
