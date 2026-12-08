@@ -4,6 +4,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include <c10/core/DeviceGuard.h>
+
 #include "infer/protein_inferencer.h"
 #include "unit.h"
 
@@ -93,7 +95,9 @@ auto ProteinInferencer::LoadModel(Amino amino) -> std::unique_ptr<KindModel> {
         model_prefix + std::string(AminoName(amino)) + ".pt";
     auto model = std::make_unique<KindModel>();
     try {
-        model->module = torch::jit::load(path);
+        // 直接载入到目标设备：GPU 上导出的模型也能在无 GPU 的机器上载入，
+        // 多卡时不会先在 0 号卡上占一份
+        model->module = torch::jit::load(path, device);
         model->cutoff = ReadScalar(model->module, "cutoff");
         model->elements = ReadElements(model->module);
     } catch (const std::exception &error) {
@@ -204,6 +208,8 @@ auto ProteinInferencer::BuildChunk(const ModelInput &input, int kind,
 }
 
 auto ProteinInferencer::Prepare(const ModelInput &input) -> void {
+    // 以 device 为当前设备：多卡时 "cuda:1" 的推理与临时张量不落到 0 号卡
+    const c10::DeviceGuard device_guard(device);
     CheckInput(input);
     prepared = false;
     chunks.clear();
@@ -317,6 +323,7 @@ auto ProteinInferencer::RunChunk(Chunk &chunk, const ModelInput &input,
 }
 
 auto ProteinInferencer::Forward(const ModelInput &input) -> ModelOutput {
+    const c10::DeviceGuard device_guard(device);
     if (!prepared || input.ptr != ptr_cache || input.kind != kind_cache ||
         input.z != z_cache) {
         throw std::runtime_error(

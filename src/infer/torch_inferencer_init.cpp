@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include <c10/core/DeviceGuard.h>
+
 #include "infer/torch_inferencer.h"
 
 namespace {
@@ -82,8 +84,12 @@ TorchInferencer::TorchInferencer(ModelKind kind_in,
         throw std::runtime_error("Inferencer: batch must be >= 1");
     }
 
+    // 以 device 为当前设备：多卡时 "cuda:1" 的推理与临时张量不落到 0 号卡
+    const c10::DeviceGuard device_guard(device);
     try {
-        model = torch::jit::load(model_path);
+        // 直接载入到目标设备：GPU 上导出的模型也能在无 GPU 的机器上载入，
+        // 多卡时不会先在 0 号卡上占一份
+        model = torch::jit::load(model_path, device);
     } catch (const c10::Error &error) {
         throw std::runtime_error("Inferencer: failed to load " + model_path +
                                  " (" + error.what() + ")");
@@ -214,6 +220,7 @@ auto TorchInferencer::BuildChunk(const ModelInput &input, std::int64_t begin,
 }
 
 auto TorchInferencer::Prepare(const ModelInput &input) -> void {
+    const c10::DeviceGuard device_guard(device);
     CheckInput(input);
     chunks.clear();
     const auto count = static_cast<std::int64_t>(input.ptr.size()) - 1;

@@ -2,6 +2,8 @@
 #include <cstring>
 #include <stdexcept>
 
+#include <c10/core/DeviceGuard.h>
+
 #include "infer/torch_inferencer.h"
 #include "unit.h"
 
@@ -105,6 +107,7 @@ auto TorchInferencer::RunChunk(Chunk &chunk, const ModelInput &input,
 }
 
 auto TorchInferencer::Forward(const ModelInput &input) -> ModelOutput {
+    const c10::DeviceGuard device_guard(device);
     CheckInput(input);
     if (!prepared || input.ptr != ptr_cache || input.z != z_cache) {
         throw std::runtime_error(
