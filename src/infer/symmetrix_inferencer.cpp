@@ -16,6 +16,32 @@
 
 namespace {
 
+// Kokkos 运行时：尚未初始化时由本对象初始化，析构时负责 finalize
+class KokkosSession {
+  public:
+    KokkosSession() {
+        if (!_kokkos_is_initialized()) {
+            _init_kokkos();
+            owned = true;
+        }
+    }
+    ~KokkosSession() {
+        if (!owned || !_kokkos_is_initialized()) { return; }
+        if (_kokkos_live_object_count() != 0) {
+            std::cerr
+                << "Symmetrix: evaluator still alive during finalization\n";
+            return;
+        }
+        _finalize_kokkos();
+    }
+
+    KokkosSession(const KokkosSession &) = delete;
+    auto operator=(const KokkosSession &) -> KokkosSession & = delete;
+
+  private:
+    bool owned{false};
+};
+
 struct SymmetrixChunk {
     std::int64_t atom_begin{0};
     std::int64_t atoms{0};
@@ -215,6 +241,8 @@ class SymmetrixInferencerImpl final : public Inferencer {
         }
     }
 
+    // 须在 model 之前构造、之后析构：Kokkos 先初始化，evaluator 释放后才 finalize
+    KokkosSession session;
     MACEKokkos<Precision> model;
     int batch_size;
     std::vector<int> z_map;
@@ -235,22 +263,6 @@ auto IsPrecision(const std::string &precision, const std::string &name)
 }
 
 } // namespace
-
-SymmetrixKokkosSession::SymmetrixKokkosSession() {
-    if (!_kokkos_is_initialized()) {
-        _init_kokkos();
-        owned = true;
-    }
-}
-
-SymmetrixKokkosSession::~SymmetrixKokkosSession() {
-    if (!owned || !_kokkos_is_initialized()) { return; }
-    if (_kokkos_live_object_count() != 0) {
-        std::cerr << "Symmetrix: evaluator still alive during finalization\n";
-        return;
-    }
-    _finalize_kokkos();
-}
 
 auto MakeSymmetrixInferencer(const std::string &model_path,
                              const std::string &jit_artifact,

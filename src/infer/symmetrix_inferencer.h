@@ -5,19 +5,7 @@
 
 #include "infer/infer.h"
 
-class SymmetrixKokkosSession {
-  public:
-    SymmetrixKokkosSession();
-    ~SymmetrixKokkosSession();
-
-    SymmetrixKokkosSession(const SymmetrixKokkosSession &) = delete;
-    auto operator=(const SymmetrixKokkosSession &)
-        -> SymmetrixKokkosSession & = delete;
-
-  private:
-    bool owned{false};
-};
-
+// 推理器自行管理 Kokkos 运行时：构造时按需初始化，析构时 finalize
 auto MakeSymmetrixInferencer(const std::string &model_path,
                              const std::string &jit_artifact,
                              const std::string &device,
