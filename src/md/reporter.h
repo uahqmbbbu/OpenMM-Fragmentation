@@ -76,7 +76,7 @@ inline auto Restart(const OpenMM::State *state, const std::string &restart)
     if (restart.empty()) { return; }
     std::ofstream res(restart);
     if (!res) {
-        throw std::runtime_error("ERROR: restart file not opened: " + restart);
+        throw std::runtime_error("restart file not opened: " + restart);
     }
     OpenMM::XmlSerializer::serialize(state, "State", res);
 }

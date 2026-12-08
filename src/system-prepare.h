@@ -27,9 +27,7 @@ extern "C" void registerAmoebaSerializationProxies();
 template <typename T>
 inline auto LoadXml(const std::string &path) -> std::unique_ptr<T> {
     std::ifstream input(path);
-    if (!input) {
-        throw std::runtime_error("ERROR: XML file not opened: " + path);
-    }
+    if (!input) { throw std::runtime_error("XML file not opened: " + path); }
     return std::unique_ptr<T>(OpenMM::XmlSerializer::deserialize<T>(input));
 }
 
@@ -120,7 +118,7 @@ inline auto PrepareSystems(const CliOptions &opt, const InpOptions &inp)
     if (static_cast<int>(prepared.full_state->getPositions().size()) !=
         full_atoms) {
         throw std::runtime_error(
-            "ERROR: full State and System have different particle counts");
+            "full State and System have different particle counts");
     }
 
     auto selection = ParseAtomRegions(inp, full_atoms, solute_atoms);

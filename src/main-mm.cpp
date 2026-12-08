@@ -1,3 +1,4 @@
+#include <exception>
 #include <iostream>
 #include <stdexcept>
 #include <utility>
@@ -26,14 +27,7 @@ auto BuildRunOptions(const MmCliOptions &opt, const InpOptions &inp,
     return run;
 }
 
-} // namespace
-
-auto main(int argc, char *argv[]) -> int {
-    std::ios_base::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    std::cerr.tie(nullptr);
-
-    const auto opt = ParseMMCLI(argc, argv);
+auto Run(const MmCliOptions &opt) -> int {
     const auto inp = ParseInpFile(opt.input_file);
 
     OpenMM::Platform::loadPluginsFromDirectory(
@@ -49,7 +43,7 @@ auto main(int argc, char *argv[]) -> int {
     if (static_cast<int>(full_state->getPositions().size()) !=
         full.system->getNumParticles()) {
         throw std::runtime_error(
-            "ERROR: State and System have different particle counts");
+            "State and System have different particle counts");
     }
 
     std::vector<int> atomic_numbers(full.system->getNumParticles());
@@ -72,4 +66,20 @@ auto main(int argc, char *argv[]) -> int {
         md::Dynamics(full.integrator.get(), *full.context, run, atomic_numbers);
     }
     return 0;
+}
+
+} // namespace
+
+auto main(int argc, char *argv[]) -> int {
+    std::ios_base::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    std::cerr.tie(nullptr);
+
+    const auto opt = ParseMMCLI(argc, argv);
+    try {
+        return Run(opt);
+    } catch (const std::exception &error) {
+        std::cerr << "ERROR: " << error.what() << std::endl;
+        return 1;
+    }
 }

@@ -40,7 +40,7 @@ inline auto FormatFromTraj(const std::string &path) -> traj::Format {
     if (ext == ".extxyz") { return traj::Format::ExtXYZ; }
     if (ext == ".xyz") { return traj::Format::XYZ; }
     throw std::runtime_error(
-        "ERROR: trajectory format must be .dcd, .xyz or .extxyz: " + path);
+        "trajectory format must be .dcd, .xyz or .extxyz: " + path);
 }
 
 inline auto SystemMass(const OpenMM::System &system) -> double {
@@ -73,10 +73,10 @@ inline auto Dynamics(OpenMM::Integrator *integrator, OpenMM::Context &context,
                      const RunOptions &opt, const std::vector<int> &types)
     -> void {
     if (opt.steps <= 0) {
-        throw std::runtime_error("ERROR: md requires steps > 0 in inp file");
+        throw std::runtime_error("md requires steps > 0 in inp file");
     }
     if (opt.interval <= 0) {
-        throw std::runtime_error("ERROR: interval must be positive");
+        throw std::runtime_error("interval must be positive");
     }
 
     std::cout << "\n"

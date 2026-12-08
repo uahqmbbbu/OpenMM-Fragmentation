@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <exception>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -68,12 +70,19 @@ inline auto Serve(MLPipc::Channel &ch, ModelInputBuilder &builder,
 
 // make_inferencer() 在读入片段后调用，返回 std::unique_ptr<T>（T 派生自
 // Inferencer）；describe(const T &) 在 Prepare 之后调用，输出模型信息。
-// 挂上通道之后的错误都报告给 main，main 立即报错而不必等满超时
+// 挂上通道之后的错误都报告给 main，main 立即报错而不必等满超时；之前的错误
+// （读 inp、等待通道）只能在本地输出
 template <typename MakeInferencer, typename Describe>
 auto Run(const std::string &input_file, MakeInferencer make_inferencer,
          Describe describe) -> int {
-    const InpOptions inp = ParseInpFile(input_file);
-    auto ch = MLPipc::client::Attach(inp.GetOne("shm", "mlp0"));
+    std::unique_ptr<MLPipc::Channel> ch;
+    try {
+        const InpOptions inp = ParseInpFile(input_file);
+        ch = MLPipc::client::Attach(inp.GetOne("shm", "mlp0"));
+    } catch (const std::exception &error) {
+        std::cerr << "MLP client error: " << error.what() << std::endl;
+        return 1;
+    }
 
     return MLPipc::client::RunReportingErrors(*ch, [&]() -> int {
         std::vector<int> atomic_numbers;

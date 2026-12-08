@@ -38,9 +38,7 @@ struct FramesOptions {
 // 帧列表：每行一个 State XML，忽略空行与 # 开头的行
 inline auto ReadFrameList(const std::string &path) -> std::vector<std::string> {
     std::ifstream input(path);
-    if (!input) {
-        throw std::runtime_error("ERROR: frame list not opened: " + path);
-    }
+    if (!input) { throw std::runtime_error("frame list not opened: " + path); }
     std::vector<std::string> frames;
     std::string line;
     while (std::getline(input, line)) {
@@ -50,7 +48,7 @@ inline auto ReadFrameList(const std::string &path) -> std::vector<std::string> {
         frames.push_back(line.substr(first, last - first + 1));
     }
     if (frames.empty()) {
-        throw std::runtime_error("ERROR: frame list is empty: " + path);
+        throw std::runtime_error("frame list is empty: " + path);
     }
     return frames;
 }
@@ -74,15 +72,13 @@ inline void SinglePointFrames(OpenMM::Context &context,
     const bool with_forces = !forces_file.empty();
     std::ofstream out(energies_file);
     if (!out) {
-        throw std::runtime_error("ERROR: energy file not opened: " +
-                                 energies_file);
+        throw std::runtime_error("energy file not opened: " + energies_file);
     }
     std::ofstream force_out;
     if (with_forces) {
         force_out.open(forces_file, std::ios::binary);
         if (!force_out) {
-            throw std::runtime_error("ERROR: force file not opened: " +
-                                     forces_file);
+            throw std::runtime_error("force file not opened: " + forces_file);
         }
     }
 
@@ -107,11 +103,11 @@ inline void SinglePointFrames(OpenMM::Context &context,
     const auto check_written = [&out, &energies_file, &force_out,
                                 &forces_file, with_forces] {
         if (!out) {
-            throw std::runtime_error("ERROR: failed writing energy file: " +
+            throw std::runtime_error("failed writing energy file: " +
                                      energies_file);
         }
         if (with_forces && !force_out) {
-            throw std::runtime_error("ERROR: failed writing force file: " +
+            throw std::runtime_error("failed writing force file: " +
                                      forces_file);
         }
     };
@@ -150,7 +146,7 @@ inline void SinglePointFrames(OpenMM::Context &context,
         const auto state = LoadXml<OpenMM::State>(path);
         if (static_cast<int>(state->getPositions().size()) != num_atoms) {
             throw std::runtime_error(
-                "ERROR: frame State and full System have different particle "
+                "frame State and full System have different particle "
                 "counts: " +
                 path);
         }

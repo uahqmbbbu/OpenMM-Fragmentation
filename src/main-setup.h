@@ -95,7 +95,7 @@ inline void AddLongRangeForce(OpenMM::System &full_system,
         detail::HasForce<OpenMM::NonbondedForce>(*long_range_system);
     if (!has_nonbonded) {
         throw std::runtime_error(
-            "ERROR: --solute-system has no NonbondedForce; AMOEBA systems "
+            "--solute-system has no NonbondedForce; AMOEBA systems "
             "require the -amoeba entry");
     }
     // 截断与计算方式取自 long-range System 中的 Force，不再读 inp
@@ -118,7 +118,7 @@ inline void AddModAmoeba(OpenMM::System &full_system,
     if (!detail::HasForce<OpenMM::AmoebaMultipoleForce>(solute_system) ||
         !detail::HasForce<OpenMM::AmoebaVdwForce>(solute_system)) {
         throw std::runtime_error(
-            "ERROR: solute System (second -s file) needs AmoebaMultipoleForce "
+            "solute System (second -s file) needs AmoebaMultipoleForce "
             "and AmoebaVdwForce");
     }
     auto *mod_amoeba = new Modify::ModAmoeba();
@@ -136,12 +136,12 @@ inline void AddModAmoeba(OpenMM::System &full_system,
 inline void CheckLongRangeOption(const CliOptions &opt, bool amoeba) {
     if (amoeba && !opt.solute_system.empty()) {
         throw std::runtime_error(
-            "ERROR: AMOEBA entries take long-range parameters from the solute "
+            "AMOEBA entries take long-range parameters from the solute "
             "System (second -s file); drop --solute-system");
     }
     if (!amoeba && !opt.no_long_range && opt.solute_system.empty()) {
         throw std::runtime_error(
-            "ERROR: --solute-system is required for the ModNonbonded "
+            "--solute-system is required for the ModNonbonded "
             "long-range correction; pass --no-long-range to disable it");
     }
 }
@@ -228,7 +228,7 @@ inline auto AssignEnergyGroups(OpenMM::System &system)
         if (label.empty()) { continue; }
         while (next < 32 && used.at(next)) { ++next; }
         if (next >= 32) {
-            throw std::runtime_error("ERROR: no free force group for " + label);
+            throw std::runtime_error("no free force group for " + label);
         }
         force.setForceGroup(next);
         used.at(next) = true;
@@ -276,15 +276,15 @@ inline void CheckFrameOutputs(const CliOptions &opt,
     for (const auto &[option, output] : outputs) {
         for (const auto &[source, input] : inputs) {
             if (SameFile(output, input)) {
-                throw std::runtime_error("ERROR: " + option + " " + output +
-                                         " points to an input file (" +
-                                         source + " " + input + ")");
+                throw std::runtime_error(option + " " + output +
+                                         " points to an input file (" + source +
+                                         " " + input + ")");
             }
         }
     }
     if (SameFile(opt.energies_file, opt.forces_file)) {
         throw std::runtime_error(
-            "ERROR: --forces and --energies point to the same file: " +
+            "--forces and --energies point to the same file: " +
             opt.forces_file);
     }
 }

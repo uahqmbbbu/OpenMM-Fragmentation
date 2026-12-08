@@ -56,8 +56,7 @@ inline TrajWriter::TrajWriter(const std::string &filename,
     if (format == Format::DCD) {
         filestream.open(filename, std::ios::binary);
         if (!filestream) {
-            throw std::runtime_error("ERROR: trajectory not opened: " +
-                                     filename);
+            throw std::runtime_error("trajectory not opened: " + filename);
         }
         DCDHead();
         SetUnitCell(pbc_condition);
@@ -67,8 +66,7 @@ inline TrajWriter::TrajWriter(const std::string &filename,
     } else {
         filestream.open(filename);
         if (!filestream) {
-            throw std::runtime_error("ERROR: trajectory not opened: " +
-                                     filename);
+            throw std::runtime_error("trajectory not opened: " + filename);
         }
         Type2Element();
     }

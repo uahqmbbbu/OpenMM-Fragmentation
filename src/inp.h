@@ -21,7 +21,7 @@ struct InpOptions {
         -> const std::vector<std::string> & {
         const auto it = items.find(Lower(key));
         if (it == items.end()) {
-            throw std::runtime_error("ERROR: missing key in inp file: " + key);
+            throw std::runtime_error("missing key in inp file: " + key);
         }
         return it->second;
     }
@@ -66,9 +66,7 @@ inline auto Split(const std::string &text, char delimiter)
 
 inline auto ParseInpFile(const std::string &path) -> InpOptions {
     std::ifstream input(path);
-    if (!input) {
-        throw std::runtime_error("ERROR: inp file not opened: " + path);
-    }
+    if (!input) { throw std::runtime_error("inp file not opened: " + path); }
 
     std::string body;
     std::string line;
@@ -94,7 +92,7 @@ inline auto ParseInpFile(const std::string &path) -> InpOptions {
 
         const auto equal_pos = entry.find('=');
         if (equal_pos == std::string::npos) {
-            throw std::runtime_error("ERROR: bad option in inp file: " + entry);
+            throw std::runtime_error("bad option in inp file: " + entry);
         }
         options.items[InpOptions::Lower(entry.substr(0, equal_pos))] =
             Split(entry.substr(equal_pos + 1), ';');
@@ -111,7 +109,7 @@ inline auto ParseAtomRegions(const InpOptions &inp, int full_atoms,
                              int solute_atoms) -> AtomRegionSelection {
     const int region_count = inp.GetInt("regions", 0);
     if (region_count <= 0) {
-        throw std::runtime_error("ERROR: regions must be a positive integer");
+        throw std::runtime_error("regions must be a positive integer");
     }
 
     AtomRegionSelection selection;
@@ -120,7 +118,7 @@ inline auto ParseAtomRegions(const InpOptions &inp, int full_atoms,
         const std::string key = "region" + std::to_string(region);
         const auto &bounds = inp.Get(key);
         if (bounds.size() != 2) {
-            throw std::runtime_error("ERROR: " + key +
+            throw std::runtime_error(key +
                                      " must contain begin;end atom indices");
         }
 
@@ -132,13 +130,13 @@ inline auto ParseAtomRegions(const InpOptions &inp, int full_atoms,
             begin = std::stoi(bounds[0], &begin_size);
             end = std::stoi(bounds[1], &end_size);
         } catch (const std::exception &) {
-            throw std::runtime_error("ERROR: invalid atom indices in " + key);
+            throw std::runtime_error("invalid atom indices in " + key);
         }
 
         if (begin_size != bounds[0].size() || end_size != bounds[1].size() ||
             begin < 1 || end < begin || end > full_atoms) {
             throw std::runtime_error(
-                "ERROR: " + key + " must be a 1-based inclusive range within " +
+                key + " must be a 1-based inclusive range within " +
                 std::to_string(full_atoms) + " atoms");
         }
 
@@ -148,9 +146,8 @@ inline auto ParseAtomRegions(const InpOptions &inp, int full_atoms,
                 : static_cast<int>(selection.solute_to_full.size());
         for (int atom = begin - 1; atom < end; ++atom) {
             if (!selected.insert(atom).second) {
-                throw std::runtime_error(
-                    "ERROR: duplicate full atom in regions: " +
-                    std::to_string(atom + 1));
+                throw std::runtime_error("duplicate full atom in regions: " +
+                                         std::to_string(atom + 1));
             }
             selection.solute_to_full.push_back(atom);
         }
@@ -161,7 +158,7 @@ inline auto ParseAtomRegions(const InpOptions &inp, int full_atoms,
 
     if (static_cast<int>(selection.solute_to_full.size()) != solute_atoms) {
         throw std::runtime_error(
-            "ERROR: regions select " +
+            "regions select " +
             std::to_string(selection.solute_to_full.size()) +
             " atoms, but solute System has " + std::to_string(solute_atoms));
     }
