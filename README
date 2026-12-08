@@ -91,7 +91,7 @@ client-protein-torch -i input.inp -m /path/to/models/ \
 片段按中心残基类型分到对应模型，同类片段每 --batch 个一批。模型约定与
 LAMMPS FRAGPROTEIN 相同：元素序号 H/C/N/O/S = 0…4，坐标为 Angstrom；
 ACE_NME 模型输出 Hartree，其余输出 eV，力为对应能量单位每 Angstrom（已用
-有限差分核对，与 LAMMPS 版本把 ACE_NME 的力当作 Hartree/Bohr 不同）。
+有限差分核对）。
 片段原子数与类别不符（例如收到核酸片段）时报错。client 关闭了 TorchScript
 的图优化：默认执行器对每个模型要预热十余秒，且边数变化时会重新特化。
 推理检查见 test/protein-infer/run.sh（需设置 MODEL_PREFIX，可设 DEVICE）。
@@ -99,7 +99,9 @@ ACE_NME 模型输出 Hartree，其余输出 eV，力为对应能量单位每 Ang
 蛋白体系的 main 入口是 main-protein（Amber）与 main-protein-amoeba（AMOEBA），
 除分块方式外与下面的 main-nucleic、main-nucleic-amoeba 完全相同（长程项、
 --frames 等选项一致），另需 --residue-info 给出溶质 System 的残基信息文件
-（prepare_system.py --residue-info 生成）:
+（prepare_system.py --residue-info 生成）。文件每个原子一行“原子序号 残基序号
+残基名 原子名”；手写时残基序号须在整个溶质内唯一（多链时不能每条链各自从 1
+编号），同一残基的原子须连续排列，否则读入时报错:
 
 main-protein \
     --system full-system.xml solute-system.xml \
@@ -182,12 +184,15 @@ State XML，Context 只建一次，逐帧像单帧 --sp 那样应用 State（Sta
 再加 -f <file> 时，同时输出各部分的力：每帧一条记录，按 standard、各 Modify Force
 的顺序，每部分为全部粒子的力 [粒子数][3]，float64，单位 Eh/Angstrom，记录顺序与
 能量表的行一致，布局也写在能量表的表头；一帧算完才整条写入。
+帧中溶质的坐标须按分子展开：外部轨迹若按原子或残基折回盒子，片段会在周期边界处
+断开，client 更新片段坐标时报错，main 随即报错退出。
 -e 与 -f 不能指向任何输入文件（-i、-s、--solute-system、--state、--integrator、
 帧列表及其中的 State XML，含硬链接），两者也不能是同一个文件。
 --no-mlp 禁用 ModMLP 和共享内存 client；--no-long-range 禁用
 ModNonbonded/ModAmoeba long-range 修正。两个选项可独立或同时使用。
 
-client 会先等 main 创建通道，因此两个进程的启动顺序不限。
+client 会先等 main 创建通道，因此两个进程的启动顺序不限。client 出错或退出时 main 立即
+报错退出，不必等满超时。
 model-kind 支持 mace 和 mace-les，device 可设为 cpu、cuda:0 等，precision 支持 fp32/fp64。
 模型必须是带 r_max 和 atomic_numbers 属性的 TorchScript MACE/MACE-LES。
 full/solute 的原子序数由粒子质量推断，目前支持 H/C/N/O/Na/P/S/Cl/K。

@@ -11,12 +11,13 @@
 // 错误体系（在内存中改动残基信息或 System）:
 //   N 端未封端、C 端未封端、不支持的残基名、二硫键、残基跨 region、
 //   HAngles 式约束（氢有两个键连原子）、坐标未按分子展开（链在周期边界处
-//   断开，片段内成键原子相距一个盒长）
+//   断开，片段内成键原子相距一个盒长）、残基信息中残基序号重复（多链各自编号）
 //
 // 编译运行见同目录 run.sh；可选第四个参数为输出 XYZ 文件。
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -427,6 +428,31 @@ auto main(int argc, char *argv[]) -> int {
             builder.Build(fragment.frags, atomic_numbers);
             ExpectError("coordinates not unwrapped", "unwrapped",
                         [&] { builder.Update(xyz.data()); });
+        }
+
+        // 多链各自编号：NME 改用 ACE 的残基序号，读入时应报错
+        {
+            const auto path = std::filesystem::temp_directory_path() /
+                              "check-protein-fragment-renumbered.res";
+            std::ifstream in(argv[3]);
+            std::ofstream out(path);
+            for (std::string line; std::getline(in, line);) {
+                std::istringstream fields(line);
+                std::string atom, residue, name, atom_name;
+                if (line.starts_with('#') ||
+                    !(fields >> atom >> residue >> name >> atom_name) ||
+                    name != "NME") {
+                    out << line << '\n';
+                } else {
+                    out << atom << ' ' << info.residue_ids.front() << ' '
+                        << name << ' ' << atom_name << '\n';
+                }
+            }
+            out.close();
+            ExpectError("residue number reused", "appears again", [&] {
+                (void)ReadProteinResidueInfo(path, system->getNumParticles());
+            });
+            std::filesystem::remove(path);
         }
     } catch (const std::exception &e) {
         std::printf("[FAIL] unexpected error: %s\n", e.what());

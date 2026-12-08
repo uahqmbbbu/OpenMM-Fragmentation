@@ -100,7 +100,8 @@ inline constexpr int kCapAtoms = 12;
 
 // 残基信息文件：prepare_system.py --residue-info 生成，每个溶质原子一行
 //   原子序号 残基序号 残基名 原子名
-// 原子序号从 0 起，按溶质 System 的顺序；残基序号只用于区分残基。
+// 原子序号从 0 起，按溶质 System 的顺序；残基序号只用于区分残基，须在整个
+// 溶质内唯一（多链时不能每条链各自从 1 编号），同一残基的原子须连续排列。
 // '#' 开头的行为注释。
 struct ProteinResidueInfo {
     std::vector<int> atom_residue;          // 原子 -> 残基（紧凑序号）
@@ -148,6 +149,15 @@ inline auto ReadProteinResidueInfo(const std::string &path, int num_atoms)
 
         const auto [it, inserted] = compact.try_emplace(
             residue_id, static_cast<int>(info.residue_names.size()));
+        // 残基序号在其他残基之后再次出现：多半是多条链各自编号
+        if (!inserted && it->second != info.atom_residue.back()) {
+            throw std::runtime_error(
+                "protein residue info " + path + " line " +
+                std::to_string(line_number) + ": residue " +
+                std::to_string(residue_id) +
+                " appears again after other residues; residue numbers must "
+                "be unique across chains and atoms of a residue contiguous");
+        }
         if (inserted) {
             info.residue_names.push_back(residue_name);
             info.residue_ids.push_back(residue_id);
