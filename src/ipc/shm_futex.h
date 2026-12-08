@@ -6,6 +6,8 @@
 #include <chrono>
 #include <csignal>
 #include <ctime>
+#include <fstream>
+#include <string>
 
 #include <linux/futex.h>
 #include <sys/syscall.h>
@@ -35,11 +37,28 @@ inline auto FutexWake(std::atomic<u32> &addr, int count) -> void {
 
 namespace internal {
 
-// client 已 attach 且其进程已不存在（崩溃或被杀，未能报告错误）
+// 进程已退出但尚未被父进程回收（僵尸）时 kill(pid, 0) 仍然成功，需读
+// /proc/<pid>/stat 中命令名之后的状态字符；读不到时交给下一次 kill 判断
+inline auto ProcessIsZombie(pid_t pid) -> bool {
+    std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
+    std::string line;
+    if (!std::getline(stat, line)) { return false; }
+    const auto paren = line.rfind(')');
+    if (paren == std::string::npos || paren + 2 >= line.size()) {
+        return false;
+    }
+    const char state = line[paren + 2];
+    return state == 'Z' || state == 'X';
+}
+
+// client 已 attach 且其进程已退出（崩溃或被杀，未能报告错误）。shell 脚本
+// 常在等待 main 结束后才 wait client，期间退出的 client 是僵尸进程
 inline auto ClientGone(const Header &h) -> bool {
-    const u32 pid = h.client_pid.load(std::memory_order_acquire);
-    return pid != 0 && kill(static_cast<pid_t>(pid), 0) != 0 &&
-           errno == ESRCH;
+    const u32 value = h.client_pid.load(std::memory_order_acquire);
+    if (value == 0) { return false; }
+    const auto pid = static_cast<pid_t>(value);
+    if (kill(pid, 0) != 0 && errno == ESRCH) { return true; }
+    return ProcessIsZombie(pid);
 }
 
 // server 等待时检查 client 进程的间隔
