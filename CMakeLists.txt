@@ -318,32 +318,71 @@ if(BUILD_TORCH_CLIENT)
 
     # client-protein-torch 的 CUDA Graph 路径要包含 ATen/cuda/CUDAGraph.h，
     # 后者引用 CUDA runtime 的头文件（只用其中的类型，不链接 cudart）。
-    # 优先取与 pip torch 配套的 nvidia-cuda-runtime 包，其次是 CUDA toolkit；
-    # 找不到或 libtorch 不带 CUDA 时只编逐次调用路径
+    # 只看 cuda_runtime_api.h 是否存在不够：pip 的 nvidia-cuda-runtime 包缺
+    # crt/host_defines.h 等依赖。因此对每个候选目录实际编译一次包含
+    # CUDAGraph.h 的探测源码，取第一个通过的；都不通过或 libtorch 不带 CUDA
+    # 时只编逐次调用路径。可用 -DPROTEIN_CUDA_INCLUDE_DIR=... 指定首选目录
+    set(PROTEIN_CUDA_INCLUDE_DIR "" CACHE PATH
+        "CUDA runtime headers for the client-protein-torch CUDA graph path")
+    set(_protein_cuda_graph_dir "")
     if(LIBTORCH_CUDA_LIBRARY AND LIBC10_CUDA_LIBRARY)
         get_filename_component(_torch_site "${LIBTORCH_ROOT}" DIRECTORY)
-        find_path(PROTEIN_CUDA_RUNTIME_INCLUDE_DIR cuda_runtime_api.h
-            HINTS
-                "${_torch_site}/nvidia/cuda_runtime/include"
-                "${CUDAToolkit_ROOT}/include"
-                "$ENV{CUDAToolkit_ROOT}/include"
-                "$ENV{CUDA_HOME}/include"
-                "$ENV{CUDA_PATH}/include"
-                "$ENV{CONDA_PREFIX}/targets/x86_64-linux/include"
-                /usr/local/cuda/include)
+        set(_candidates
+            "${PROTEIN_CUDA_INCLUDE_DIR}"
+            "${CUDAToolkit_ROOT}/include"
+            "$ENV{CUDAToolkit_ROOT}/include"
+            "$ENV{CUDA_HOME}/include"
+            "$ENV{CUDA_PATH}/include"
+            "$ENV{CONDA_PREFIX}/targets/x86_64-linux/include"
+            "${_torch_site}/nvidia/cuda_runtime/include"
+            /usr/local/cuda/include)
+        set(_probe_dir "${CMAKE_CURRENT_BINARY_DIR}/protein_cuda_graph_probe")
+        file(WRITE "${_probe_dir}/probe.cpp"
+            "#include <ATen/cuda/CUDAGraph.h>\n"
+            "void probe() { at::cuda::CUDAGraph graph; graph.replay(); }\n")
+        # 只编译不链接：探测的是头文件是否齐全
+        set(_saved_target_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+        set(_tried "")
+        foreach(_dir IN LISTS _candidates)
+            if(_dir STREQUAL "" OR _dir STREQUAL "/include" OR
+               NOT EXISTS "${_dir}/cuda_runtime_api.h")
+                continue()
+            endif()
+            get_filename_component(_dir "${_dir}" REALPATH)
+            if(_dir IN_LIST _tried)
+                continue()
+            endif()
+            list(APPEND _tried "${_dir}")
+            unset(_probe_ok CACHE)
+            unset(_probe_ok)
+            try_compile(_probe_ok "${_probe_dir}/build"
+                SOURCES "${_probe_dir}/probe.cpp"
+                CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${LIBTORCH_INCLUDE_DIR};${LIBTORCH_INCLUDE_DIR}/torch/csrc/api/include;${_dir}"
+                COMPILE_DEFINITIONS "-D_GLIBCXX_USE_CXX11_ABI=${LIBTORCH_CXX11_ABI}"
+                CXX_STANDARD 20
+                OUTPUT_VARIABLE _probe_log)
+            if(_probe_ok)
+                set(_protein_cuda_graph_dir "${_dir}")
+                break()
+            endif()
+            string(REGEX MATCH "fatal error: [^\n]*" _probe_error "${_probe_log}")
+            message(STATUS "client-protein-torch CUDA graph: ${_dir} "
+                "does not compile CUDAGraph.h (${_probe_error})")
+        endforeach()
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_saved_target_type}")
     endif()
-    # find_path 的结果会缓存，换成 CPU 版 libtorch 后仍要同时检查 CUDA 库
-    if(LIBTORCH_CUDA_LIBRARY AND LIBC10_CUDA_LIBRARY AND
-       PROTEIN_CUDA_RUNTIME_INCLUDE_DIR)
+    if(_protein_cuda_graph_dir)
         target_include_directories(client-protein-torch SYSTEM PRIVATE
-            ${PROTEIN_CUDA_RUNTIME_INCLUDE_DIR})
+            "${_protein_cuda_graph_dir}")
         target_compile_definitions(client-protein-torch PRIVATE
             PROTEIN_CUDA_GRAPH)
         message(STATUS "client-protein-torch CUDA graph: enabled "
-            "(CUDA runtime headers in ${PROTEIN_CUDA_RUNTIME_INCLUDE_DIR})")
+            "(CUDA runtime headers in ${_protein_cuda_graph_dir})")
     else()
         message(STATUS "client-protein-torch CUDA graph: disabled "
-            "(CPU-only libtorch or CUDA runtime headers not found)")
+            "(CPU-only libtorch or no usable CUDA runtime headers; "
+            "set CUDA_HOME or -DPROTEIN_CUDA_INCLUDE_DIR to a CUDA toolkit)")
     endif()
 endif()
 

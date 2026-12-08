@@ -17,6 +17,7 @@
 #ifdef PROTEIN_CUDA_GRAPH
 #include <ATen/cuda/CUDAGraph.h>
 #include <c10/cuda/CUDACachingAllocator.h>
+#include <c10/cuda/CUDAFunctions.h>
 #include <c10/cuda/CUDAStream.h>
 #endif
 
@@ -496,8 +497,50 @@ auto ProteinInferencer::GraphBody() -> void {
 }
 
 #ifdef PROTEIN_CUDA_GRAPH
+namespace {
+
+// 录制失败时补做 CUDAGraph 漏掉的清理。PyTorch 2.5 的 capture_end 在
+// cudaStreamEndCapture 报错时直接抛出，跳过了 endAllocateToPool，has_graph_
+// 与 has_graph_exec_ 也都还是 false，reset() 因而不释放私有内存池：池里的
+// 显存一直占着，allocator 还停留在“录制中”的状态，此后不再把缓存的显存还给
+// 驱动（包括显存不足时的重试）。has_graph_ 等是 protected 成员，借派生类读取
+class RecordingGraph final : public at::cuda::CUDAGraph {
+  public:
+    // 录制用自己申请的内存池，失败时据此清理
+    auto Begin(c10::DeviceIndex device_index) -> void {
+        capture_device = device_index;
+        capture_pool = at::cuda::graph_pool_handle();
+        began = true;
+        capture_begin(capture_pool);
+    }
+
+    // capture_begin 之后任一步失败时调用，之后再销毁对象
+    auto ReleaseFailedCapture() -> void {
+        if (!began) { return; }
+        namespace allocator = c10::cuda::CUDACachingAllocator;
+        // capture_end 已结束分配时这里会抛出，忽略即可
+        try {
+            allocator::endAllocateToPool(capture_device, capture_pool);
+        } catch (const std::exception &) {}
+        // 已有图时由 reset() 释放，这里再释放会重复递减引用计数
+        if (!has_graph_ && !has_graph_exec_) {
+            try {
+                allocator::releasePool(capture_device, capture_pool);
+            } catch (const std::exception &) {}
+        }
+        began = false;
+    }
+
+  private:
+    c10::DeviceIndex capture_device{0};
+    c10::cuda::MempoolId_t capture_pool{0, 0};
+    bool began{false};
+};
+
+} // namespace
+
 struct ProteinInferencer::GraphState {
-    at::cuda::CUDAGraph graph;
+    RecordingGraph graph;
     // 在当前 stream 上 replay
     auto Replay() -> void { graph.replay(); }
 };
@@ -531,7 +574,7 @@ auto ProteinInferencer::RecordGraph() -> bool {
         torch::cuda::synchronize(device.index());
         for (int warmup = 0; warmup < kGraphWarmup; ++warmup) { GraphBody(); }
         torch::cuda::synchronize(device.index());
-        state->graph.capture_begin();
+        state->graph.Begin(c10::cuda::current_device());
         try {
             GraphBody();
         } catch (...) {
@@ -549,6 +592,11 @@ auto ProteinInferencer::RecordGraph() -> bool {
     } catch (const std::exception &error) {
         std::string what = error.what();
         what = what.substr(0, what.find('\n'));
+        // 先补做清理、销毁图，再把池与预热留下的缓存还给驱动，逐次调用路径
+        // 才能用上这部分显存
+        state->graph.ReleaseFailedCapture();
+        state.reset();
+        c10::cuda::CUDACachingAllocator::emptyCache();
         DisableGraph("recording failed: " + what);
         return false;
     }
@@ -618,7 +666,16 @@ auto ProteinInferencer::RunGraph(const ModelInput &input, ModelOutput &output)
             overflow = true;
         }
         if (!overflow) { break; }
+        const auto begin = std::chrono::steady_clock::now();
         if (!RecordGraph()) { return false; }
+        std::int64_t cap_total = 0;
+        for (const auto &chunk : chunks) { cap_total += chunk.edge_cap; }
+        std::cout << "CUDA graph re-recorded: " << cap_total
+                  << " edges per step, "
+                  << std::chrono::duration<double>(
+                         std::chrono::steady_clock::now() - begin)
+                         .count()
+                  << " s" << std::endl;
     }
 
     const auto values = results_host.to(torch::kFloat64);

@@ -144,6 +144,8 @@ Python 原型，RTX 2050，fp32。21 类模型，22 原子合成片段，只取�
   占用仍需在目标体系上确认。
 - calculate 路径在当前 21 个模型上没有同步操作，录图成功；合作方更新模型后
   若出现同步操作，录图会失败，client 自动退回逐次调用并在 stderr 说明原因。
+  test/protein-infer/run.sh 在 CUDA 上检查各例确实录图成功、溢出后确实
+  重新录图，回退会使测试失败，不会被数值一致掩盖。
 
 ### 3.5 C++ 实现与实测
 
@@ -158,8 +160,14 @@ Python 原型，RTX 2050，fp32。21 类模型，22 原子合成片段，只取�
   录完释放预热留在缓存中的显存。
 - 溢出：某批截断内的边数超过上限时，client 输出一行提示，把该批上限扩大为
   新边数加余量，重新预热、录图，并重算本步。
-- 编译：CUDAGraph.h 需要 CUDA runtime 头文件，CMake 优先取 pip torch 配套的
-  nvidia/cuda_runtime/include，不链接 cudart；找不到时只编逐次调用路径。
+- 录图失败：PyTorch 2.5 的 capture_end 在 cudaStreamEndCapture 报错时直接
+  抛出，没有结束 allocator 的录制状态，也不释放图的私有内存池；allocator
+  因此一直处于“录制中”，不再把缓存的显存还给驱动。client 在回退前补做这两步
+  清理并清空缓存。
+- 编译：CUDAGraph.h 需要完整的 CUDA runtime 头文件，不链接 cudart。CMake 对
+  各候选目录实际编译一次 CUDAGraph.h，取第一个通过的（pip 的
+  nvidia-cuda-runtime 包缺 crt/ 下的头文件，单独用它通不过）；都不通过时只编
+  逐次调用路径。
 
 测试肽（test/protein-infer，17 残基，33 片段，18 类，截断内 7874 条边，上限
 合计 8669 条）每步耗时，取第 2–4 次请求的平均：
@@ -197,8 +205,10 @@ Python 原型，RTX 2050，fp32。21 类模型，22 原子合成片段，只取�
   最大误差 5.6e-4 kJ/mol/nm（最大力 2.4e3）。
 - test/protein-sp 单点：新旧 client 的 ModMLP 能量在 1e-10 Eh 内相同，
   力差 2e-16 Eh/Å。
-- 录图失败的回退：临时在录制区内加一次同步（.item()）使录图失败，client 在
-  stderr 给出原因后改走逐次调用，结果与参考相同。这一检查没有留在测试脚本中。
+- 录图失败的回退：临时在录制末尾加一次同步（.item()）使录图失败，client 在
+  stderr 给出原因后改走逐次调用，结果与参考相同。回退后的稳态显存与只走逐次
+  调用相差 40–60 MiB；补做清理之前多出约 450 MiB（fp32，batch 64）与
+  330 MiB（fp64，batch 1）。这一检查要改代码，没有留在测试脚本中。
 
 ## 4 方案 2：把权重合成一个网络
 

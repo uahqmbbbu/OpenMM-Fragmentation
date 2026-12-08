@@ -35,33 +35,76 @@ client_pid=""
 cleanup() { [ -n "$client_pid" ] && kill "$client_pid" 2>/dev/null || true; }
 trap cleanup EXIT
 
+# client 输出中应有（或不应有）的行
+expect_line() {
+    local want=$1 pattern=$2 what=$3
+    if grep -q -- "$pattern" "$OUT/client.log"; then
+        [ "$want" = yes ] && echo "[PASS] $what" && return 0
+    else
+        [ "$want" = no ] && echo "[PASS] $what" && return 0
+    fi
+    echo "[FAIL] $what"
+    return 1
+}
+
 # 启动 client 后运行驱动；驱动结束时关闭共享内存，client 随之退出。
-# 第 4 个参数是 client 的附加选项（可为空），其余参数交给驱动
+# 参数：标题、精度、batch、client 的附加选项（可为空）、对计算路径的要求，
+# 其余参数交给驱动。路径要求只在 CUDA 设备上检查（数值比较在逐次调用路径上
+# 也能通过，必须另外确认确实走了 CUDA Graph）：
+#   -         不检查
+#   graph     首次请求录图成功，且之后没有退回逐次调用
+#   overflow  同 graph，且边数溢出后重新录图成功
+# 函数在 || 右侧调用时 set -e 不生效，驱动与 client 的退出码逐个检查
 run_case() {
-    local title=$1 precision=$2 batch=$3 options=$4
-    shift 4
+    local title=$1 precision=$2 batch=$3 options=$4 expect=$5
+    shift 5
     echo "######## $title (precision $precision, batch $batch, $DEVICE${options:+, $options})"
     # shellcheck disable=SC2086 # options 按空白拆成多个参数
     "$CLIENT" -i "$OUT/input" -m "$MODEL_PREFIX" --device "$DEVICE" \
-        --precision "$precision" --batch "$batch" $options &
+        --precision "$precision" --batch "$batch" $options \
+        > "$OUT/client.log" 2>&1 &
     client_pid=$!
+    local driver_status=0 client_status=0 ok=0
     "$OUT/check_protein_infer" "$DATA/iprotein.xml" "$DATA/istate.xml" \
-        "$DATA/iprotein.res" "$SHM" "$@"
-    wait "$client_pid"
+        "$DATA/iprotein.res" "$SHM" "$@" || driver_status=$?
+    wait "$client_pid" || client_status=$?
     client_pid=""
+    echo "---- client output"
+    cat "$OUT/client.log"
+    echo "----"
+    if [ "$driver_status" -ne 0 ]; then
+        echo "[FAIL] driver exited with $driver_status"
+        ok=1
+    fi
+    if [ "$client_status" -ne 0 ]; then
+        echo "[FAIL] client exited with $client_status"
+        ok=1
+    fi
+    if [ "$expect" != - ] && [[ "$DEVICE" == cuda* ]]; then
+        expect_line yes "^CUDA graph recorded:" "CUDA graph recorded" || ok=1
+        expect_line no "CUDA graph disabled" \
+            "no fallback to one call per chunk" || ok=1
+        if [ "$expect" = overflow ]; then
+            expect_line yes "re-recording the CUDA graph" \
+                "edge count exceeded the cap" || ok=1
+            expect_line yes "^CUDA graph re-recorded:" \
+                "CUDA graph re-recorded" || ok=1
+        fi
+    fi
+    return "$ok"
 }
 
 # 参考结果用逐次调用路径（边只取截断内的原子对，调用模型自带的 forward）；
 # CUDA 设备上其余各例默认走 CUDA Graph 路径，与之比较即检查两条路径一致。
 # --squeeze 把构型压缩到边数超过首次定下的上限，检查溢出后重新录图并重算
 status=0
-run_case "reference, one call per fragment" fp64 1 --no-cuda-graph \
+run_case "reference, one call per fragment" fp64 1 --no-cuda-graph - \
     --write "$REF" --squeeze 0.9 || status=1
-run_case "default path, edge overflow" fp64 1 "" --compare "$REF" \
+run_case "default path, edge overflow" fp64 1 "" overflow --compare "$REF" \
     --squeeze 0.9 || status=1
-run_case "uneven batches + finite difference" fp64 5 "" --compare "$REF" \
-    --fd ACE,GLY,PRO,NME || status=1
-run_case "fp32 smoke test" fp32 64 "" || status=1
+run_case "uneven batches + finite difference" fp64 5 "" graph \
+    --compare "$REF" --fd ACE,GLY,PRO,NME || status=1
+run_case "fp32 smoke test" fp32 64 "" graph || status=1
 
 # client 出错（模型不存在）时驱动应立即收到 client 的错误信息，而不是等满超时
 echo "######## client error is reported to main"
