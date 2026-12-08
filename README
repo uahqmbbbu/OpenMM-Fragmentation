@@ -114,9 +114,12 @@ replay、拷出结果，省去逐个调用模型的 CPU 开销（测试肽 fp32 
 的构型实测截断内的边数，加 10% 余量；空位用截断外的原子对补齐，其贡献为 0。
 截断内的边数超过上限时，client 输出一行提示、扩大上限、重新录图并重算该步，
 结果不受影响。首次请求要预热并录图，比之后的每步多花数秒。--no-cuda-graph
-改为逐批调用模型（CPU 设备、编译时没找到 CUDA runtime 头文件或录图失败时
-也走这条路径），两条路径的能量与力只差舍入误差。
-推理检查见 test/protein-infer/run.sh（需设置 MODEL_PREFIX，可设 DEVICE）。
+改为逐批调用模型（CPU 设备、编译时没有可用的 CUDA runtime 头文件或录图失败
+时也走这条路径），两条路径的能量与力只差舍入误差。client 启动时输出的
+"inference path: ..." 说明走哪条路径；录图失败时 stderr 另有一行
+"CUDA graph disabled (原因)"。
+推理检查见 test/protein-infer/run.sh（需设置 MODEL_PREFIX，可设 DEVICE；
+DEVICE 为 cuda:N 时还检查确实录图成功、边数溢出后确实重新录图）。
 
 蛋白体系的 main 入口是 main-protein（Amber）与 main-protein-amoeba（AMOEBA），
 除分块方式外与下面的 main-nucleic、main-nucleic-amoeba 完全相同（长程项、
