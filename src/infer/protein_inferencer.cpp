@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 
@@ -15,6 +16,7 @@
 // CUDA Graph 需要 libtorch 的 CUDA 头文件（其中引用 CUDA runtime 的头文件），
 // CMake 找到它们时才定义 PROTEIN_CUDA_GRAPH；否则 CUDA 设备上也走逐次调用
 #ifdef PROTEIN_CUDA_GRAPH
+#include <ATen/cuda/CUDAGeneratorImpl.h>
 #include <ATen/cuda/CUDAGraph.h>
 #include <c10/cuda/CUDACachingAllocator.h>
 #include <c10/cuda/CUDAFunctions.h>
@@ -499,11 +501,36 @@ auto ProteinInferencer::GraphBody() -> void {
 #ifdef PROTEIN_CUDA_GRAPH
 namespace {
 
+// 错误信息的一行摘要：一般取首行；TorchScript 解释器的错误首行只是固定的
+// 提示，取其后第一行形如 "RuntimeError: ..." 的原因（末尾常是 CUDA 的
+// 调试提示，不能取末行）
+auto ErrorSummary(const std::string &what) -> std::string {
+    std::istringstream lines(what);
+    std::string first;
+    std::getline(lines, first);
+    if (!first.starts_with("The following operation failed in the TorchScript")) {
+        return first;
+    }
+    for (std::string line; std::getline(lines, line);) {
+        const auto colon = line.find(": ");
+        if (colon != std::string::npos && colon >= 5 &&
+            line.compare(colon - 5, 5, "Error") == 0 &&
+            line.find(' ') > colon) {
+            return line;
+        }
+    }
+    return first;
+}
+
 // 录制失败时补做 CUDAGraph 漏掉的清理。PyTorch 2.5 的 capture_end 在
-// cudaStreamEndCapture 报错时直接抛出，跳过了 endAllocateToPool，has_graph_
-// 与 has_graph_exec_ 也都还是 false，reset() 因而不释放私有内存池：池里的
-// 显存一直占着，allocator 还停留在“录制中”的状态，此后不再把缓存的显存还给
-// 驱动（包括显存不足时的重试）。has_graph_ 等是 protected 成员，借派生类读取
+// cudaStreamEndCapture 报错时直接抛出，跳过了其后的收尾：
+//   - endAllocateToPool：has_graph_ 与 has_graph_exec_ 也都还是 false，
+//     reset() 因而不释放私有内存池。池里的显存一直占着，allocator 还停留在
+//     “录制中”的状态，此后不再把缓存的显存还给驱动（包括显存不足时的重试）
+//   - 随机数生成器的 capture_epilogue：capture_begin 已把注册到本图的生成器
+//     （至少有默认的 CUDA 生成器）置为录制状态，不恢复的话之后在录制之外
+//     调用 torch.rand 等会报 "Offset increment outside graph capture"
+// has_graph_ 与已注册的生成器都是 protected 成员，借派生类读取
 class RecordingGraph final : public at::cuda::CUDAGraph {
   public:
     // 录制用自己申请的内存池，失败时据此清理
@@ -515,8 +542,13 @@ class RecordingGraph final : public at::cuda::CUDAGraph {
     }
 
     // capture_begin 之后任一步失败时调用，之后再销毁对象
-    auto ReleaseFailedCapture() -> void {
+    auto CleanUpFailedCapture() -> void {
         if (!began) { return; }
+        // capture_epilogue 只做这一件事；它不是导出符号，直接改公开的成员。
+        // 已经执行过 epilogue 时再置一次 false 也无妨
+        for (const auto &entry : captured_generator_states_) {
+            entry.first->capturing_ = false;
+        }
         namespace allocator = c10::cuda::CUDACachingAllocator;
         // capture_end 已结束分配时这里会抛出，忽略即可
         try {
@@ -590,11 +622,10 @@ auto ProteinInferencer::RecordGraph() -> bool {
         // 驱动（旧图的池在 graph.reset() 时已释放）
         c10::cuda::CUDACachingAllocator::emptyCache();
     } catch (const std::exception &error) {
-        std::string what = error.what();
-        what = what.substr(0, what.find('\n'));
+        const std::string what = ErrorSummary(error.what());
         // 先补做清理、销毁图，再把池与预热留下的缓存还给驱动，逐次调用路径
         // 才能用上这部分显存
-        state->graph.ReleaseFailedCapture();
+        state->graph.CleanUpFailedCapture();
         state.reset();
         c10::cuda::CUDACachingAllocator::emptyCache();
         DisableGraph("recording failed: " + what);

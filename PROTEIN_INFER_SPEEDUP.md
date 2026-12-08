@@ -161,13 +161,17 @@ Python 原型，RTX 2050，fp32。21 类模型，22 原子合成片段，只取�
 - 溢出：某批截断内的边数超过上限时，client 输出一行提示，把该批上限扩大为
   新边数加余量，重新预热、录图，并重算本步。
 - 录图失败：PyTorch 2.5 的 capture_end 在 cudaStreamEndCapture 报错时直接
-  抛出，没有结束 allocator 的录制状态，也不释放图的私有内存池；allocator
-  因此一直处于“录制中”，不再把缓存的显存还给驱动。client 在回退前补做这两步
-  清理并清空缓存。
+  抛出，跳过了三项收尾：
+  - 结束 allocator 的录制状态，allocator 因此一直处于“录制中”，不再把缓存的
+    显存还给驱动；
+  - 释放图的私有内存池；
+  - 恢复注册到本图的随机数生成器（至少有默认的 CUDA 生成器）的录制标志，
+    否则之后在录制之外调用 torch.rand 等会报错。
+  client 在回退前补做这三项并清空缓存。
 - 编译：CUDAGraph.h 需要完整的 CUDA runtime 头文件，不链接 cudart。CMake 对
-  各候选目录实际编译一次 CUDAGraph.h，取第一个通过的（pip 的
-  nvidia-cuda-runtime 包缺 crt/ 下的头文件，单独用它通不过）；都不通过时只编
-  逐次调用路径。
+  各候选目录（含 CMAKE_INCLUDE_PATH、CMAKE_PREFIX_PATH 中的每一项）实际编译一次
+  CUDAGraph.h，取第一个通过的（pip 的 nvidia-cuda-runtime 包缺 crt/ 下的
+  头文件，单独用它通不过）；都不通过时只编逐次调用路径。
 
 测试肽（test/protein-infer，17 残基，33 片段，18 类，截断内 7874 条边，上限
 合计 8669 条）每步耗时，取第 2–4 次请求的平均：
@@ -209,6 +213,11 @@ Python 原型，RTX 2050，fp32。21 类模型，22 原子合成片段，只取�
   stderr 给出原因后改走逐次调用，结果与参考相同。回退后的稳态显存与只走逐次
   调用相差 40–60 MiB；补做清理之前多出约 450 MiB（fp32，batch 64）与
   330 MiB（fp64，batch 1）。这一检查要改代码，没有留在测试脚本中。
+- 用到 CUDA 随机数的模型：把各模型包一层，calculate 中调用 torch.rand 并
+  .item() 一次，使录图失败。补做生成器清理之前，回退后的第一次 forward 就
+  报 "Offset increment outside graph capture encountered unexpectedly"；之后
+  回退正常，结果与参考相同（含压缩构型的重算）。这一检查要临时的模型，同样
+  没有留在测试脚本中。
 
 ## 4 方案 2：把权重合成一个网络
 

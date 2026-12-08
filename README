@@ -25,13 +25,15 @@ BUILD_JOBS=2 ./compile.sh symmetrix 提高并发。
 CUDAToolkit_ROOT=/path/to/cuda ./compile.sh main
 
 client-protein-torch 的 CUDA Graph 路径要用完整的 CUDA runtime 头文件（不链接
-cudart）。configure 时依次尝试 -DPROTEIN_CUDA_INCLUDE_DIR、CUDAToolkit_ROOT、
-CUDA_HOME、CUDA_PATH、conda 环境的 targets/x86_64-linux/include、pip torch 配套
-的 nvidia/cuda_runtime/include 与 /usr/local/cuda/include，对每个目录实际编译
-一次 ATen/cuda/CUDAGraph.h，取第一个通过的（pip 的 nvidia-cuda-runtime 包缺
-crt/host_defines.h，单独用它通不过）。都不通过时只编逐次调用路径。configure
-输出 "client-protein-torch CUDA graph: enabled/disabled"；disabled 时设
-CUDA_HOME 指向 CUDA toolkit（或 module load cuda）后重新编译。
+cudart）。configure 时依次尝试 -DPROTEIN_CUDA_INCLUDE_DIR、CMAKE_INCLUDE_PATH
+的各项、CMAKE_PREFIX_PATH 各项下的 include（CMake 变量与环境变量均可）、系统
+目录、CUDAToolkit_ROOT、CUDA_HOME、CUDA_PATH、conda 环境的
+targets/x86_64-linux/include、pip torch 配套的 nvidia/cuda_runtime/include 与
+/usr/local/cuda/include，对每个目录实际编译一次 ATen/cuda/CUDAGraph.h，取第一个
+通过的（pip 的 nvidia-cuda-runtime 包缺 crt/host_defines.h，单独用它通不过）。
+都不通过时只编逐次调用路径。configure 输出 "client-protein-torch CUDA graph:
+enabled/disabled"；disabled 时设 CUDA_HOME 指向 CUDA toolkit（或 module load
+cuda）后重新编译。
 
 将 full/solute 平台参数改为 -p CUDA Reference，并用 --cuda 0 -1 指定设备即可。
 自定义 CUDA Kernel 只在一张卡上运行：所在的 full Context 不能跨多张 GPU；

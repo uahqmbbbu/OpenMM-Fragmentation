@@ -321,14 +321,31 @@ if(BUILD_TORCH_CLIENT)
     # 只看 cuda_runtime_api.h 是否存在不够：pip 的 nvidia-cuda-runtime 包缺
     # crt/host_defines.h 等依赖。因此对每个候选目录实际编译一次包含
     # CUDAGraph.h 的探测源码，取第一个通过的；都不通过或 libtorch 不带 CUDA
-    # 时只编逐次调用路径。可用 -DPROTEIN_CUDA_INCLUDE_DIR=... 指定首选目录
+    # 时只编逐次调用路径。可用 -DPROTEIN_CUDA_INCLUDE_DIR=... 指定首选目录；
+    # 其次是 CMAKE_INCLUDE_PATH 的各项、CMAKE_PREFIX_PATH 各项下的 include
+    # （CMake 变量与同名环境变量）以及标准搜索在系统目录中找到的目录，再依次
+    # 是各 CUDA 环境变量与常见位置。这些路径逐项列出、逐项探测：find_path 只
+    # 返回第一个含 cuda_runtime_api.h 的目录，若它恰好不完整（如 pip 的头文件
+    # 排在完整 Toolkit 前面），后面的目录就没有机会
     set(PROTEIN_CUDA_INCLUDE_DIR "" CACHE PATH
         "CUDA runtime headers for the client-protein-torch CUDA graph path")
     set(_protein_cuda_graph_dir "")
     if(LIBTORCH_CUDA_LIBRARY AND LIBC10_CUDA_LIBRARY)
         get_filename_component(_torch_site "${LIBTORCH_ROOT}" DIRECTORY)
+        file(TO_CMAKE_PATH "$ENV{CMAKE_INCLUDE_PATH}" _env_include_path)
+        file(TO_CMAKE_PATH "$ENV{CMAKE_PREFIX_PATH}" _env_prefix_path)
+        set(_search_dirs ${CMAKE_INCLUDE_PATH} ${_env_include_path})
+        foreach(_prefix IN LISTS CMAKE_PREFIX_PATH _env_prefix_path)
+            list(APPEND _search_dirs "${_prefix}/include")
+        endforeach()
+        # 每次 configure 重新搜索，不沿用上次缓存的结果；上面已列出的路径之外，
+        # 它只补上系统目录中的命中
+        unset(PROTEIN_CUDA_SEARCHED_INCLUDE_DIR CACHE)
+        find_path(PROTEIN_CUDA_SEARCHED_INCLUDE_DIR cuda_runtime_api.h)
         set(_candidates
             "${PROTEIN_CUDA_INCLUDE_DIR}"
+            ${_search_dirs}
+            "${PROTEIN_CUDA_SEARCHED_INCLUDE_DIR}"
             "${CUDAToolkit_ROOT}/include"
             "$ENV{CUDAToolkit_ROOT}/include"
             "$ENV{CUDA_HOME}/include"
@@ -346,6 +363,7 @@ if(BUILD_TORCH_CLIENT)
         set(_tried "")
         foreach(_dir IN LISTS _candidates)
             if(_dir STREQUAL "" OR _dir STREQUAL "/include" OR
+               _dir MATCHES "-NOTFOUND$" OR
                NOT EXISTS "${_dir}/cuda_runtime_api.h")
                 continue()
             endif()
