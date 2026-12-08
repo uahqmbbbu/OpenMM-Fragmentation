@@ -61,7 +61,7 @@ auto UploadParameters(OpenMM::CudaContext &cu,
 }
 
 auto UploadPairs(OpenMM::CudaContext &cu, const Modify::amoeba::Setup &setup,
-                 OpenMM::CudaArray &pair_indices, OpenMM::CudaArray &pair_vdw)
+                 OpenMM::CudaArray &pair_indices, OpenMM::CudaArray &pair_params)
     -> void {
     const std::size_t num_pairs = setup.pairs.size();
     const std::size_t allocation = std::max<std::size_t>(num_pairs, 1);
@@ -69,18 +69,19 @@ auto UploadPairs(OpenMM::CudaContext &cu, const Modify::amoeba::Setup &setup,
         cu.getUseDoublePrecision() ? sizeof(double) : sizeof(float);
 
     std::vector<int> indices(2 * allocation, 0);
-    std::vector<double> vdw(2 * allocation, 0.0);
+    std::vector<double> params(3 * allocation, 0.0);
     for (std::size_t k = 0; k < num_pairs; ++k) {
         const auto &pair = setup.pairs[k];
         indices[2 * k] = pair.i;
         indices[2 * k + 1] = pair.j;
-        vdw[2 * k] = pair.sigma;
-        vdw[2 * k + 1] = pair.epsilon;
+        params[3 * k] = pair.sigma;
+        params[3 * k + 1] = pair.epsilon;
+        params[3 * k + 2] = pair.mscale;
     }
     pair_indices.initialize<int>(cu, indices.size(), "modAmoebaPairIndices");
-    pair_vdw.initialize(cu, vdw.size(), real_size, "modAmoebaPairVdw");
+    pair_params.initialize(cu, params.size(), real_size, "modAmoebaPairParams");
     pair_indices.upload(indices);
-    pair_vdw.upload(vdw, true);
+    pair_params.upload(params, true);
 }
 
 // 溶质全部 N(N-1)/2 个原子对（i < j），供 mutual SCF 的偶极场与诱导–诱导力
@@ -122,7 +123,7 @@ auto Modify::CudaModAmoebaKernel::initialize(const OpenMM::System &system,
     solute.initialize(*cu, N);
     UploadParameters(*cu, setup, site_axes, local_multipoles, site_damping,
                      site_polarity, vdw_parent, vdw_reduction);
-    UploadPairs(*cu, setup, pair_indices, pair_vdw);
+    UploadPairs(*cu, setup, pair_indices, pair_params);
 
     const int real_size =
         cu->getUseDoublePrecision() ? sizeof(double) : sizeof(float);

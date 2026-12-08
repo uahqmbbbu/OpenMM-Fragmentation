@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 // 新版 OpenMM 的 AmoebaVdwForce::getParticleParameters 末尾多了 scaleFactor
@@ -72,6 +73,64 @@ auto LoadVdwPotential(const OpenMM::AmoebaVdwForce &vdw)
             "ModAmoeba: unsupported vdW potential function");
     }
 }
+
+// 溶质 AMOEBA 的共价关系，用于检查 S 中的原子对并确定其 mscale。
+// OpenMM 的缩放：m scale 对 1-2/1-3/1-4/1-5 为 0/0/0.4/0.8；p scale 对 1-2、
+// 1-3 为 0，对 1-4 为 1（同一极化组内 0.5），对 1-5 为 1；d scale 只对同一
+// 极化组（PolarizationCovalent11）为 0；u scale 恒为 1。ComputeMultipolePair
+// 只支持缩放永久–永久项，因此 S 中只允许出现 1-5（mscale = MSCALE_15）与
+// 极化组 1-2/1-3/1-4 的原子对（各 scale 均为 1）
+class CovalentLookup {
+  public:
+    CovalentLookup(const OpenMM::AmoebaMultipoleForce &multipole, int N)
+        : covalent_(N) {
+        using M = OpenMM::AmoebaMultipoleForce;
+        constexpr M::CovalentType kChecked[] = {
+            M::Covalent12, M::Covalent13, M::Covalent14, M::Covalent15,
+            M::PolarizationCovalent11};
+        std::vector<int> atoms;
+        for (int i = 0; i < N; ++i) {
+            for (const auto type : kChecked) {
+                multipole.getCovalentMap(i, type, atoms);
+                for (const int j : atoms) { covalent_[i].push_back({j, type}); }
+            }
+        }
+    }
+
+    // 原子对 (i, j) 的 mscale；不允许出现在 S 中的原子对报错
+    [[nodiscard]] auto MScale(int i, int j) const -> double {
+        using M = OpenMM::AmoebaMultipoleForce;
+        double mscale = 1.0;
+        for (const auto &[atom, type] : covalent_[i]) {
+            if (atom != j) { continue; }
+            switch (type) {
+            case M::Covalent15:
+                mscale = Modify::amoeba::MSCALE_15;
+                break;
+            case M::PolarizationCovalent11:
+                Reject(i, j, "in the same polarization group");
+                break;
+            default:
+                Reject(i, j, "a 1-2, 1-3 or 1-4 covalent pair");
+            }
+        }
+        return mscale;
+    }
+
+  private:
+    [[noreturn]] static auto Reject(int i, int j, const char *what) -> void {
+        throw OpenMM::OpenMMException(
+            "ModAmoeba: nonbonded pair (" + std::to_string(i) + ", " +
+            std::to_string(j) + ") is " + what +
+            " in the solute Context; such pairs must stay inside a fragment");
+    }
+
+    struct Entry {
+        int atom;
+        OpenMM::AmoebaMultipoleForce::CovalentType type;
+    };
+    std::vector<std::vector<Entry>> covalent_;
+};
 
 auto ExtractParameters(Modify::amoeba::Setup &setup,
                        const OpenMM::System &solute_system,
@@ -140,6 +199,7 @@ auto ExtractParameters(Modify::amoeba::Setup &setup,
         throw OpenMM::OpenMMException(
             "ModAmoeba: nonbonded pair lists differ in length");
     }
+    const CovalentLookup covalent(*multipole, N);
     auto &pairs = setup.pairs;
     pairs.resize(nb_i.size());
     for (std::size_t k = 0; k < nb_i.size(); ++k) {
@@ -152,7 +212,8 @@ auto ExtractParameters(Modify::amoeba::Setup &setup,
         pairs[k] = {.i = i,
                     .j = j,
                     .sigma = sigma_matrix[vdw_type[i]][vdw_type[j]],
-                    .epsilon = epsilon_matrix[vdw_type[i]][vdw_type[j]]};
+                    .epsilon = epsilon_matrix[vdw_type[i]][vdw_type[j]],
+                    .mscale = covalent.MScale(i, j)};
     }
 }
 } // namespace

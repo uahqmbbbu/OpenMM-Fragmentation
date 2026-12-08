@@ -46,12 +46,19 @@ enum class VdwPotential : std::uint8_t {
     LennardJones, // E = 4ε ((σ/r)^12 - (σ/r)^6)
 };
 
-// 非键对及其组合后的 vdW 参数
+// AMOEBA 对 1-5 原子对的永久–永久静电缩放（OpenMM 固定取值，不可设置）
+constexpr double MSCALE_15 = 0.8;
+
+// 非键对及其组合后的 vdW 参数。mscale 为永久–永久静电的缩放：S 中的原子对
+// 一般不在溶质的共价关系表里（取 1），但相邻片段的连接处可能出现 1-5 原子对
+// （如 X-PRO 的 X 与 PRO 的 CD），溶质 Context 对其取 MSCALE_15，E_LR 须一致
+// 才能与 -E_sol 对消。p/d/u scale 对 S 中允许出现的原子对都为 1
 struct Pair {
     int i{-1};
     int j{-1};
     double sigma{0.0};
     double epsilon{0.0};
+    double mscale{1.0};
 };
 
 template <typename ForceType>

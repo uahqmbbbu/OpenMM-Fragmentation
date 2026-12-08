@@ -191,7 +191,8 @@ auto Modify::ReferenceModAmoebaKernel::computeInteractions() -> void {
         const int j = pair.j;
 
         const auto multipole =
-            amoeba::ComputeMultipolePair(lab_multipoles[i], lab_multipoles[j]);
+            amoeba::ComputeMultipolePair(lab_multipoles[i], lab_multipoles[j],
+                                         pair.mscale);
         energy += multipole.energy;
         forces[i] += multipole.force_i;
         forces[j] += multipole.force_j;

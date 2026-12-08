@@ -587,7 +587,7 @@ __device__ real amoebaComputeMultipolePair(
         avec3 positionI, avec3 positionJ,
         const real *labI, const real *labJ,
         const real *uindI, const real *uindJ,
-        real tholeI, real tholeJ, real dampingI, real dampingJ,
+        real tholeI, real tholeJ, real dampingI, real dampingJ, real mScale,
         avec3 &force_i, avec3 &torque_i, avec3 &torque_j,
         avec3 &field_i, avec3 &field_j) {
     const real sqrtThree = AMOEBA_SQRT_THREE;
@@ -707,17 +707,17 @@ __device__ real amoebaComputeMultipolePair(
     const real dthole_q1 = 1 - expau3 * (1 + au3 + (real) 0.75 * a2u6);
 
     real ePermCoef, dPermCoef, eUIndCoef, dUIndCoef, eUInpCoef, dUInpCoef;
-    ePermCoef = rInvVec[1];
-    dPermCoef = -(real) 0.5 * rInvVec[2];
+    ePermCoef = mScale * rInvVec[1];
+    dPermCoef = -(real) 0.5 * mScale * rInvVec[2];
     Vij[0] = ePermCoef * qiQJ[0];
     Vji[0] = ePermCoef * qiQI[0];
     VijR[0] = dPermCoef * qiQJ[0];
     VjiR[0] = dPermCoef * qiQI[0];
 
-    ePermCoef = rInvVec[2];
+    ePermCoef = mScale * rInvVec[2];
     eUIndCoef = rInvVec[2] * thole_c;
     eUInpCoef = rInvVec[2] * thole_c;
-    dPermCoef = -rInvVec[3];
+    dPermCoef = -mScale * rInvVec[3];
     dUIndCoef = -2 * rInvVec[3] * dthole_c;
     dUInpCoef = -2 * rInvVec[3] * dthole_c;
     Vij[0] += -(ePermCoef * qiQJ[1] + eUIndCoef * qiUindJ[0] +
@@ -737,10 +737,10 @@ __device__ real amoebaComputeMultipolePair(
     Vijp[0] = eUInpCoef * qiQJ[0];
     Vijd[0] = eUIndCoef * qiQJ[0];
 
-    ePermCoef = -2 * rInvVec[3];
+    ePermCoef = -2 * mScale * rInvVec[3];
     eUIndCoef = -2 * rInvVec[3] * thole_d0;
     eUInpCoef = -2 * rInvVec[3] * thole_d0;
-    dPermCoef = 3 * rInvVec[4];
+    dPermCoef = 3 * mScale * rInvVec[4];
     dUIndCoef = 6 * rInvVec[4] * dthole_d0;
     dUInpCoef = 6 * rInvVec[4] * dthole_d0;
     Vij[1] +=
@@ -756,10 +756,10 @@ __device__ real amoebaComputeMultipolePair(
     Vjip[0] += eUInpCoef * qiQI[1];
     Vjid[0] += eUIndCoef * qiQI[1];
 
-    ePermCoef = rInvVec[3];
+    ePermCoef = mScale * rInvVec[3];
     eUIndCoef = rInvVec[3] * thole_d1;
     eUInpCoef = rInvVec[3] * thole_d1;
-    dPermCoef = -(real) 1.5 * rInvVec[4];
+    dPermCoef = -(real) 1.5 * mScale * rInvVec[4];
     dUIndCoef = -3 * rInvVec[4] * dthole_d1;
     dUInpCoef = -3 * rInvVec[4] * dthole_d1;
     Vij[2] =
@@ -787,8 +787,8 @@ __device__ real amoebaComputeMultipolePair(
     Vjip[2] = eUInpCoef * qiQI[3];
     Vjid[2] = eUIndCoef * qiQI[3];
 
-    ePermCoef = rInvVec[3];
-    dPermCoef = -(real) 1.5 * rInvVec[4];
+    ePermCoef = mScale * rInvVec[3];
+    dPermCoef = -(real) 1.5 * mScale * rInvVec[4];
     Vij[0] += ePermCoef * qiQJ[4];
     Vji[4] = ePermCoef * qiQI[0];
     VijR[0] += dPermCoef * qiQJ[4];
@@ -798,10 +798,10 @@ __device__ real amoebaComputeMultipolePair(
     VijR[4] = dPermCoef * qiQJ[0];
     VjiR[0] += dPermCoef * qiQI[4];
 
-    ePermCoef = rInvVec[4] * 3;
+    ePermCoef = mScale * rInvVec[4] * 3;
     eUIndCoef = rInvVec[4] * 3 * thole_q0;
     eUInpCoef = rInvVec[4] * 3 * thole_q0;
-    dPermCoef = -6 * rInvVec[5];
+    dPermCoef = -6 * mScale * rInvVec[5];
     dUIndCoef = -12 * rInvVec[5] * dthole_q0;
     dUInpCoef = -12 * rInvVec[5] * dthole_q0;
     Vij[1] += ePermCoef * qiQJ[4];
@@ -821,10 +821,10 @@ __device__ real amoebaComputeMultipolePair(
     Vjip[0] += -(eUInpCoef * qiQI[4]);
     Vjid[0] += -(eUIndCoef * qiQI[4]);
 
-    ePermCoef = -sqrtThree * rInvVec[4];
+    ePermCoef = -sqrtThree * mScale * rInvVec[4];
     eUIndCoef = -sqrtThree * rInvVec[4] * thole_q1;
     eUInpCoef = -sqrtThree * rInvVec[4] * thole_q1;
-    dPermCoef = 2 * sqrtThree * rInvVec[5];
+    dPermCoef = 2 * sqrtThree * mScale * rInvVec[5];
     dUIndCoef = 4 * sqrtThree * rInvVec[5] * dthole_q1;
     dUInpCoef = 4 * sqrtThree * rInvVec[5] * dthole_q1;
     Vij[2] += ePermCoef * qiQJ[5];
@@ -860,14 +860,14 @@ __device__ real amoebaComputeMultipolePair(
     Vjip[2] += -(eUInpCoef * qiQI[6]);
     Vjid[2] += -(eUIndCoef * qiQI[6]);
 
-    ePermCoef = 6 * rInvVec[5];
-    dPermCoef = -15 * rInvVec[6];
+    ePermCoef = 6 * mScale * rInvVec[5];
+    dPermCoef = -15 * mScale * rInvVec[6];
     Vij[4] += ePermCoef * qiQJ[4];
     Vji[4] += ePermCoef * qiQI[4];
     VijR[4] += dPermCoef * qiQJ[4];
     VjiR[4] += dPermCoef * qiQI[4];
-    ePermCoef = -4 * rInvVec[5];
-    dPermCoef = 10 * rInvVec[6];
+    ePermCoef = -4 * mScale * rInvVec[5];
+    dPermCoef = 10 * mScale * rInvVec[6];
     Vij[5] += ePermCoef * qiQJ[5];
     Vji[5] += ePermCoef * qiQI[5];
     VijR[5] += dPermCoef * qiQJ[5];
@@ -876,8 +876,8 @@ __device__ real amoebaComputeMultipolePair(
     Vji[6] += ePermCoef * qiQI[6];
     VijR[6] += dPermCoef * qiQJ[6];
     VjiR[6] += dPermCoef * qiQI[6];
-    ePermCoef = rInvVec[5];
-    dPermCoef = -(real) 2.5 * rInvVec[6];
+    ePermCoef = mScale * rInvVec[5];
+    dPermCoef = -(real) 2.5 * mScale * rInvVec[6];
     Vij[7] = ePermCoef * qiQJ[7];
     Vji[7] = ePermCoef * qiQI[7];
     VijR[7] = dPermCoef * qiQJ[7];
@@ -992,7 +992,7 @@ extern "C" __global__ void modAmoebaPermanentField(
             labMultipoles + AMOEBA_MULTIPOLE_SIZE*j,
             inducedDipoles + 3*i, inducedDipoles + 3*j,
             siteDamping[2*i], siteDamping[2*j],
-            siteDamping[2*i+1], siteDamping[2*j+1],
+            siteDamping[2*i+1], siteDamping[2*j+1], (real) 1,
             force_i, torque_i, torque_j, field_i, field_j);
         amoebaAddField(fieldBuffers, i, numAtoms, field_i);
         amoebaAddField(fieldBuffers, j, numAtoms, field_j);
@@ -1208,7 +1208,7 @@ extern "C" __global__ void modAmoebaPairs(
         const real* __restrict__ vdwReduction,
         const int* __restrict__ atomMap,
         const int2* __restrict__ pairIndices,
-        const real* __restrict__ pairVdw,
+        const real* __restrict__ pairParams,
         int numPairs, int numAtoms, int paddedNumAtoms,
         int includeForces, int includeEnergy) {
     const int threadIndex = blockIdx.x * blockDim.x + threadIdx.x;
@@ -1226,13 +1226,13 @@ extern "C" __global__ void modAmoebaPairs(
             labMultipoles + AMOEBA_MULTIPOLE_SIZE*j,
             inducedDipoles + 3*i, inducedDipoles + 3*j,
             siteDamping[2*i], siteDamping[2*j],
-            siteDamping[2*i+1], siteDamping[2*j+1],
+            siteDamping[2*i+1], siteDamping[2*j+1], pairParams[3*index+2],
             force_i, torque_i, torque_j, field_i, field_j);
 
         avec3 vdw_force_i;
         const real vdwEnergy = amoebaComputeVdw(
             av(vdwPositions[i]) - av(vdwPositions[j]),
-            pairVdw[2*index+1], pairVdw[2*index], vdw_force_i);
+            pairParams[3*index+1], pairParams[3*index], vdw_force_i);
 
         if (includeForces) {
             amoebaAddForce(forceBuffers, atomMap[i], paddedNumAtoms, force_i);

@@ -20,14 +20,18 @@
 //   1. 两粒子 NoAxisType：检查 multipole pair 公式本身
 //   2. 6 粒子覆盖全部坐标轴类型（含 vdW 缩减位点），及其镜像构型（ZThenX 手性）
 //   3. 跨越盒边界的周期 full System（溶质 Context 为 NoCutoff）
-//   4. full 与溶质均为 direct 极化（路线 2′）；SCF 不收敛、极化泛函非正定与
+//   4. full 与溶质均为 direct 极化（路线 2′）；S 含 1-5 与极化组 1-2/1-3/1-4
+//      原子对（1-5 的永久–永久静电按 0.8 缩放）；SCF 不收敛、极化泛函非正定与
 //      出现 NaN 时求值报错；初始化校验（映射、PME、
-//      Extrapolated 极化、周期 vdW 与其他周期 Force）
+//      Extrapolated 极化、周期 vdW 与其他周期 Force，S 中出现 1-4 或同一极化组
+//      的原子对）
 //      另有 6 粒子分成三个片段、S 只含片段间原子对的 masked 用例
 //   5. run01 的 252 个溶质原子：multipole only / vdW only，vdW 另覆盖
 //      LennardJones 势函数（ModAmoeba 从 AmoebaVdwForce 读出）；另有真实
 //      片段间原子对 S（NucleicFragment）的多极 + mutual 极化 + vdW：未屏蔽时
 //      只对照 CUDA 与 Reference，masked 时严格对消并与原生 AMOEBA 对照
+//   6. 蛋白测试肽（AMOEBA）：真实片段间原子对 S 含 X-PRO 的 1-5 原子对，保留
+//      溶质共价关系表后 masked 对照
 // 每个用例先在 Reference 上检查，再在 CUDA（double，mixed 仅作参考）上与
 // Reference 平台的 E_LR 对照：OpenMM 原生 CUDA AMOEBA 与原生 Reference 自身
 // 就相差 ~1e-7（相对），不适合作 CUDA 的基准，其差异只作为 dE_native 输出。
@@ -42,6 +46,7 @@
 //   - ZOnly 且无 x 轴原子时 OpenMM Reference 自身越界读取，该用例仅作参考。
 //
 // 编译运行见同目录 run.sh。
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -68,6 +73,7 @@
 
 #include "ModAmoeba.h"
 #include "fragment/nucleic.h"
+#include "fragment/protein.h"
 #include "platforms/cuda/CudaModifyLoader.h"
 
 extern "C" void registerReferenceModifyKernelFactories();
@@ -116,8 +122,9 @@ auto Vdw(System &s) -> AmoebaVdwForce & {
     throw OpenMMException("no vdw");
 }
 
-// 只保留 AMOEBA multipole/vdW，NoCutoff，清空所有排除
-void Sanitize(System &s, bool zero_vdw) {
+// 只保留 AMOEBA multipole/vdW，NoCutoff，清空所有排除（keep_covalent 时保留
+// 多极的共价关系表）
+void Sanitize(System &s, bool zero_vdw, bool keep_covalent = false) {
     for (int i = s.getNumForces() - 1; i >= 0; --i) {
         auto &f = s.getForce(i);
         if (!dynamic_cast<AmoebaMultipoleForce *>(&f) &&
@@ -130,7 +137,7 @@ void Sanitize(System &s, bool zero_vdw) {
     mp.setPolarizationType(AmoebaMultipoleForce::Mutual);
     mp.setMutualInducedTargetEpsilon(1e-12);
     mp.setMutualInducedMaxIterations(500);
-    for (int i = 0; i < mp.getNumMultipoles(); ++i)
+    for (int i = 0; i < mp.getNumMultipoles() && !keep_covalent; ++i)
         for (int t = 0; t < AmoebaMultipoleForce::CovalentEnd; ++t)
             mp.setCovalentMap(i, AmoebaMultipoleForce::CovalentType(t), {});
     auto &vdw = Vdw(s);
@@ -453,7 +460,9 @@ auto ExpectEvaluationRejected(
 // dScale = 0（无永久–永久作用、不贡献永久场），uScale 恒为 1（mutual 极化的
 // 偶极耦合照常计入）。于是原生能量 = E_pp,S - G_S·A_full^-1·G_S / 2 + S 上的
 // vdW（mask_vdw 时把补集加入 vdW 排除；setParticleExclusions 是追加，只传入
-// 尚未排除的原子）。须在 Sanitize 之后调用
+// 尚未排除的原子）。原有的共价关系只保留 S 中的原子对（Sanitize 清空关系表
+// 时没有原有关系），补集的原子对只按 Covalent12 与 PolarizationCovalent11
+// 缩放。须在 Sanitize 之后调用
 void MaskComplement(System &s, const std::function<bool(int, int)> &keep,
                     bool mask_vdw) {
     const int n = s.getNumParticles();
@@ -466,9 +475,17 @@ void MaskComplement(System &s, const std::function<bool(int, int)> &keep,
             }
     auto &mp = Multipole(s);
     for (int i = 0; i < n; ++i) {
-        mp.setCovalentMap(i, AmoebaMultipoleForce::Covalent12, intra[i]);
-        mp.setCovalentMap(i, AmoebaMultipoleForce::PolarizationCovalent11,
-                          intra[i]);
+        for (int t = 0; t < AmoebaMultipoleForce::CovalentEnd; ++t) {
+            const auto type = AmoebaMultipoleForce::CovalentType(t);
+            std::vector<int> atoms, kept;
+            mp.getCovalentMap(i, type, atoms);
+            for (const int j : atoms)
+                if (keep(i, j)) kept.push_back(j);
+            if (type == AmoebaMultipoleForce::Covalent12 ||
+                type == AmoebaMultipoleForce::PolarizationCovalent11)
+                kept.insert(kept.end(), intra[i].begin(), intra[i].end());
+            mp.setCovalentMap(i, type, kept);
+        }
     }
     if (!mask_vdw) return;
     auto &vdw = Vdw(s);
@@ -554,6 +571,7 @@ auto main(int argc, char **argv) -> int {
         std::printf("CUDA platform unavailable: Reference only\n");
     }
     const std::string run01 = argc > 1 ? argv[1] : "";
+    const std::string protein_dir = argc > 2 ? argv[2] : "";
     int failed = 0;
 
     // 1. 两粒子 NoAxisType
@@ -658,6 +676,38 @@ auto main(int argc, char **argv) -> int {
                 AmoebaMultipoleForce::Direct);
             failed += Compare("frames (3 frag direct)", Xml(*masked), pos,
                               1e-8, inter);
+        }
+
+        // S 含溶质共价关系表中的 1-5 原子对（相邻片段连接处，如 X-PRO）与
+        // 极化组 1-2/1-3/1-4 原子对：前者永久–永久静电按 0.8 缩放，后者各
+        // scale 均为 1。S 取全部原子对，溶质与原生 AMOEBA 使用同一张关系表，
+        // 应严格对消并与原生一致
+        {
+            std::unique_ptr<System> covalent(BuildSmall({
+                {M::ZThenX, 1, 2, 3},
+                {M::Bisector, 0, 2, -1},
+                {M::ZBisect, 0, 3, 4},
+                {M::ThreeFold, 0, 1, 4},
+                {M::ZOnly, 2, 0, -1},
+                {M::NoAxisType, -1, -1, -1},
+            }));
+            Sanitize(*covalent, false);
+            auto &mp = Multipole(*covalent);
+            const auto relate = [&mp](M::CovalentType type,
+                                      const std::vector<std::pair<int, int>>
+                                          &pairs) {
+                std::vector<std::vector<int>> lists(6);
+                for (const auto &[i, j] : pairs) {
+                    lists[i].push_back(j);
+                    lists[j].push_back(i);
+                }
+                for (int i = 0; i < 6; ++i) mp.setCovalentMap(i, type, lists[i]);
+            };
+            relate(M::Covalent15, {{0, 4}, {1, 5}, {2, 5}});
+            relate(M::PolarizationCovalent12, {{0, 3}});
+            relate(M::PolarizationCovalent13, {{1, 4}});
+            relate(M::PolarizationCovalent14, {{3, 5}});
+            failed += Compare("frames (1-5 in S)", Xml(*covalent), pos, 1e-8);
         }
 
         // SCF 不收敛：原生 Kernel 保留 500 次的上限，ModAmoeba 只读到 1 次
@@ -769,6 +819,23 @@ auto main(int argc, char **argv) -> int {
             .setPolarizationType(AmoebaMultipoleForce::Extrapolated);
         failed += ExpectRejected("solute extrapolated", xml, "Direct or Mutual",
                                  context_of(Xml(*extrapolated)));
+
+        // S 中的原子对在溶质中为 1-4 或同一极化组：m/p/d scale 不为 1，
+        // E_LR 无法与 -E_sol 对消，初始化时拒绝
+        const auto related = [&](M::CovalentType type) {
+            std::unique_ptr<System> t(BuildSmall(
+                {{M::ZOnly, 1, -1, -1}, {M::NoAxisType, -1, -1, -1}}));
+            Sanitize(*t, false);
+            Multipole(*t).setCovalentMap(0, type, {1});
+            Multipole(*t).setCovalentMap(1, type, {0});
+            return Xml(*t);
+        };
+        failed += ExpectRejected("pair is 1-4 covalent", xml,
+                                 "1-2, 1-3 or 1-4 covalent pair",
+                                 context_of(related(M::Covalent14)));
+        failed += ExpectRejected(
+            "pair in pol. group", xml, "same polarization group",
+            context_of(related(M::PolarizationCovalent11)));
 
         // 多极为 NoCutoff 但 vdW 为 CutoffPeriodic：溶质仍是周期的
         std::unique_ptr<System> vdw_periodic(
@@ -891,6 +958,66 @@ auto main(int argc, char **argv) -> int {
         failed += vdw_only("run01 vdW LJ", [](AmoebaVdwForce &vdw) {
             vdw.setPotentialFunction(AmoebaVdwForce::LennardJones);
         });
+    }
+    // 6. 蛋白测试肽（ACE-KAVYNTWSHLIGFCPQM-NME，AMOEBA）：S 为 ProteinFragment
+    //    的片段间原子对，保留溶质的共价关系表。X-PRO 处 X 的 N/HA/CB 与 PRO 的
+    //    CD 为 1-5 原子对，落在 S 中，永久–永久静电须按 0.8 缩放；片段内原子对
+    //    用 MaskComplement 屏蔽后原生 AMOEBA 即 E_LR 的精确基准
+    if (!protein_dir.empty()) {
+        std::ifstream sys_in(protein_dir + "/isolute.xml");
+        std::unique_ptr<System> s(XmlSerializer::deserialize<System>(sys_in));
+        std::ifstream st_in(protein_dir + "/istate.xml");
+        std::unique_ptr<State> st(XmlSerializer::deserialize<State>(st_in));
+        const int n = s->getNumParticles();
+        const auto &all = st->getPositions();
+        const std::vector<Vec3> pos(all.begin(), all.begin() + n);
+        const auto info =
+            ReadProteinResidueInfo(protein_dir + "/iprotein.res", n);
+        ProteinFragment fragment(*s, {{0, n - 1}}, info);
+        fragment.Initialize();
+        std::set<std::pair<int, int>> fragment_pairs;
+        for (std::size_t k = 0; k < fragment.nb_i.size(); ++k) {
+            const int i = fragment.nb_i[k], j = fragment.nb_j[k];
+            fragment_pairs.emplace(std::min(i, j), std::max(i, j));
+        }
+        const auto keep = [&](int i, int j) {
+            return fragment_pairs.count({std::min(i, j), std::max(i, j)}) > 0;
+        };
+        auto m = FromXml(Xml(*s));
+        Sanitize(*m, false, true);
+        // amoeba2018 中 SER OG 的四极矩迹不为零（相对 2e-5）。OpenMM Reference
+        // 在局部坐标系转成球谐分量再旋转，ModAmoeba 先在笛卡尔坐标下旋转再
+        // 转换，两者只对无迹四极矩一致（OpenMM CUDA 的处理又不同），残余约
+        // 1e-6 kJ/mol。这里去掉迹，使严格对照只检验原子对 S 与缩放
+        {
+            auto &mp = Multipole(*m);
+            for (int i = 0; i < mp.getNumMultipoles(); ++i) {
+                double q, thole, damp, pol;
+                std::vector<double> d, qq;
+                int ax, az, axx, ay;
+                mp.getMultipoleParameters(i, q, d, qq, ax, az, axx, ay, thole,
+                                          damp, pol);
+                const double trace = (qq[0] + qq[4] + qq[8]) / 3.0;
+                for (const int k : {0, 4, 8}) qq[k] -= trace;
+                mp.setMultipoleParameters(i, q, d, qq, ax, az, axx, ay, thole,
+                                          damp, pol);
+            }
+        }
+        int pairs_15 = 0;
+        for (const auto &[i, j] : fragment_pairs) {
+            std::vector<int> atoms;
+            Multipole(*m).getCovalentMap(i, AmoebaMultipoleForce::Covalent15,
+                                         atoms);
+            pairs_15 += std::ranges::count(atoms, j) > 0 ? 1 : 0;
+        }
+        std::printf("protein fragment pairs: %zu, of which 1-5: %d\n",
+                    fragment_pairs.size(), pairs_15);
+        if (pairs_15 == 0) {
+            std::printf("protein: expected 1-5 pairs in S (X-PRO)  FAIL\n");
+            ++failed;
+        }
+        MaskComplement(*m, keep, true);
+        failed += Compare("protein frag. masked", Xml(*m), pos, 1e-8, keep);
     }
     std::printf("%s\n", failed ? "SOME FAILED" : "ALL PASSED");
     return failed;

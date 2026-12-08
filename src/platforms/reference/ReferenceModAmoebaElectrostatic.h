@@ -6,9 +6,10 @@ namespace Modify::amoeba {
 
 // 单对 permanent multipole + 诱导偶极静电作用（非周期、无截断），同时给出
 // 双方永久多极在对方处的场。只含永久–永久与永久–诱导作用，诱导偶极之间的
-// 作用见 ComputeInducedDipolePairForce
-auto ComputeMultipolePair(const LabMultipole &i, const LabMultipole &j)
-    -> MultipolePairResult;
+// 作用见 ComputeInducedDipolePairForce。mScale 只缩放永久–永久项（与 OpenMM
+// 的 mScale 相同），永久–诱导项与永久场不缩放
+auto ComputeMultipolePair(const LabMultipole &i, const LabMultipole &j,
+                          double mScale = 1.0) -> MultipolePairResult;
 
 // 单对偶极场：dipoleJ 在 i 处、dipoleI 在 j 处的 Thole 阻尼场（含库仑常数），
 // 阻尼与 OpenMM 原生诱导场一致，供 mutual SCF 计算 T nu

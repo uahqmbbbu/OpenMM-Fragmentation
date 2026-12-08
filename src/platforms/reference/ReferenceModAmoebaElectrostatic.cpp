@@ -4,7 +4,8 @@
 // 函数内部变量名保持与上游一致，便于逐行对照。
 //
 // 与上游的差异：
-//   - m/d/p/u scale 恒为 1：只处理片段间长程对，无 1-2 ~ 1-5 排除；
+//   - d/p/u scale 恒为 1，m scale 由调用方给出：只处理片段间长程对，其中
+//     只可能出现 1-5 原子对（见 ModAmoebaSetup 的 CovalentLookup）；
 //   - 诱导偶极由调用方给出，direct 与 polar 相同（Uind == Uinp）；
 //   - 不含诱导偶极之间的作用（上游的 mutual 项）：mutual 极化的偶极–偶极
 //     耦合遍历全部溶质原子对，而不只是 S，由 ComputeDipoleFieldPair（SCF 的
@@ -187,7 +188,8 @@ auto Modify::amoeba::ComputeInducedDipolePairForce(const LabMultipole &labI,
 }
 
 auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
-                                          const LabMultipole &labJ)
+                                          const LabMultipole &labJ,
+                                          double mScale)
     -> MultipolePairResult {
     const auto particleI = ToSpherical(labI);
     const auto particleJ = ToSpherical(labJ);
@@ -329,17 +331,17 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
     const double dthole_q1 = 1.0 - expau3 * (1.0 + au3 + 0.75 * a2u6);
 
     double ePermCoef, dPermCoef, eUIndCoef, dUIndCoef, eUInpCoef, dUInpCoef;
-    ePermCoef = rInvVec[1];
-    dPermCoef = -0.5 * rInvVec[2];
+    ePermCoef = mScale * rInvVec[1];
+    dPermCoef = -0.5 * mScale * rInvVec[2];
     Vij[0] = ePermCoef * qiQJ[0];
     Vji[0] = ePermCoef * qiQI[0];
     VijR[0] = dPermCoef * qiQJ[0];
     VjiR[0] = dPermCoef * qiQI[0];
 
-    ePermCoef = rInvVec[2];
+    ePermCoef = mScale * rInvVec[2];
     eUIndCoef = rInvVec[2] * thole_c;
     eUInpCoef = rInvVec[2] * thole_c;
-    dPermCoef = -rInvVec[3];
+    dPermCoef = -mScale * rInvVec[3];
     dUIndCoef = -2.0 * rInvVec[3] * dthole_c;
     dUInpCoef = -2.0 * rInvVec[3] * dthole_c;
     Vij[0] += -(ePermCoef * qiQJ[1] + eUIndCoef * qiUindJ[0] +
@@ -359,10 +361,10 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
     Vijp[0] = eUInpCoef * qiQJ[0];
     Vijd[0] = eUIndCoef * qiQJ[0];
 
-    ePermCoef = -2.0 * rInvVec[3];
+    ePermCoef = -2.0 * mScale * rInvVec[3];
     eUIndCoef = -2.0 * rInvVec[3] * thole_d0;
     eUInpCoef = -2.0 * rInvVec[3] * thole_d0;
-    dPermCoef = 3.0 * rInvVec[4];
+    dPermCoef = 3.0 * mScale * rInvVec[4];
     dUIndCoef = 6.0 * rInvVec[4] * dthole_d0;
     dUInpCoef = 6.0 * rInvVec[4] * dthole_d0;
     Vij[1] +=
@@ -378,10 +380,10 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
     Vjip[0] += eUInpCoef * qiQI[1];
     Vjid[0] += eUIndCoef * qiQI[1];
 
-    ePermCoef = rInvVec[3];
+    ePermCoef = mScale * rInvVec[3];
     eUIndCoef = rInvVec[3] * thole_d1;
     eUInpCoef = rInvVec[3] * thole_d1;
-    dPermCoef = -1.5 * rInvVec[4];
+    dPermCoef = -1.5 * mScale * rInvVec[4];
     dUIndCoef = -3.0 * rInvVec[4] * dthole_d1;
     dUInpCoef = -3.0 * rInvVec[4] * dthole_d1;
     Vij[2] =
@@ -409,8 +411,8 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
     Vjip[2] = eUInpCoef * qiQI[3];
     Vjid[2] = eUIndCoef * qiQI[3];
 
-    ePermCoef = rInvVec[3];
-    dPermCoef = -1.5 * rInvVec[4];
+    ePermCoef = mScale * rInvVec[3];
+    dPermCoef = -1.5 * mScale * rInvVec[4];
     Vij[0] += ePermCoef * qiQJ[4];
     Vji[4] = ePermCoef * qiQI[0];
     VijR[0] += dPermCoef * qiQJ[4];
@@ -420,10 +422,10 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
     VijR[4] = dPermCoef * qiQJ[0];
     VjiR[0] += dPermCoef * qiQI[4];
 
-    ePermCoef = rInvVec[4] * 3.0;
+    ePermCoef = mScale * rInvVec[4] * 3.0;
     eUIndCoef = rInvVec[4] * 3.0 * thole_q0;
     eUInpCoef = rInvVec[4] * 3.0 * thole_q0;
-    dPermCoef = -6.0 * rInvVec[5];
+    dPermCoef = -6.0 * mScale * rInvVec[5];
     dUIndCoef = -12.0 * rInvVec[5] * dthole_q0;
     dUInpCoef = -12.0 * rInvVec[5] * dthole_q0;
     Vij[1] += ePermCoef * qiQJ[4];
@@ -443,10 +445,10 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
     Vjip[0] += -(eUInpCoef * qiQI[4]);
     Vjid[0] += -(eUIndCoef * qiQI[4]);
 
-    ePermCoef = -sqrtThree * rInvVec[4];
+    ePermCoef = -sqrtThree * mScale * rInvVec[4];
     eUIndCoef = -sqrtThree * rInvVec[4] * thole_q1;
     eUInpCoef = -sqrtThree * rInvVec[4] * thole_q1;
-    dPermCoef = 2.0 * sqrtThree * rInvVec[5];
+    dPermCoef = 2.0 * sqrtThree * mScale * rInvVec[5];
     dUIndCoef = 4.0 * sqrtThree * rInvVec[5] * dthole_q1;
     dUInpCoef = 4.0 * sqrtThree * rInvVec[5] * dthole_q1;
     Vij[2] += ePermCoef * qiQJ[5];
@@ -482,14 +484,14 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
     Vjip[2] += -(eUInpCoef * qiQI[6]);
     Vjid[2] += -(eUIndCoef * qiQI[6]);
 
-    ePermCoef = 6.0 * rInvVec[5];
-    dPermCoef = -15.0 * rInvVec[6];
+    ePermCoef = 6.0 * mScale * rInvVec[5];
+    dPermCoef = -15.0 * mScale * rInvVec[6];
     Vij[4] += ePermCoef * qiQJ[4];
     Vji[4] += ePermCoef * qiQI[4];
     VijR[4] += dPermCoef * qiQJ[4];
     VjiR[4] += dPermCoef * qiQI[4];
-    ePermCoef = -4.0 * rInvVec[5];
-    dPermCoef = 10.0 * rInvVec[6];
+    ePermCoef = -4.0 * mScale * rInvVec[5];
+    dPermCoef = 10.0 * mScale * rInvVec[6];
     Vij[5] += ePermCoef * qiQJ[5];
     Vji[5] += ePermCoef * qiQI[5];
     VijR[5] += dPermCoef * qiQJ[5];
@@ -498,8 +500,8 @@ auto Modify::amoeba::ComputeMultipolePair(const LabMultipole &labI,
     Vji[6] += ePermCoef * qiQI[6];
     VijR[6] += dPermCoef * qiQJ[6];
     VjiR[6] += dPermCoef * qiQI[6];
-    ePermCoef = rInvVec[5];
-    dPermCoef = -2.5 * rInvVec[6];
+    ePermCoef = mScale * rInvVec[5];
+    dPermCoef = -2.5 * mScale * rInvVec[6];
     Vij[7] = ePermCoef * qiQJ[7];
     Vji[7] = ePermCoef * qiQI[7];
     VijR[7] = dPermCoef * qiQJ[7];

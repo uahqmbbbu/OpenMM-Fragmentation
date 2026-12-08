@@ -56,7 +56,7 @@ class CudaModAmoebaKernel : public ModAmoebaKernel {
     OpenMM::CudaArray vdw_reduction;    // real[N]
     OpenMM::CudaArray pair_indices;     // int[2P]：S
     OpenMM::CudaArray solute_pair_indices; // int2[N(N-1)/2]：溶质全部原子对
-    OpenMM::CudaArray pair_vdw;         // real[2P]: sigma, epsilon
+    OpenMM::CudaArray pair_params;      // real[3P]: sigma, epsilon, mscale
 
     // 每步更新的工作区
     OpenMM::CudaArray positions;       // real4[N]
