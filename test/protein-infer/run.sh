@@ -7,7 +7,7 @@ set -ue
 # ---------------------------- 配置区 ----------------------------
 OPENMM_PREFIX="${OPENMM_PREFIX:-/home/uahq/soft/miniconda/envs/frag-openmm}" # 含 OpenMM 头文件与库的 conda 环境
 CXX="${CXX:-g++}"
-MODEL_PREFIX="${MODEL_PREFIX:?set MODEL_PREFIX to the prefix of ACE_NME.pt, ALA.pt, ... (e.g. /path/to/models/)}"
+MODEL_PREFIX="${MODEL_PREFIX:?set MODEL_PREFIX to the directory holding ACE-NME/lammps-infer.pt, ALA/lammps-infer.pt, ... (e.g. /path/to/models_by_HotPP)}"
 DEVICE="${DEVICE:-cpu}" # client 的 torch 设备，如 cuda:0
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)  # 仓库根目录
@@ -56,7 +56,7 @@ run_case "fp32 smoke test" fp32 64 || status=1
 
 # client 出错（模型不存在）时驱动应立即收到 client 的错误信息，而不是等满超时
 echo "######## client error is reported to main"
-"$CLIENT" -i "$OUT/input" -m "$OUT/no-such-model-" --device "$DEVICE" \
+"$CLIENT" -i "$OUT/input" -m "$OUT/no-such-model-dir" --device "$DEVICE" \
     > "$OUT/client-error.log" 2>&1 &
 client_pid=$!
 begin=$SECONDS

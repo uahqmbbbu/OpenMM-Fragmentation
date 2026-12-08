@@ -82,16 +82,18 @@ Symmetrix client 使用 compact MACE JSON；JIT artifact 必须与当前 Symmetr
 模型、精度和 GPU 架构匹配，不能复用其他版本后端的旧缓存。
 
 蛋白片段（ProteinFragment，ACE-X-NME 主片段减 NMA 重叠片段）使用
-client-protein-torch，每种残基一个 HotPP 模型，-m 给出模型路径前缀，按
-<前缀><名称>.pt 加载 ACE_NME、ALA、…、VAL 中体系实际出现的类别：
+client-protein-torch，每种残基一个 HotPP 模型。-m 给出模型目录，沿用合作方
+发布的结构（DZ-models_by_HotPP.zip 解压后的 models_by_HotPP），按
+<目录>/<名称>/lammps-infer.pt 加载 ACE-NME、ALA、…、VAL 中体系实际出现的
+类别（同目录下的 ase-infer.pt 权重相同，只是按原子序数输入元素，不使用）：
 
-client-protein-torch -i input.inp -m /path/to/models/ \
+client-protein-torch -i input.inp -m /path/to/models_by_HotPP \
     --device cuda:0 --precision fp32 --batch 64
 
 片段按中心残基类型分到对应模型，同类片段每 --batch 个一批。模型约定与
 LAMMPS FRAGPROTEIN 相同：元素序号 H/C/N/O/S = 0…4，坐标为 Angstrom；
-ACE_NME 模型输出 Hartree，其余输出 eV，力为对应能量单位每 Angstrom（已用
-有限差分核对）。
+全部模型输出 eV 与 eV/Angstrom（已用有限差分核对）。旧模型集（<名称>.pt
+平铺在一个目录）中 ACE_NME 输出 Hartree，与本约定不符，不能再使用。
 片段原子数与类别不符（例如收到核酸片段）时报错。client 关闭了 TorchScript
 的图优化：默认执行器对每个模型要预热十余秒，且边数变化时会重新特化。
 推理检查见 test/protein-infer/run.sh（需设置 MODEL_PREFIX，可设 DEVICE）。

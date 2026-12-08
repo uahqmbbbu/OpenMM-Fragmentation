@@ -64,6 +64,12 @@ auto ReadElements(const torch::jit::script::Module &module)
     return {values, values + table.numel()};
 }
 
+// 模型在目录中的子目录名：与 Amino 名称相同，只有 ACE_NME 写作 ACE-NME
+auto ModelSubdir(Amino amino) -> std::string {
+    if (amino == Amino::ACE_NME) { return "ACE-NME"; }
+    return std::string(AminoName(amino));
+}
+
 auto ExpectedAtoms(int kind) -> std::int64_t {
     const auto amino = static_cast<Amino>(kind);
     if (amino == Amino::ACE_NME) { return kCapAtoms; }
@@ -92,7 +98,7 @@ ProteinInferencer::ProteinInferencer(std::string model_prefix_in,
 
 auto ProteinInferencer::LoadModel(Amino amino) -> std::unique_ptr<KindModel> {
     const std::string path =
-        model_prefix + std::string(AminoName(amino)) + ".pt";
+        model_prefix + "/" + ModelSubdir(amino) + "/lammps-infer.pt";
     auto model = std::make_unique<KindModel>();
     try {
         // 直接载入到目标设备：GPU 上导出的模型也能在无 GPU 的机器上载入，
@@ -113,14 +119,6 @@ auto ProteinInferencer::LoadModel(Amino amino) -> std::unique_ptr<KindModel> {
     model->cutoff_sq =
         torch::full({}, model->cutoff * model->cutoff,
                     torch::TensorOptions().dtype(dtype).device(device));
-
-    if (amino == Amino::ACE_NME) {
-        model->energy_scale = unit::HATREE2KJ;
-        model->force_scale = unit::HATREE2KJ * unit::NANOMETER2ANGSTROM;
-    } else {
-        model->energy_scale = unit::EV2KJ;
-        model->force_scale = unit::EV_ANGSTROM2KJ_NANOMETER;
-    }
     return model;
 }
 
@@ -319,8 +317,8 @@ auto ProteinInferencer::RunChunk(Chunk &chunk, const ModelInput &input,
         throw std::runtime_error(
             "ProteinInferencer: model returned incorrect energy/force shapes");
     }
-    energy.mul_(model.energy_scale);
-    forces.mul_(model.force_scale);
+    energy.mul_(unit::EV2KJ);
+    forces.mul_(unit::EV_ANGSTROM2KJ_NANOMETER);
 
     const double *energy_values = energy.data_ptr<double>();
     const double *force_values = forces.data_ptr<double>();

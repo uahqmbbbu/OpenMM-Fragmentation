@@ -20,8 +20,8 @@ auto main(int argc, char *argv[]) -> int {
                    "inp file, the same one passed to main")
         ->required();
     app.add_option("-m,--model-prefix", model_prefix,
-                   "model path prefix: <prefix><AMINO>.pt for ACE_NME, ALA, "
-                   "..., e.g. models/")
+                   "model directory holding <NAME>/lammps-infer.pt for "
+                   "ACE-NME, ALA, ..., VAL (e.g. models_by_HotPP)")
         ->required();
     app.add_option("--device", device, "torch device: cpu, cuda:0, ...");
     app.add_option("--precision", precision, "model dtype: fp32 or fp64");
@@ -38,7 +38,7 @@ auto main(int argc, char *argv[]) -> int {
                                                        precision, batch_size);
         },
         [&](const ProteinInferencer &inferencer) {
-            std::cout << "protein models " << model_prefix << "*.pt, r_max "
+            std::cout << "protein models " << model_prefix << ", r_max "
                       << inferencer.r_max << " A, " << precision << ", batch "
                       << batch_size << ", device " << device << std::endl;
             std::cout << "fragments per model:";

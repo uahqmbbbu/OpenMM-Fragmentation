@@ -8,7 +8,7 @@
 set -ue
 
 # ---------------------------- 配置区 ----------------------------
-MODEL_PREFIX="${MODEL_PREFIX:?set MODEL_PREFIX to the prefix of ACE_NME.pt, ALA.pt, ... (e.g. /path/to/models/)}"
+MODEL_PREFIX="${MODEL_PREFIX:?set MODEL_PREFIX to the directory holding ACE-NME/lammps-infer.pt, ALA/lammps-infer.pt, ... (e.g. /path/to/models_by_HotPP)}"
 MODE="${MODE:-frames}"
 DEVICE="${DEVICE:-cpu}"     # client 的 torch 设备，如 cuda:0
 PRECISION="${PRECISION:-fp64}"

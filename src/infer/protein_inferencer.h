@@ -1,15 +1,18 @@
 #pragma once
 
-// 蛋白片段的 HotPP 推理：每种 Amino 一个 TorchScript 模型（模型前缀 + 名称 +
-// .pt），片段按 ModelInput::kind 交给对应模型，同类片段每 batch 个一批计算。
-// 只加载体系中出现的类别。
+// 蛋白片段的 HotPP 推理：每种 Amino 一个 TorchScript 模型，片段按
+// ModelInput::kind 交给对应模型，同类片段每 batch 个一批计算。只加载体系中
+// 出现的类别。
+//
+// 模型目录沿用合作方发布的结构：<目录>/<名称>/lammps-infer.pt，名称为
+// ACE-NME、ALA、…、VAL（重叠片段的目录名用连字符）。
 //
 // 模型约定（与 LAMMPS FRAGPROTEIN 训练所用的一致）：
 //   输入 coordinate（Angstrom）、atomic_number（元素序号 H/C/N/O/S = 0…4，
 //   不是原子序数）、idx_i/idx_j（同一片段内截断半径内的有序原子对）、
 //   ghost_neigh（非周期时同 idx_j）、batch
-//   输出 energy_p、forces_p = -dE/dcoordinate；ACE_NME 模型的能量为
-//   Hartree，其余为 eV，力为对应能量单位每 Angstrom
+//   输出 energy_p（eV）、forces_p = -dE/dcoordinate（eV/Angstrom）。
+//   旧模型集（<名称>.pt 平铺在一个目录）中 ACE_NME 输出 Hartree，不能再用
 
 #include <array>
 #include <cstddef>
@@ -44,8 +47,6 @@ class ProteinInferencer final : public Inferencer {
         double cutoff{0.0};
         torch::Tensor cutoff_sq;
         std::vector<int> elements; // 模型支持的原子序数
-        double energy_scale{1.0};  // 模型能量 -> kJ/mol
-        double force_scale{1.0};   // 模型力 -> kJ/mol/nm
     };
 
     // 同一类别的一批片段
