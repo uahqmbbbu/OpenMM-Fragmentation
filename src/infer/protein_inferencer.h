@@ -52,13 +52,14 @@ class ProteinInferencer final : public Inferencer {
     struct Chunk {
         int kind{0};
         std::vector<std::int64_t> frags; // 在 ModelInput 中的片段序号
+        std::int64_t frag_atoms{0};      // 每个片段的原子数（同类相同）
         std::int64_t atoms{0};
 
         torch::Tensor pinned_pos;
         torch::Tensor positions;
         torch::Tensor species;
         torch::Tensor batch;
-        torch::Tensor pair_mask; // 同一片段且不同原子
+        torch::Tensor pair_mask; // [frag_atoms, frag_atoms]，不同原子
     };
 
     auto LoadModel(Amino amino) -> std::unique_ptr<KindModel>;

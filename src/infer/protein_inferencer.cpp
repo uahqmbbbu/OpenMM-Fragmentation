@@ -187,6 +187,13 @@ auto ProteinInferencer::BuildChunk(const ModelInput &input, int kind,
         }
     }
     chunk.atoms = static_cast<std::int64_t>(species.size());
+    // CheckInput 已保证同类片段的原子数相同
+    chunk.frag_atoms = ExpectedAtoms(kind);
+    if (chunk.atoms !=
+        chunk.frag_atoms * static_cast<std::int64_t>(chunk.frags.size())) {
+        throw std::runtime_error(
+            "ProteinInferencer: fragments of one kind differ in size");
+    }
 
     const auto int_options =
         torch::TensorOptions().dtype(torch::kInt64).device(device);
@@ -194,8 +201,7 @@ auto ProteinInferencer::BuildChunk(const ModelInput &input, int kind,
         torch::TensorOptions().dtype(torch::kBool).device(device);
     chunk.species = torch::tensor(species, int_options);
     chunk.batch = torch::tensor(batch, int_options);
-    const auto same = chunk.batch.unsqueeze(1).eq(chunk.batch.unsqueeze(0));
-    chunk.pair_mask = same & ~torch::eye(chunk.atoms, bool_options);
+    chunk.pair_mask = ~torch::eye(chunk.frag_atoms, bool_options);
 
     chunk.pinned_pos = torch::empty({chunk.atoms, 3},
                                     torch::TensorOptions()
@@ -260,17 +266,23 @@ auto ProteinInferencer::RunChunk(Chunk &chunk, const ModelInput &input,
     chunk.pinned_pos.mul_(unit::NANOMETER2ANGSTROM);
     chunk.positions.copy_(chunk.pinned_pos, true);
 
+    // 邻居只在片段内部：按 [片段, 原子] 分组求片段内距离，显存与计算量
+    // 随片段数线性增长。nonzero 按 (片段, i, j) 的行优先顺序给出原子对，
+    // 与在整批距离矩阵上取同一片段的原子对顺序相同
     torch::Tensor idx_i;
     torch::Tensor idx_j;
     {
         const torch::NoGradGuard guard;
-        const auto difference =
-            chunk.positions.unsqueeze(1) - chunk.positions.unsqueeze(0);
+        const auto count = static_cast<std::int64_t>(chunk.frags.size());
+        const auto grouped =
+            chunk.positions.view({count, chunk.frag_atoms, 3});
+        const auto difference = grouped.unsqueeze(2) - grouped.unsqueeze(1);
         const auto squared_distance = (difference * difference).sum(-1);
         const auto pairs =
             ((squared_distance < model.cutoff_sq) & chunk.pair_mask).nonzero();
-        idx_i = pairs.select(1, 0).contiguous();
-        idx_j = pairs.select(1, 1).contiguous();
+        const auto offset = pairs.select(1, 0) * chunk.frag_atoms;
+        idx_i = (offset + pairs.select(1, 1)).contiguous();
+        idx_j = (offset + pairs.select(1, 2)).contiguous();
     }
 
     // 模型会对 coordinate 调用 requires_grad_，传入脱离的叶子张量，
