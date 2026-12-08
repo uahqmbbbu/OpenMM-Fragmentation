@@ -315,6 +315,36 @@ if(BUILD_TORCH_CLIENT)
 
         install(TARGETS ${_client} DESTINATION release)
     endforeach()
+
+    # client-protein-torch 的 CUDA Graph 路径要包含 ATen/cuda/CUDAGraph.h，
+    # 后者引用 CUDA runtime 的头文件（只用其中的类型，不链接 cudart）。
+    # 优先取与 pip torch 配套的 nvidia-cuda-runtime 包，其次是 CUDA toolkit；
+    # 找不到或 libtorch 不带 CUDA 时只编逐次调用路径
+    if(LIBTORCH_CUDA_LIBRARY AND LIBC10_CUDA_LIBRARY)
+        get_filename_component(_torch_site "${LIBTORCH_ROOT}" DIRECTORY)
+        find_path(PROTEIN_CUDA_RUNTIME_INCLUDE_DIR cuda_runtime_api.h
+            HINTS
+                "${_torch_site}/nvidia/cuda_runtime/include"
+                "${CUDAToolkit_ROOT}/include"
+                "$ENV{CUDAToolkit_ROOT}/include"
+                "$ENV{CUDA_HOME}/include"
+                "$ENV{CUDA_PATH}/include"
+                "$ENV{CONDA_PREFIX}/targets/x86_64-linux/include"
+                /usr/local/cuda/include)
+    endif()
+    # find_path 的结果会缓存，换成 CPU 版 libtorch 后仍要同时检查 CUDA 库
+    if(LIBTORCH_CUDA_LIBRARY AND LIBC10_CUDA_LIBRARY AND
+       PROTEIN_CUDA_RUNTIME_INCLUDE_DIR)
+        target_include_directories(client-protein-torch SYSTEM PRIVATE
+            ${PROTEIN_CUDA_RUNTIME_INCLUDE_DIR})
+        target_compile_definitions(client-protein-torch PRIVATE
+            PROTEIN_CUDA_GRAPH)
+        message(STATUS "client-protein-torch CUDA graph: enabled "
+            "(CUDA runtime headers in ${PROTEIN_CUDA_RUNTIME_INCLUDE_DIR})")
+    else()
+        message(STATUS "client-protein-torch CUDA graph: disabled "
+            "(CPU-only libtorch or CUDA runtime headers not found)")
+    endif()
 endif()
 
 # ----------------------------------------------------------------------------

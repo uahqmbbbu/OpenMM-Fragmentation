@@ -24,6 +24,11 @@ BUILD_JOBS=2 ./compile.sh symmetrix 提高并发。
 不需要 nvcc。可用 CUDAToolkit_ROOT（或 CUDA_HOME/CUDA_PATH）指定 CUDA 工具包根目录：
 CUDAToolkit_ROOT=/path/to/cuda ./compile.sh main
 
+client-protein-torch 的 CUDA Graph 路径要用 CUDA runtime 的头文件（不链接
+cudart）：优先取 pip torch 配套的 nvidia/cuda_runtime/include，其次是
+CUDAToolkit_ROOT、CUDA_HOME、CUDA_PATH 或 conda 环境下的 CUDA 头文件；
+configure 时输出 "client-protein-torch CUDA graph: enabled/disabled"。
+
 将 full/solute 平台参数改为 -p CUDA Reference，并用 --cuda 0 -1 指定设备即可。
 自定义 CUDA Kernel 只在一张卡上运行：所在的 full Context 不能跨多张 GPU；
 溶质 Context 可以放在 Reference 或另一张卡上。ModNonbonded 的截断与计算形式
@@ -96,6 +101,15 @@ LAMMPS FRAGPROTEIN 相同：元素序号 H/C/N/O/S = 0…4，坐标为 Angstrom�
 平铺在一个目录）中 ACE_NME 输出 Hartree，与本约定不符，不能再使用。
 片段原子数与类别不符（例如收到核酸片段）时报错。client 关闭了 TorchScript
 的图优化：默认执行器对每个模型要预热十余秒，且边数变化时会重新特化。
+
+CUDA 设备上默认把每步全部模型的计算录成一张 CUDA Graph，每步只拷入坐标、
+replay、拷出结果，省去逐个调用模型的 CPU 开销（测试肽 fp32 每步约快一倍，
+见 PROTEIN_INFER_SPEEDUP.md）。为此每批的边数固定为上限：首次请求时按当时
+的构型实测截断内的边数，加 10% 余量；空位用截断外的原子对补齐，其贡献为 0。
+截断内的边数超过上限时，client 输出一行提示、扩大上限、重新录图并重算该步，
+结果不受影响。首次请求要预热并录图，比之后的每步多花数秒。--no-cuda-graph
+改为逐批调用模型（CPU 设备、编译时没找到 CUDA runtime 头文件或录图失败时
+也走这条路径），两条路径的能量与力只差舍入误差。
 推理检查见 test/protein-infer/run.sh（需设置 MODEL_PREFIX，可设 DEVICE）。
 
 蛋白体系的 main 入口是 main-protein（Amber）与 main-protein-amoeba（AMOEBA），

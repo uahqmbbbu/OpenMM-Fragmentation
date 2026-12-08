@@ -6,7 +6,12 @@
 //      为 0–2%），各类模型的能量单位（Hartree / eV）若用错会差数十倍
 //   2. --write / --compare：保存或比较一次推理的能量与力，用于检查不同
 //      batch 下分批与结果回填与片段顺序无关
-//   3. --fd 残基名列表：对这些残基的原子逐坐标做有限差分，检查返回的力等于
+//   3. --squeeze 系数：首次推理之后，把全部原子向质心按该系数压缩再推理一次，
+//      再回到原坐标推理一次。压缩后片段内截断半径内的边数明显增多，超过
+//      CUDA Graph 路径按首次构型定下的边数上限，用来检查溢出后扩大上限、
+//      重新录图、重算该步的处理：压缩构型的结果随 --write / --compare 写入或
+//      比较 <文件>.squeeze，回到原坐标的结果应与首次相同
+//   4. --fd 残基名列表：对这些残基的原子逐坐标做有限差分，检查返回的力等于
 //      总能量的负梯度，覆盖各模型的力单位与封端 H 的链式法则（需 fp64 模型）。
 //      每个坐标要两次完整推理，只取封端方式特殊的残基（ACE、NME 整体并入，
 //      GLY 的 CA 带两个 H，PRO 的 N 上沿 N-CD 补 H）
@@ -109,18 +114,18 @@ auto ReadResult(const std::string &path, std::size_t size) -> Result {
     return result;
 }
 
-auto CompareResult(const Result &result, const Result &reference) -> void {
+auto CompareResult(const Result &result, const Result &reference,
+                   const std::string &label = "same as reference") -> void {
     const double energy_error = std::abs(result.energy - reference.energy);
     double force_error = 0.0;
     for (std::size_t i = 0; i < result.forces.size(); ++i) {
         force_error = std::max(
             force_error, std::abs(result.forces[i] - reference.forces[i]));
     }
-    char text[160];
+    char text[200];
     std::snprintf(text, sizeof(text),
-                  "same as reference: |dE| %.3e kJ/mol, max |dF| %.3e "
-                  "kJ/mol/nm",
-                  energy_error, force_error);
+                  "%s: |dE| %.3e kJ/mol, max |dF| %.3e kJ/mol/nm",
+                  label.c_str(), energy_error, force_error);
     Check(energy_error < 1e-6 * std::abs(reference.energy) + 1e-6 &&
               force_error < 1e-6,
           text);
@@ -177,19 +182,23 @@ auto main(int argc, char *argv[]) -> int {
     if (argc < 5) {
         std::fprintf(stderr,
                      "usage: %s system.xml state.xml residue-info shm-name "
-                     "[--write file | --compare file] [--fd RES,RES,...]\n",
+                     "[--write file | --compare file] [--squeeze factor] "
+                     "[--fd RES,RES,...]\n",
                      argv[0]);
         return 2;
     }
     std::string write_path;
     std::string compare_path;
     std::set<std::string> fd_residues;
+    double squeeze = 0.0;
     for (int i = 5; i < argc; ++i) {
         const std::string option = argv[i];
         if (option == "--write" && i + 1 < argc) {
             write_path = argv[++i];
         } else if (option == "--compare" && i + 1 < argc) {
             compare_path = argv[++i];
+        } else if (option == "--squeeze" && i + 1 < argc) {
+            squeeze = std::stod(argv[++i]);
         } else if (option == "--fd" && i + 1 < argc) {
             std::stringstream names(argv[++i]);
             for (std::string name; std::getline(names, name, ',');) {
@@ -267,6 +276,34 @@ auto main(int argc, char *argv[]) -> int {
         if (!compare_path.empty()) {
             CompareResult(result,
                           ReadResult(compare_path, result.forces.size()));
+        }
+        if (squeeze > 0.0) {
+            std::vector<double> squeezed = positions;
+            for (int d = 0; d < 3; ++d) {
+                double center = 0.0;
+                for (int i = 0; i < N; ++i) { center += positions[3 * i + d]; }
+                center /= N;
+                for (int i = 0; i < N; ++i) {
+                    squeezed[3 * i + d] =
+                        center + squeeze * (positions[3 * i + d] - center);
+                }
+            }
+            const auto pressed = Evaluate(*channel, squeezed, true);
+            std::printf("   squeezed by %.3f: MLP energy %.6f kJ/mol\n",
+                        squeeze, pressed.energy);
+            Check(AllFinite(pressed),
+                  "squeezed energy and forces are finite");
+            if (!write_path.empty()) {
+                WriteResult(write_path + ".squeeze", pressed);
+            }
+            if (!compare_path.empty()) {
+                CompareResult(pressed,
+                              ReadResult(compare_path + ".squeeze",
+                                         pressed.forces.size()),
+                              "squeezed, same as reference");
+            }
+            CompareResult(Evaluate(*channel, positions, true), result,
+                          "back to the original positions, same as before");
         }
         if (!fd_residues.empty()) {
             std::vector<int> atoms;

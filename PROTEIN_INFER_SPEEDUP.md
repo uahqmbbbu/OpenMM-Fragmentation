@@ -1,11 +1,15 @@
 # 蛋白片段 HotPP 推理加速：两种融合方案
 
-状态：方案设计，尚未实现。数据测于 2026-12-08，RTX 2050（4 GB），模型为
-models_by_HotPP（RPA/cc-pVDZ delta-learning）。
+状态：固定上限补齐与方案 1 已在 client-protein-torch 中实现（2026-12-08，
+实现与实测见 3.5 节）；方案 2 尚未实现。数据测于 2026-12-08，RTX 2050
+（4 GB），模型为 models_by_HotPP（RPA/cc-pVDZ delta-learning）。
 
 ## 1 现状
 
 ### 1.1 推理流程（client-protein-torch / ProteinInferencer）
+
+以下是方案 1 之前的逐次调用路径，现保留为 CPU 设备、--no-cuda-graph 与录图
+失败时的路径。
 
 - 每种残基一个模型，共 21 个（ACE-NME 与 20 种氨基酸），只加载体系中出现的类别。
 - 片段按类别分组，同类片段每 batch 个组成一个 chunk，每个 chunk 每步调用一次
@@ -77,6 +81,13 @@ HotPP 的截断函数在 r ≥ rc 处值与导数都为 0，所以把截断外�
 - **数值差异**：边的排列顺序与现在不同，求和顺序随之改变，结果只在舍入误差
   量级上有差异。
 
+实现时的调整（3.5 节）：
+
+- client 的 Prepare 时还没有坐标（第一次请求才带来坐标），上限改在首次
+  Forward 时按当时的构型实测，随后录图。
+- 余量取 10% 与 16 条中较大者，且不超过片段内全部有序原子对数。
+- 稳定排序后截断内的边与 nonzero 给出的顺序完全相同，补齐的边接在后面。
+
 ## 3 方案 1：把全部调用录进一张 CUDA Graph
 
 ### 3.1 做法
@@ -126,12 +137,68 @@ Python 原型，RTX 2050，fp32。21 类模型，22 原子合成片段，只取�
 - GPU 上的 kernel 数没有减少，每个 chunk 仍约 2950 个。只出现一次的残基依然是
   很小的 kernel：在 2050 上这不是瓶颈，在大卡上可能成为瓶颈（见第 4 节）。
 
-### 3.4 待确认的风险
+### 3.4 风险及实测结论
 
-- libtorch C++ 中录制 TorchScript 前向加 autograd 反向：Python 原型可行，C++
-  走的是同一套机制，但需实测。
-- 图的内存池常驻显存，需确认大体系的占用。
-- calculate 路径目前没发现其他同步操作；合作方更新模型后需重新确认。
+- libtorch C++ 中录制 TorchScript 前向加 autograd 反向：已实测可行（3.5 节）。
+- 图的内存池常驻显存：测试肽上比逐次调用多 0.4–0.6 GB（3.5 节），大体系的
+  占用仍需在目标体系上确认。
+- calculate 路径在当前 21 个模型上没有同步操作，录图成功；合作方更新模型后
+  若出现同步操作，录图会失败，client 自动退回逐次调用并在 stderr 说明原因。
+
+### 3.5 C++ 实现与实测
+
+实现在 src/infer/protein_inferencer.cpp：
+
+- CUDA 设备上默认走 CUDA Graph 路径；--no-cuda-graph、CPU 设备、编译时没找到
+  CUDA runtime 头文件、录图失败时走 1.1 节的逐次调用路径。
+- 全部 chunk 的坐标与结果各打包成一个张量，每步一次拷入、一次 replay、一次
+  拷出（截断内的边数另拷一次，与结果同步）。
+- 录图：在一条非默认 stream 上预热 2 次，再用一张 at::cuda::CUDAGraph 录下
+  全部 chunk；单条 stream，未做多 stream 并行（2050 上收益约 10%，3.2 节）。
+  录完释放预热留在缓存中的显存。
+- 溢出：某批截断内的边数超过上限时，client 输出一行提示，把该批上限扩大为
+  新边数加余量，重新预热、录图，并重算本步。
+- 编译：CUDAGraph.h 需要 CUDA runtime 头文件，CMake 优先取 pip torch 配套的
+  nvidia/cuda_runtime/include，不链接 cudart；找不到时只编逐次调用路径。
+
+测试肽（test/protein-infer，17 残基，33 片段，18 类，截断内 7874 条边，上限
+合计 8669 条）每步耗时，取第 2–4 次请求的平均：
+
+| 精度 | batch | 旧 client | --no-cuda-graph | CUDA Graph | 首次请求（含录图） |
+|---|---:|---:|---:|---:|---:|
+| fp32 | 64 | 1.14 s | 1.13 s | 0.61 s | 4.0 s |
+| fp32 | 1 | 1.98 s | 2.04 s | 0.68 s | 6.8 s |
+| fp64 | 64 | 3.32 s | 3.31 s | 3.25 s | 11.7 s |
+| fp64 | 1 | 3.90 s | 3.79 s | 3.43 s | 13.3 s |
+
+- test/protein-sp 的 MD（fp32，batch 64）每步 1.16 s → 0.61 s。
+- **饱和程度**：CUDA Graph 路径 fp32 每条边约 70 µs（0.61 s / 8669 条），
+  单模型大 batch 的饱和值约 64 µs（ALA，batch 64：14.7 ms/片段，约 230 条
+  边），Python 原型的一张图约 72 µs。2050 上已接近饱和，剩余时间几乎都是
+  GPU 计算；补齐的 10% 边也按同样比例计入耗时。
+- **fp64**：GPU 计算占绝对主导，提速很小，与 3.2 节一致。
+- **首次请求**：预热两次加录图，约为 3.5 次逐次调用的耗时；溢出后重新录图的
+  代价相同。
+- **显存**（nvidia-smi，整卡占用，空闲时约 150 MiB）：
+
+  | 情形 | 逐次调用 | CUDA Graph 稳态 | CUDA Graph 峰值 |
+  |---|---:|---:|---:|
+  | fp32，batch 64 | 522 MiB | 930 MiB | 1120 MiB |
+  | fp32，batch 1 | 406 MiB | 1100 MiB | 1184 MiB |
+  | fp64，batch 64 | 752 MiB | 1212 MiB | 1604 MiB |
+
+**一致性**（test/protein-infer/run.sh，cuda:0）：
+
+- fp64 下 CUDA Graph 路径与逐次调用路径（batch 1）的能量相同，力差
+  6e-12 kJ/mol/nm；batch 5 分批时同样。
+- 把构型向质心压缩到 0.9 倍后，17 个 chunk 的边数超过上限，重新录图后结果与
+  逐次调用差 1e-11 kJ/mol/nm；再回到原构型，结果与首次相同。
+- 有限差分（ACE、GLY、PRO、NME 的 99 个坐标）在 CUDA Graph 路径上通过，
+  最大误差 5.6e-4 kJ/mol/nm（最大力 2.4e3）。
+- test/protein-sp 单点：新旧 client 的 ModMLP 能量在 1e-10 Eh 内相同，
+  力差 2e-16 Eh/Å。
+- 录图失败的回退：临时在录制区内加一次同步（.item()）使录图失败，client 在
+  stderr 给出原因后改走逐次调用，结果与参考相同。这一检查没有留在测试脚本中。
 
 ## 4 方案 2：把权重合成一个网络
 
@@ -166,11 +233,15 @@ Python 原型，RTX 2050，fp32。21 类模型，22 原子合成片段，只取�
 
 ## 5 建议顺序
 
-1. 实现固定上限补齐和方案 1，用 test/protein-infer、test/protein-sp 验证：
-   能量、力与现有路径一致，分批无关，有限差分通过。
+1. ~~实现固定上限补齐和方案 1，用 test/protein-infer、test/protein-sp 验证：
+   能量、力与现有路径一致，分批无关，有限差分通过。~~ 已完成（3.5 节）。
 2. 在实际使用的 GPU 和精度下测两组数：
-   - 单模型每片段耗时随 batch 的变化，得到饱和值；
-   - 方案 1 之后整步的每片段耗时。
+   - 单模型每片段耗时随 batch 的变化，得到饱和值（script/hotpp_speedup.py
+     batch）；
+   - 方案 1 之后整步的每片段耗时（test/protein-infer/run.sh 输出的每次请求
+     耗时，或 client 在 MD 中的每步耗时）。
+
+   2050 fp32 上两者已基本相同（3.5 节）。
 3. 若两者差距明显（小 kernel 成为瓶颈），再做方案 2。
 
 待定：目标 GPU 和精度尚未确定。2050 的 fp64 数据没有参考价值；若生产要用 fp64，

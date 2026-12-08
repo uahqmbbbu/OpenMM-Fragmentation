@@ -13,6 +13,7 @@ auto main(int argc, char *argv[]) -> int {
     std::string device{"cpu"};
     std::string precision{"fp32"};
     int batch_size{64};
+    bool no_cuda_graph{false};
 
     CLI::App app{"MLP client: receive protein fragments and run per-residue "
                  "HotPP inference"};
@@ -27,6 +28,9 @@ auto main(int argc, char *argv[]) -> int {
     app.add_option("--precision", precision, "model dtype: fp32 or fp64");
     app.add_option("--batch", batch_size,
                    "fragments of one residue type per forward");
+    app.add_flag("--no-cuda-graph", no_cuda_graph,
+                 "on CUDA, call the models chunk by chunk instead of "
+                 "replaying one CUDA graph per step");
     try {
         app.parse(argc, argv);
     } catch (const CLI::ParseError &e) { return app.exit(e); }
@@ -34,8 +38,8 @@ auto main(int argc, char *argv[]) -> int {
     return client_run::Run(
         input_file,
         [&] {
-            return std::make_unique<ProteinInferencer>(model_prefix, device,
-                                                       precision, batch_size);
+            return std::make_unique<ProteinInferencer>(
+                model_prefix, device, precision, batch_size, !no_cuda_graph);
         },
         [&](const ProteinInferencer &inferencer) {
             std::cout << "protein models " << model_prefix << ", r_max "
@@ -50,5 +54,7 @@ auto main(int argc, char *argv[]) -> int {
                 }
             }
             std::cout << std::endl;
+            std::cout << "inference path: " << inferencer.PathNote()
+                      << std::endl;
         });
 }

@@ -1,5 +1,6 @@
 #! /usr/bin/bash
-# 蛋白片段模型推理（client-protein-torch）检查：能量量级、分批无关、有限差分。
+# 蛋白片段模型推理（client-protein-torch）检查：能量量级、两条计算路径一致、
+# 边数溢出后重新录图、分批无关、有限差分。
 # 复用 test/protein-fragment 的 17 残基肽；本脚本自行编译充当 main 一侧的测试
 # 驱动，client 需先用 ./compile.sh torch 编译。换机器时只需修改下面的配置区。
 set -ue
@@ -34,13 +35,15 @@ client_pid=""
 cleanup() { [ -n "$client_pid" ] && kill "$client_pid" 2>/dev/null || true; }
 trap cleanup EXIT
 
-# 启动 client 后运行驱动；驱动结束时关闭共享内存，client 随之退出
+# 启动 client 后运行驱动；驱动结束时关闭共享内存，client 随之退出。
+# 第 4 个参数是 client 的附加选项（可为空），其余参数交给驱动
 run_case() {
-    local title=$1 precision=$2 batch=$3
-    shift 3
-    echo "######## $title (precision $precision, batch $batch, $DEVICE)"
+    local title=$1 precision=$2 batch=$3 options=$4
+    shift 4
+    echo "######## $title (precision $precision, batch $batch, $DEVICE${options:+, $options})"
+    # shellcheck disable=SC2086 # options 按空白拆成多个参数
     "$CLIENT" -i "$OUT/input" -m "$MODEL_PREFIX" --device "$DEVICE" \
-        --precision "$precision" --batch "$batch" &
+        --precision "$precision" --batch "$batch" $options &
     client_pid=$!
     "$OUT/check_protein_infer" "$DATA/iprotein.xml" "$DATA/istate.xml" \
         "$DATA/iprotein.res" "$SHM" "$@"
@@ -48,11 +51,17 @@ run_case() {
     client_pid=""
 }
 
+# 参考结果用逐次调用路径（边只取截断内的原子对，调用模型自带的 forward）；
+# CUDA 设备上其余各例默认走 CUDA Graph 路径，与之比较即检查两条路径一致。
+# --squeeze 把构型压缩到边数超过首次定下的上限，检查溢出后重新录图并重算
 status=0
-run_case "reference, one fragment per forward" fp64 1 --write "$REF" || status=1
-run_case "uneven batches + finite difference" fp64 5 --compare "$REF" \
+run_case "reference, one call per fragment" fp64 1 --no-cuda-graph \
+    --write "$REF" --squeeze 0.9 || status=1
+run_case "default path, edge overflow" fp64 1 "" --compare "$REF" \
+    --squeeze 0.9 || status=1
+run_case "uneven batches + finite difference" fp64 5 "" --compare "$REF" \
     --fd ACE,GLY,PRO,NME || status=1
-run_case "fp32 smoke test" fp32 64 || status=1
+run_case "fp32 smoke test" fp32 64 "" || status=1
 
 # client 出错（模型不存在）时驱动应立即收到 client 的错误信息，而不是等满超时
 echo "######## client error is reported to main"
