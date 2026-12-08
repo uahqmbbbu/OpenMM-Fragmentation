@@ -16,6 +16,7 @@ struct ModelCapH {
 
 struct ModelFrag {
     int sign;
+    bool chain; // 链片段：真实原子经共价键相连，Update 检查其连通性
     std::int64_t atom_begin;
     std::vector<int> atoms;
     std::vector<ModelCapH> caps;

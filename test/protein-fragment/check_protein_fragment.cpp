@@ -10,7 +10,8 @@
 //   5. 序列化往返后片段不变
 // 错误体系（在内存中改动残基信息或 System）:
 //   N 端未封端、C 端未封端、不支持的残基名、二硫键、残基跨 region、
-//   HAngles 式约束（氢有两个键连原子）
+//   HAngles 式约束（氢有两个键连原子）、坐标未按分子展开（链在周期边界处
+//   断开，片段内成键原子相距一个盒长）
 //
 // 编译运行见同目录 run.sh；可选第四个参数为输出 XYZ 文件。
 #include <array>
@@ -405,6 +406,28 @@ auto main(int argc, char *argv[]) -> int {
 
         std::printf("== error cases\n");
         CheckErrors(argv[1], info);
+
+        // 坐标未按分子展开：TRP 起的原子平移 3 nm，TRP 两侧肽键断开
+        {
+            const int N = system->getNumParticles();
+            ProteinFragment fragment(*system, {{0, N - 1}}, info);
+            fragment.Initialize();
+            std::vector<int> atomic_numbers(N);
+            std::vector<double> xyz(3 * static_cast<std::size_t>(N));
+            const int shift_from = FindAtom(info, "TRP", "N");
+            for (int i = 0; i < N; ++i) {
+                atomic_numbers[i] =
+                    AtomicNumberFromMass(system->getParticleMass(i), i);
+                for (int d = 0; d < 3; ++d) {
+                    xyz[3 * i + d] = state->getPositions()[i][d] +
+                                     (d == 0 && i >= shift_from ? 3.0 : 0.0);
+                }
+            }
+            ModelInputBuilder builder;
+            builder.Build(fragment.frags, atomic_numbers);
+            ExpectError("coordinates not unwrapped", "unwrapped",
+                        [&] { builder.Update(xyz.data()); });
+        }
     } catch (const std::exception &e) {
         std::printf("[FAIL] unexpected error: %s\n", e.what());
         return 1;

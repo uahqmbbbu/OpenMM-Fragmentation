@@ -2,11 +2,51 @@
 #include <array>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "infer/input_builder.h"
 
 namespace {
+
+// 成键原子的最大允许距离，nm；片段中最长的 C-S、P-O 键不到 0.2 nm
+constexpr double kMaxBondDistance = 0.3;
+constexpr double kMaxBondDistanceSquared = kMaxBondDistance * kMaxBondDistance;
+
+auto UnwrapError(const std::string &what) -> std::runtime_error {
+    return std::runtime_error(
+        "ModelInputBuilder: " + what + " (more than " +
+        std::to_string(kMaxBondDistance) +
+        " nm); the coordinates may not be unwrapped across periodic "
+        "boundaries");
+}
+
+// 链片段的真实原子经共价键相连：以 kMaxBondDistance 判断相邻，从第一个原子
+// 出发应能到达全部原子。坐标未按分子展开时链在周期边界处断开，一部分原子
+// 平移了一个盒长，到达不了；只有成键原子相距过远才会断开，正常构象不会误报
+auto IsConnected(const double *xyz, std::size_t count) -> bool {
+    std::vector<char> reached(count, 0);
+    std::vector<std::size_t> stack{0};
+    reached[0] = 1;
+    std::size_t found = 1;
+    while (!stack.empty() && found < count) {
+        const std::size_t a = stack.back();
+        stack.pop_back();
+        for (std::size_t b = 0; b < count; ++b) {
+            if (reached[b] != 0) { continue; }
+            const double dx = xyz[3 * b] - xyz[3 * a];
+            const double dy = xyz[3 * b + 1] - xyz[3 * a + 1];
+            const double dz = xyz[3 * b + 2] - xyz[3 * a + 2];
+            if (dx * dx + dy * dy + dz * dz < kMaxBondDistanceSquared) {
+                reached[b] = 1;
+                ++found;
+                stack.push_back(b);
+            }
+        }
+    }
+    return found == count;
+}
 
 auto ReadXYZ(const double *positions, int atom) -> std::array<double, 3> {
     const auto offset = 3 * static_cast<std::size_t>(atom);
@@ -40,6 +80,8 @@ auto ModelInputBuilder::Build(const std::vector<FragUnit> &frags,
 
         ModelFrag mfrag;
         mfrag.sign = unit.type == FragmentType::CHAIN_OVERLAP ? -1 : 1;
+        mfrag.chain = unit.type == FragmentType::CHAIN_MAIN ||
+                      unit.type == FragmentType::CHAIN_OVERLAP;
         mfrag.atom_begin = input.ptr.back();
         mfrag.atoms = unit.atoms;
         int local = 0;
@@ -70,7 +112,8 @@ auto ModelInputBuilder::Build(const std::vector<FragUnit> &frags,
 }
 
 auto ModelInputBuilder::Update(const double *positions) -> void {
-    for (const auto &mfrag : mfrags) {
+    for (std::size_t index = 0; index < mfrags.size(); ++index) {
+        const auto &mfrag = mfrags[index];
         double *destination = input.positions.data() + 3 * mfrag.atom_begin;
         for (const int atom : mfrag.atoms) {
             const auto xyz = ReadXYZ(positions, atom);
@@ -78,6 +121,12 @@ auto ModelInputBuilder::Update(const double *positions) -> void {
             destination[1] = xyz[1];
             destination[2] = xyz[2];
             destination += 3;
+        }
+        if (mfrag.chain &&
+            !IsConnected(input.positions.data() + 3 * mfrag.atom_begin,
+                         mfrag.atoms.size())) {
+            throw UnwrapError("atoms of fragment " + std::to_string(index) +
+                              " are not connected by bonded distances");
         }
         for (const auto &cap : mfrag.caps) {
             const auto root = ReadXYZ(positions, cap.root);
@@ -89,6 +138,13 @@ auto ModelInputBuilder::Update(const double *positions) -> void {
             if (!(distance > 0.0)) {
                 throw std::runtime_error(
                     "ModelInputBuilder: cap hydrogen anchors coincide");
+            }
+            // 封端 H 的两个锚点是成键原子，相距过远时封端 H 会被放到错误位置
+            if (distance > kMaxBondDistance) {
+                throw UnwrapError("cap hydrogen anchors " +
+                                  std::to_string(cap.root) + " and " +
+                                  std::to_string(cap.con) + " are " +
+                                  std::to_string(distance) + " nm apart");
             }
             const double scale = cap.length / distance;
             destination[0] = root[0] + dx * scale;
