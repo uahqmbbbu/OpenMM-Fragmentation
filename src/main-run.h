@@ -17,6 +17,7 @@
 #include "inp.h"
 #include "main-cli.h"
 #include "main-setup.h"
+#include "md/frames.h"
 #include "md/md.h"
 #include "system-prepare.h"
 
@@ -38,6 +39,10 @@ inline auto Run(const CliOptions &opt, ForceField force_field,
                 const MakeFragment &make_fragment) -> int {
     const bool amoeba = force_field == ForceField::Amoeba;
     main_setup::CheckLongRangeOption(opt, amoeba);
+    md::FramesOptions frames;
+    if (!opt.frames_file.empty()) {
+        frames = main_setup::BuildFramesOptions(opt);
+    }
     const auto inp = ParseInpFile(opt.input_file);
     auto prepared = PrepareSystems(opt, inp);
     auto solute = std::move(prepared.solute);
@@ -86,7 +91,7 @@ inline auto Run(const CliOptions &opt, ForceField force_field,
     }
 
     // 多帧单点按 force group 拆分能量；group 须在建 Context 前设好
-    std::vector<main_setup::EnergyGroup> energy_groups;
+    std::vector<md::EnergyGroup> energy_groups;
     if (!opt.frames_file.empty()) {
         energy_groups = main_setup::AssignEnergyGroups(*full.system);
     }
@@ -94,7 +99,7 @@ inline auto Run(const CliOptions &opt, ForceField force_field,
     main_setup::CreateFullContext(full, opt, *full_state);
     const auto run = main_setup::BuildRunOptions(opt, inp, *full.system);
     if (!opt.frames_file.empty()) {
-        main_setup::SinglePointFrames(*full.context, energy_groups, opt);
+        md::SinglePointFrames(*full.context, energy_groups, frames);
     } else if (opt.sp) {
         md::SinglePoint(*full.context, run, full_atomic_numbers);
     } else {
