@@ -1,6 +1,8 @@
 #! /usr/bin/bash
-# main-protein + client-protein-torch 端到端：真空中的测试肽，完整体系即溶质，
-# 体系、State 与残基信息取自 test/protein-fragment。
+# main-protein + 蛋白片段 client 端到端：真空中的测试肽，完整体系即溶质，
+# 体系、State 与残基信息取自 test/protein-fragment。默认用基础版
+# client-protein-torch；设置 MERGED（合并文件，见 README）时改用加速版
+# client-protein-merged，BATCH 不再起作用。
 #   MODE=frames（默认）：多帧单点，按 force group 输出能量；此时 standard 与
 #     ModMM 应正好抵消，ModMLP 为片段模型的总能量
 #   MODE=md：按 input 的 steps 跑几步 MD
@@ -13,6 +15,7 @@ MODE="${MODE:-frames}"
 DEVICE="${DEVICE:-cpu}"     # client 的 torch 设备，如 cuda:0
 PRECISION="${PRECISION:-fp64}"
 BATCH="${BATCH:-64}"
+MERGED="${MERGED:-}"        # 合并文件；设置时用 client-protein-merged
 PLAT=Reference
 THREADS=4
 
@@ -20,7 +23,13 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)  # 仓库根目录
 HERE="$ROOT/test/protein-sp"
 DATA="$ROOT/test/protein-fragment"
 MAIN="${MAIN:-$ROOT/release/main-protein}"
-CLIENT="${CLIENT:-$ROOT/release/client-protein-torch}"
+if [ -n "$MERGED" ]; then
+    CLIENT="${CLIENT:-$ROOT/release/client-protein-merged}"
+    CLIENT_ARGS=(--merged "$MERGED")
+else
+    CLIENT="${CLIENT:-$ROOT/release/client-protein-torch}"
+    CLIENT_ARGS=(--batch "$BATCH")
+fi
 OUT="${OUT:-$ROOT/build/main/test-protein-sp}" # 输出目录
 # ---------------------------------------------------------------
 
@@ -38,7 +47,7 @@ case "$MODE" in
 esac
 
 "$CLIENT" -i "$HERE/input" -m "$MODEL_PREFIX" --device "$DEVICE" \
-    --precision "$PRECISION" --batch "$BATCH" > log.client 2>&1 &
+    --precision "$PRECISION" "${CLIENT_ARGS[@]}" > log.client 2>&1 &
 client_pid=$!
 
 status=0

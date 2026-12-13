@@ -9,7 +9,7 @@ cmake_minimum_required(VERSION 3.12)
 project(OpenMMMLP LANGUAGES CXX)
 
 option(BUILD_MAIN "Build main-nucleic, main-protein and main-mm (XML-only OpenMM)" ON)
-option(BUILD_TORCH_CLIENT "Build client-nucleic-torch and client-protein-torch (libtorch only)" ON)
+option(BUILD_TORCH_CLIENT "Build client-nucleic-torch, client-protein-torch and client-protein-merged (libtorch only)" ON)
 option(BUILD_SYMMETRIX_CLIENT "Build client-nucleic-symmetrix" OFF)
 if(NOT BUILD_MAIN AND NOT BUILD_TORCH_CLIENT AND NOT BUILD_SYMMETRIX_CLIENT)
     message(FATAL_ERROR "nothing to build: all client options are OFF")
@@ -141,7 +141,8 @@ if(BUILD_MAIN)
 endif()
 
 # ----------------------------------------------------------------------------
-# client-nucleic-torch / client-protein-torch: 独立进程的推理 client,
+# client-nucleic-torch / client-protein-torch / client-protein-merged:
+# 独立进程的推理 client,
 # 只链 libtorch + 系统库,
 # 刻意不链 OpenMM/mlpforce —— 跨进程边界只交换共享内存里的 POD 数据,
 # 两边 C++ ABI 不同也无所谓
@@ -266,9 +267,10 @@ if(BUILD_TORCH_CLIENT)
     list(REMOVE_ITEM CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES
         "${LIBTORCH_INCLUDE_DIR}"
         "${LIBTORCH_INCLUDE_DIR}/torch/csrc/api/include")
-    # 两个 torch client 共用 shm 与片段输入的源码，各自的推理后端不同：
+    # torch client 共用 shm 与片段输入的源码，各自的推理后端不同：
     # client-nucleic-torch 跑单个 MACE 模型，client-protein-torch 按残基类型
-    # 跑各自的 HotPP 模型
+    # 逐类跑各自的 HotPP 模型（基础版），client-protein-merged 跑 21 类合成的
+    # 一个网络（加速版）
     set(_torch_client_common
         ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/input_builder.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ipc/shm_os.cpp
@@ -282,8 +284,15 @@ if(BUILD_TORCH_CLIENT)
     add_executable(client-protein-torch
         ${CMAKE_CURRENT_SOURCE_DIR}/src/client-protein-torch.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/protein_inferencer.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/protein_common.cpp
         ${_torch_client_common})
-    foreach(_client client-nucleic-torch client-protein-torch)
+    add_executable(client-protein-merged
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/client-protein-merged.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/merged_protein_inferencer.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/infer/protein_common.cpp
+        ${_torch_client_common})
+    foreach(_client client-nucleic-torch client-protein-torch
+            client-protein-merged)
         target_include_directories(${_client} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/src)
         # libtorch 头按 SYSTEM 包含: 第三方头的警告不进我们的编译与 clang-tidy 输出
@@ -316,19 +325,19 @@ if(BUILD_TORCH_CLIENT)
         install(TARGETS ${_client} DESTINATION release)
     endforeach()
 
-    # client-protein-torch 的 CUDA Graph 路径要包含 ATen/cuda/CUDAGraph.h，
+    # client-protein-merged 的 CUDA Graph 要包含 ATen/cuda/CUDAGraph.h，
     # 后者引用 CUDA runtime 的头文件（只用其中的类型，不链接 cudart）。
     # 只看 cuda_runtime_api.h 是否存在不够：pip 的 nvidia-cuda-runtime 包缺
     # crt/host_defines.h 等依赖。因此对每个候选目录实际编译一次包含
     # CUDAGraph.h 的探测源码，取第一个通过的；都不通过或 libtorch 不带 CUDA
-    # 时只编逐次调用路径。可用 -DPROTEIN_CUDA_INCLUDE_DIR=... 指定首选目录；
+    # 时不录图，每步直接计算。可用 -DPROTEIN_CUDA_INCLUDE_DIR=... 指定首选目录；
     # 其次是 CMAKE_INCLUDE_PATH 的各项、CMAKE_PREFIX_PATH 各项下的 include
     # （CMake 变量与同名环境变量）以及标准搜索在系统目录中找到的目录，再依次
     # 是各 CUDA 环境变量与常见位置。这些路径逐项列出、逐项探测：find_path 只
     # 返回第一个含 cuda_runtime_api.h 的目录，若它恰好不完整（如 pip 的头文件
     # 排在完整 Toolkit 前面），后面的目录就没有机会
     set(PROTEIN_CUDA_INCLUDE_DIR "" CACHE PATH
-        "CUDA runtime headers for the client-protein-torch CUDA graph path")
+        "CUDA runtime headers for the client-protein-merged CUDA graph")
     set(_protein_cuda_graph_dir "")
     if(LIBTORCH_CUDA_LIBRARY AND LIBC10_CUDA_LIBRARY)
         get_filename_component(_torch_site "${LIBTORCH_ROOT}" DIRECTORY)
@@ -385,20 +394,20 @@ if(BUILD_TORCH_CLIENT)
                 break()
             endif()
             string(REGEX MATCH "fatal error: [^\n]*" _probe_error "${_probe_log}")
-            message(STATUS "client-protein-torch CUDA graph: ${_dir} "
+            message(STATUS "client-protein-merged CUDA graph: ${_dir} "
                 "does not compile CUDAGraph.h (${_probe_error})")
         endforeach()
         set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_saved_target_type}")
     endif()
     if(_protein_cuda_graph_dir)
-        target_include_directories(client-protein-torch SYSTEM PRIVATE
+        target_include_directories(client-protein-merged SYSTEM PRIVATE
             "${_protein_cuda_graph_dir}")
-        target_compile_definitions(client-protein-torch PRIVATE
+        target_compile_definitions(client-protein-merged PRIVATE
             PROTEIN_CUDA_GRAPH)
-        message(STATUS "client-protein-torch CUDA graph: enabled "
+        message(STATUS "client-protein-merged CUDA graph: enabled "
             "(CUDA runtime headers in ${_protein_cuda_graph_dir})")
     else()
-        message(STATUS "client-protein-torch CUDA graph: disabled "
+        message(STATUS "client-protein-merged CUDA graph: disabled "
             "(CPU-only libtorch or no usable CUDA runtime headers; "
             "set CUDA_HOME or -DPROTEIN_CUDA_INCLUDE_DIR to a CUDA toolkit)")
     endif()
