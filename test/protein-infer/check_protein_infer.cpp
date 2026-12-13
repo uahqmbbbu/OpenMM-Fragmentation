@@ -5,7 +5,9 @@
 //   1. 能量与力有限；总能量与孤立原子能量之和相比在合理范围内（结合能约
 //      为 0–2%），各类模型的能量单位（Hartree / eV）若用错会差数十倍
 //   2. --write / --compare：保存或比较一次推理的能量与力，用于检查不同
-//      batch 下分批与结果回填与片段顺序无关，以及两个 client 结果一致
+//      batch 下分批与结果回填与片段顺序无关，以及两个 client 结果一致。
+//      两者应只差舍入误差：默认按 fp64 比较；--fp32 表示 client 用 fp32 模型，
+//      与 fp64 的参考结果比较时放宽到 fp32 的舍入
 //   3. --squeeze 系数：首次推理之后，把全部原子向质心按该系数压缩再推理一次，
 //      再回到原坐标推理一次。压缩后片段内截断半径内的边数明显增多，超过
 //      client-protein-merged 按首次构型定下的边数上限，用来检查溢出后扩大
@@ -114,21 +116,32 @@ auto ReadResult(const std::string &path, std::size_t size) -> Result {
     return result;
 }
 
-auto CompareResult(const Result &result, const Result &reference,
+// 两次推理应只差舍入误差。fp64：能量相对差 1e-12（测试肽约 2e-5 kJ/mol，
+// 实测 1e-8 量级），力 1e-6 kJ/mol/nm（实测 1e-11 量级）。fp32：能量相对差
+// 5e-7、力为最大力的 1e-3（测试肽约 10 kJ/mol 与 4.5 kJ/mol/nm）；与 fp64
+// 参考实测差 1 kJ/mol 与 0.4 kJ/mol/nm 以内，GPU 上累加顺序不定，各次运行
+// 不同。力的门槛对 fp64 很紧，能量门槛主要防整体平移（如 GroundEnergy
+// 用错），这种错误不改变力
+auto CompareResult(const Result &result, const Result &reference, bool fp32,
                    const std::string &label = "same as reference") -> void {
     const double energy_error = std::abs(result.energy - reference.energy);
     double force_error = 0.0;
+    double max_force = 0.0;
     for (std::size_t i = 0; i < result.forces.size(); ++i) {
         force_error = std::max(
             force_error, std::abs(result.forces[i] - reference.forces[i]));
+        max_force = std::max(max_force, std::abs(reference.forces[i]));
     }
-    char text[200];
+    const double energy_limit =
+        (fp32 ? 5e-7 : 1e-12) * std::abs(reference.energy) + 1e-6;
+    const double force_limit = fp32 ? 1e-3 * max_force : 1e-6;
+    char text[256];
     std::snprintf(text, sizeof(text),
-                  "%s: |dE| %.3e kJ/mol, max |dF| %.3e kJ/mol/nm",
-                  label.c_str(), energy_error, force_error);
-    Check(energy_error < 1e-6 * std::abs(reference.energy) + 1e-6 &&
-              force_error < 1e-6,
-          text);
+                  "%s: |dE| %.3e kJ/mol (limit %.1e), max |dF| %.3e kJ/mol/nm "
+                  "(limit %.1e)",
+                  label.c_str(), energy_error, energy_limit, force_error,
+                  force_limit);
+    Check(energy_error < energy_limit && force_error < force_limit, text);
 }
 
 // 所选原子逐坐标中心差分：F = -dE/dx
@@ -182,8 +195,8 @@ auto main(int argc, char *argv[]) -> int {
     if (argc < 5) {
         std::fprintf(stderr,
                      "usage: %s system.xml state.xml residue-info shm-name "
-                     "[--write file | --compare file] [--squeeze factor] "
-                     "[--fd RES,RES,...]\n",
+                     "[--write file | --compare file] [--fp32] "
+                     "[--squeeze factor] [--fd RES,RES,...]\n",
                      argv[0]);
         return 2;
     }
@@ -191,12 +204,15 @@ auto main(int argc, char *argv[]) -> int {
     std::string compare_path;
     std::set<std::string> fd_residues;
     double squeeze = 0.0;
+    bool fp32 = false;
     for (int i = 5; i < argc; ++i) {
         const std::string option = argv[i];
         if (option == "--write" && i + 1 < argc) {
             write_path = argv[++i];
         } else if (option == "--compare" && i + 1 < argc) {
             compare_path = argv[++i];
+        } else if (option == "--fp32") {
+            fp32 = true;
         } else if (option == "--squeeze" && i + 1 < argc) {
             squeeze = std::stod(argv[++i]);
         } else if (option == "--fd" && i + 1 < argc) {
@@ -275,7 +291,8 @@ auto main(int argc, char *argv[]) -> int {
         }
         if (!compare_path.empty()) {
             CompareResult(result,
-                          ReadResult(compare_path, result.forces.size()));
+                          ReadResult(compare_path, result.forces.size()),
+                          fp32);
         }
         if (squeeze > 0.0) {
             std::vector<double> squeezed = positions;
@@ -300,9 +317,9 @@ auto main(int argc, char *argv[]) -> int {
                 CompareResult(pressed,
                               ReadResult(compare_path + ".squeeze",
                                          pressed.forces.size()),
-                              "squeezed, same as reference");
+                              fp32, "squeezed, same as reference");
             }
-            CompareResult(Evaluate(*channel, positions, true), result,
+            CompareResult(Evaluate(*channel, positions, true), result, fp32,
                           "back to the original positions, same as before");
         }
         if (!fd_residues.empty()) {

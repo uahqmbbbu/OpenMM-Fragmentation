@@ -4,6 +4,7 @@
 #   client-protein-merged（加速版，21 类合成一个网络）：与基础版结果一致、边数
 #     溢出后重新划分并录图、分多块、不录图时结果相同、有限差分、原模型与合并
 #     文件不符时报错
+#   两个 client 的 fp32 结果与 fp64 参考相差都在 fp32 的舍入以内
 # 复用 test/protein-fragment 的 17 残基肽；本脚本自行编译充当 main 一侧的测试
 # 驱动，client 需先用 ./compile.sh torch 编译。合并文件不存在时用
 # script/hotpp_merge.py 导出（需要带 torch 的 python）。换机器时只需修改下面的
@@ -142,8 +143,9 @@ run_case "basic: reference, one fragment per call" \
 run_case "basic: uneven batches + finite difference" \
     "$BASIC --precision fp64 --batch 5" - \
     --compare "$REF" --fd ACE,GLY,PRO,NME || status=1
-run_case "basic: fp32 smoke test" "$BASIC --precision fp32 --batch 64" - \
-    || status=1
+run_case "basic: fp32, close to the fp64 reference" \
+    "$BASIC --precision fp32 --batch 64" - \
+    --compare "$REF" --fp32 --squeeze 0.9 || status=1
 
 # 加速版与基础版的参考结果比较。压缩构型的边数超过首次定下的上限，检查溢出后
 # 重新划分、重新录图并重算
@@ -154,7 +156,9 @@ run_case "merged: several blocks + finite difference" \
     --compare "$REF" --fd ACE,GLY,PRO,NME || status=1
 run_case "merged: run directly, without CUDA graph" \
     "$FAST --precision fp64 --no-cuda-graph" - --compare "$REF" || status=1
-run_case "merged: fp32 smoke test" "$FAST --precision fp32" graph || status=1
+run_case "merged: fp32, close to the fp64 reference, edge overflow" \
+    "$FAST --precision fp32" overflow --compare "$REF" --fp32 --squeeze 0.9 \
+    || status=1
 
 run_error_case "basic: missing model directory" \
     "$CLIENT -m $OUT/no-such-model-dir" "no-such-model-" || status=1

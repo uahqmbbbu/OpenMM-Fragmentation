@@ -50,9 +50,24 @@ def children(module):
 
 
 def kind_cutoff(originals, kind):
-    model = originals[kind]
-    return max(float(b.node_block.graph_conv.radial_fn.cutoff_fn.cutoff)
-               for side in ('base', 'delta') for b in children(getattr(model.models, side).en_equivalent_blocks))
+    """建边用的截断半径：原模型顶层的 cutoff，与基础版、LAMMPS 相同。"""
+    return float(originals[kind].cutoff)
+
+
+def check_cutoffs(name, model):
+    """网络内部各处的截断半径必须与顶层 cutoff 相同。
+
+    基础版和 LAMMPS 按顶层 cutoff 建边；内部截断半径更大时，两者之间的原子对
+    在原模型中不算、在合并网络中却有贡献，结果会不同，因此拒绝导出。
+    """
+    top = float(model.cutoff)
+    if not top > 0:
+        raise ValueError(f'{name}: cutoff 必须为正')
+    for label in ('base', 'delta'):
+        for path, m in getattr(model.models, label).named_modules():
+            if path.endswith('cutoff_fn') and float(m.cutoff) != top:
+                raise ValueError(f'{name}/{label}.{path}: 截断半径 {float(m.cutoff)} Å 与模型的 cutoff '
+                                 f'{top} Å 不同，合并网络不支持')
 
 
 def stack_attr(modules, name):
@@ -604,6 +619,7 @@ def load_originals(directory):
         expected = torch.eye(5)[:, :5 if name in ('CYS', 'MET') else 4]
         if not torch.equal(ge.embedding_layer.z_weights.weight, expected):
             raise ValueError(f'{name}: GroundEnergy 需要 one-hot [5,4/5]')
+        check_cutoffs(name, model)
         for label in ('base', 'delta'):
             net = getattr(model.models, label)
             if fingerprint(net) != reference:
