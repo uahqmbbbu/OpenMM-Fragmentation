@@ -57,7 +57,7 @@ def get_box(config):
 def get_system_options(config, kind, nocutoff=False):
     """nocutoff=True 时固定为 NoCutoff、非周期，不读 inp 的 nonbonded/cutoff。
 
-    amoeba 子命令的溶质 System 使用此模式：周期溶质 System 会把溶质与自身周期像
+    溶质 System（--solute-system）使用此模式：周期溶质 System 会把溶质与自身周期像
     的作用一并扣除，而这部分应保留在 full System 中。
     """
     from openmm import app
@@ -154,6 +154,71 @@ def build_openmm(files, config, options, periodic):
         box=topology.getPeriodicBoxVectors(),
         topology=topology,
     )
+
+
+def parse_regions(config, num_atoms):
+    """inp 的 regions 展开为 0-based 原子序号，规则与 main 的 ParseAtomRegions 一致。"""
+    count = int(get_one(config, "regions", "0"))
+    if count <= 0:
+        raise ValueError("--solute-system requires regions in the inp file")
+    selected = []
+    for region in range(1, count + 1):
+        values = config.get(f"region{region}", [])
+        if len(values) != 2:
+            raise ValueError(f"region{region} must be begin;end")
+        begin, end = int(values[0]), int(values[1])
+        if not 1 <= begin <= end <= num_atoms:
+            raise ValueError(
+                f"region{region} = {begin};{end} is outside 1..{num_atoms}"
+            )
+        selected.extend(range(begin - 1, end))
+    if len(set(selected)) != len(selected):
+        raise ValueError("regions overlap")
+    return selected
+
+
+def extract_topology(topology, selected):
+    """按 selected 的顺序取出子拓扑：第 k 个选中原子就是溶质的第 k 个原子。"""
+    from openmm import app
+
+    atoms = list(topology.atoms())
+    chosen = set(selected)
+    solute = app.Topology()
+    new_atoms = {}
+    old_chain = old_residue = chain = residue = None
+    for index in selected:
+        atom = atoms[index]
+        if atom.residue is not old_residue:
+            old_residue = atom.residue
+            if any(other.index not in chosen for other in old_residue.atoms()):
+                raise ValueError(
+                    f"regions cut through residue {old_residue.name} {old_residue.id}"
+                )
+            if old_residue.chain is not old_chain:
+                old_chain = old_residue.chain
+                chain = solute.addChain(old_chain.id)
+            residue = solute.addResidue(
+                old_residue.name, chain, old_residue.id, old_residue.insertionCode
+            )
+        new_atoms[index] = solute.addAtom(atom.name, atom.element, residue, atom.id)
+
+    for bond in topology.bonds():
+        inside = [atom.index in chosen for atom in bond]
+        if all(inside):
+            solute.addBond(
+                new_atoms[bond[0].index], new_atoms[bond[1].index], bond.type, bond.order
+            )
+        elif any(inside):
+            raise ValueError(f"regions cut the bond {bond[0]} - {bond[1]}")
+    return solute
+
+
+def build_openmm_solute(topology, config, options):
+    from openmm import app
+
+    solute = extract_topology(topology, parse_regions(config, topology.getNumAtoms()))
+    system = app.ForceField(*config["ff"]).createSystem(solute, **options)
+    return BuildResult(system, topology=solute)
 
 
 def build_amber(files, config, options, periodic):
@@ -318,6 +383,9 @@ def prepare(args):
         solute_result = build_amoeba(
             args.solute_amoeba, config, solute_options, solute_periodic
         )
+    elif args.command == "openmm" and args.solute_system:
+        solute_options, _ = get_system_options(config, args.command, nocutoff=True)
+        solute_result = build_openmm_solute(result.topology, config, solute_options)
     if args.coord:
         apply_coord(result, args.coord)
 
@@ -337,7 +405,7 @@ def prepare(args):
             XmlSerializer.serialize(solute_result.system)
         )
     if args.residue_info:
-        # amoeba 子命令对应溶质 System
+        # 生成了溶质 System 时按溶质输出
         info_result = solute_result or result
         write_residue_info(
             args.residue_info,
@@ -374,8 +442,13 @@ def make_parser():
         subparser.add_argument(
             "--residue-info",
             help="output protein residue info for fragmentation "
-            "(amoeba: follows --solute-system order)",
+            "(follows --solute-system when given)",
         )
+    subparsers.choices["openmm"].add_argument(
+        "--solute-system",
+        help="optional output solute System XML, cut from the full structure by "
+        "the inp regions (always NoCutoff, non-periodic)",
+    )
     amoeba_parser = subparsers.choices["amoeba"]
     amoeba_parser.add_argument(
         "--solute-amoeba",

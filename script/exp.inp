@@ -4,7 +4,7 @@
 # boxsize       纳米，结构无盒子且 pdc=1 时使用，默认 8.0
 # nonbonded     nocutoff、cutoffnonperiodic、cutoffperiodic、ewald、pme、ljpme
 # cutoff        纳米，nonbonded 不是 nocutoff 时必填
-#               amoeba 子命令的溶质与 long-range System 不读取 pdc/nonbonded/cutoff，
+#               --solute-system 输出的溶质 System 不读取 pdc/nonbonded/cutoff，
 #               固定为 NoCutoff、非周期
 # shakeH        1 使用 HBonds 约束，0 关闭
 # dt            皮秒；生成 integrator.xml 时必填
@@ -13,7 +13,8 @@
 # pressure      bar，默认 0
 # regions       原子区间个数
 # regionN       完整 System 的 1-based 原子序号闭区间，不是残基号
-#               选中数必须等于纯核酸 System 的粒子数，区间不得重叠
+#               选中数必须等于溶质 System 的粒子数，区间不得重叠
+#               openmm 子命令的 --solute-system 按它从完整结构取出溶质
 
 pdc = 0, boxsize = 8.0,
 nonbonded = nocutoff,

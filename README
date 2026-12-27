@@ -54,16 +54,25 @@ solute.res 溶质的残基信息，只有蛋白需要
 可用 script/prepare_system.py 生成这些文件，inp 的选项说明见 script/exp.inp 与
 script/exp-amoeba.inp。
 
-Amber 体系的完整体系与溶质各运行一次 prepare_system.py。openmm 子命令读
-PDB/PDBx/mmCIF，力场取自 inp 的 ff；amber 子命令读 prmtop 与可选的 rst7/inpcrd：
+Amber 体系用 openmm 子命令读 PDB/PDBx/mmCIF，力场取自 inp 的 ff。给出
+--solute-system 时按 inp 的 regions 从完整结构取出溶质，同时生成完整体系与溶质：
 
 python script/prepare_system.py openmm full.pdb -i input.inp \
-    --system full-system.xml --state full-state.xml --integrator integrator.xml
-python script/prepare_system.py openmm solute.pdb -i solute.inp \
-    --system solute-system.xml --residue-info solute.res
+    --system full-system.xml --solute-system solute-system.xml \
+    --residue-info solute.res \
+    --state full-state.xml --integrator integrator.xml
 
-溶质另用一份 inp：pdc = 0、nonbonded = nocutoff、pressure = 0，ff 与 shakeH 和完整
-体系相同。核酸去掉 --residue-info。
+溶质 System 固定为 NoCutoff、非周期，ff 与 shakeH 和完整体系相同。regions 须包含
+完整的残基，不能切断化学键。核酸去掉 --residue-info。
+
+amber 子命令读 prmtop 与可选的 rst7/inpcrd，完整体系与溶质各运行一次。溶质用只含
+溶质的 prmtop 和另一份 inp：pdc = 0、nonbonded = nocutoff、pressure = 0，shakeH 和
+完整体系相同：
+
+python script/prepare_system.py amber full.prmtop full.rst7 -i input.inp \
+    --system full-system.xml --state full-state.xml --integrator integrator.xml
+python script/prepare_system.py amber solute.prmtop -i solute.inp \
+    --system solute-system.xml --residue-info solute.res
 
 long-range 跟随外层力场：Amber 体系的 long-range System 是 Amber 溶质 System，
 AMOEBA 体系的 long-range 直接取自溶质 AMOEBA System，不再另建 Amber System。
