@@ -45,18 +45,32 @@ module load cuda）后重新编译。
 2. 准备 OpenMM XML
 
 运行前需准备:
-full-system.xml
-nucleic-system.xml
-full-state.xml 和
-integrator.xml。
-完整和纯核酸体系分别序列化；核酸不需要单独 state，main 会从完整 state 按原子选区裁剪初始状态。
-可用 script/prepare_system.py 生成这些 XML。
+full-system.xml 完整体系
+solute-system.xml 溶质（核酸或蛋白）
+full-state.xml 完整体系的坐标、速度与盒子
+integrator.xml
+solute.res 溶质的残基信息，只有蛋白需要
+溶质不需要单独 state，main 会从完整 state 按原子选区裁剪初始状态。
+可用 script/prepare_system.py 生成这些文件，inp 的选项说明见 script/exp.inp 与
+script/exp-amoeba.inp。
+
+Amber 体系的完整体系与溶质各运行一次 prepare_system.py。openmm 子命令读
+PDB/PDBx/mmCIF，力场取自 inp 的 ff；amber 子命令读 prmtop 与可选的 rst7/inpcrd：
+
+python script/prepare_system.py openmm full.pdb -i input.inp \
+    --system full-system.xml --state full-state.xml --integrator integrator.xml
+python script/prepare_system.py openmm solute.pdb -i solute.inp \
+    --system solute-system.xml --residue-info solute.res
+
+溶质另用一份 inp：pdc = 0、nonbonded = nocutoff、pressure = 0，ff 与 shakeH 和完整
+体系相同。核酸去掉 --residue-info。
 
 long-range 跟随外层力场：Amber 体系的 long-range System 是 Amber 溶质 System，
 AMOEBA 体系的 long-range 直接取自溶质 AMOEBA System，不再另建 Amber System。
 
 AMOEBA full 和 solute 分别使用各自的 Tinker XYZ + PRM/KEY。
-amoeba 子命令一次生成 full AMOEBA、solute AMOEBA 与 full State:
+amoeba 子命令一次生成 full AMOEBA、solute AMOEBA 与 full State，蛋白另加
+--residue-info solute.res（按溶质输出）:
 
 python script/prepare_system.py amoeba full.xyz full.prm \
     --solute-amoeba nucleic.xyz nucleic.prm \
@@ -76,11 +90,17 @@ inp 的 pdc/nonbonded/cutoff 只作用于 full System。solute AMOEBA System
 掉溶质与自身周期像的作用，而这部分应保留在 full System 中。AMOEBA 溶质的
 polarization、mutualinducedtargetepsilon 等其余选项仍取自 inp。
 
+蛋白溶质的要求（不满足时 main 报错）：
+每条链两端用 ACE 与 NME 封端，中间至少一个残基；每个 region 恰好是一条完整的链
+ASP/GLU 去质子化，LYS/ARG 质子化，HIS 为中性（HIS/HID/HIE），CYS 带 HG
+不支持二硫键、环肽和 20 种标准氨基酸以外的残基
+
 3. 运行 main/client
 
-inp 的 regions 现在按完整 System 的 1-based 原子序号定义闭区间。
-各区间按书写顺序展开，第 k 个选中原子对应核酸 System 的第 k 个原子。
-选中原子总数必须与核酸粒子数一致，区间不得重叠。shm 指定通道名，缺省 mlp0。
+inp 的 regions 按完整 System 的 1-based 原子序号定义闭区间。
+各区间按书写顺序展开，第 k 个选中原子对应溶质 System 的第 k 个原子。
+选中原子总数必须与溶质粒子数一致，区间不得重叠。shm 指定通道名，缺省 mlp0；
+main 与 client 用同一份 inp，同一台机器上并行的任务 shm 不能重名。
 
 client-nucleic-torch -i input.inp -m model.pt \
     --model-kind mace --device cpu --precision fp32 --batch 8
@@ -90,7 +110,9 @@ client-nucleic-symmetrix -i input.inp -m model.json \
     --model-kind mace --device cuda:0 --precision fp32 --batch 8
 
 Symmetrix client 使用 compact MACE JSON；JIT artifact 必须与当前 Symmetrix 源码、
-模型、精度和 GPU 架构匹配，不能复用其他版本后端的旧缓存。
+模型、精度和 GPU 架构匹配，不能复用其他版本后端的旧缓存。准备方法见
+SYMMETRIX_PREPARE。--jit-artifact 也可改用环境变量 SYMMETRIX_JIT_DEVICE_ARTIFACT；
+另有 --execution-profile（capacity 或 speed）与 --head（选择模型的预测头）。
 
 蛋白片段（ProteinFragment，ACE-X-NME 主片段减 NMA 重叠片段）有两个 client。
 基础版 client-protein-torch 每种残基一个 HotPP 模型，逐类调用。-m 给出模型
@@ -140,8 +162,8 @@ MERGED，MERGED 指向的合并文件不存在时自动导出；DEVICE 为 cuda:
 除分块方式外与下面的 main-nucleic、main-nucleic-amoeba 完全相同（长程项、
 --frames 等选项一致），另需 --residue-info 给出溶质 System 的残基信息文件
 （prepare_system.py --residue-info 生成）。文件每个原子一行“原子序号 残基序号
-残基名 原子名”；手写时残基序号须在整个溶质内唯一（多链时不能每条链各自从 1
-编号），同一残基的原子须连续排列，否则读入时报错:
+残基名 原子名”，原子序号从 0 开始；手写时残基序号须在整个溶质内唯一（多链时
+不能每条链各自从 1 编号），同一残基的原子须连续排列，否则读入时报错:
 
 main-protein \
     --system full-system.xml solute-system.xml \
@@ -154,8 +176,8 @@ main-protein \
 为合并文件时改用 client-protein-merged）。
 
 Amber 体系使用 main-nucleic：ModMM 扣除溶质，ModNonbonded 在片段间原子对上
-补回长程项，--solute-system 给出 long-range 用的 Amber 溶质 System（--no-long-range
-时可省略）:
+补回长程项，--solute-system 给出 long-range 用的 Amber 溶质 System，可以与 --system
+的第二个文件相同（--no-long-range 时可省略）:
 
 main-nucleic \
     --system full-system.xml solute-system.xml \
@@ -232,8 +254,11 @@ State XML，Context 只建一次，逐帧像单帧 --sp 那样应用 State（Sta
 --no-mlp 禁用 ModMLP 和共享内存 client；--no-long-range 禁用
 ModNonbonded/ModAmoeba long-range 修正。两个选项可独立或同时使用。
 
-client 会先等 main 创建通道，因此两个进程的启动顺序不限。client 出错或退出时 main 立即
-报错退出，不必等满超时。
-model-kind 支持 mace 和 mace-les，device 可设为 cpu、cuda:0 等，precision 支持 fp32/fp64。
-模型必须是带 r_max 和 atomic_numbers 属性的 TorchScript MACE/MACE-LES。
+client 会先等 main 创建通道（最多约 60 s），main 等 client 接入与应答（默认 300 s，
+用环境变量 MLP_SHM_TIMEOUT_MS 设置，单位毫秒），因此两个进程的启动顺序不限。client
+出错或退出时 main 立即报错退出，不必等满超时。
+各 client 的 precision 支持 fp32/fp64。torch 后端的 device 可设为 cpu、cuda:0 等，
+Symmetrix 只支持 CUDA。client-nucleic-torch 的 model-kind 支持 mace 和 mace-les，模型
+必须是带 r_max 和 atomic_numbers 属性的 TorchScript 文件；client-nucleic-symmetrix
+只支持 mace。
 full/solute 的原子序数由粒子质量推断，目前支持 H/C/N/O/Na/P/S/Cl/K。
