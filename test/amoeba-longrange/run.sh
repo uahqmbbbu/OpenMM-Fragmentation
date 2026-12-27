@@ -11,7 +11,7 @@ CXX="${CXX:-g++}"
 THREADS="${THREADS:-4}" # OpenMP 线程数
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)       # 仓库根目录
-RUN01="${RUN01:-$ROOT/test/run01}"              # 含 inucleic.xml 与 istate.xml 的目录
+RUN01="${RUN01:-$ROOT/test/nucleic-run01}"      # 含 inucleic.xml 与 istate.xml 的目录
 PROTEIN="${PROTEIN:-$ROOT/test/protein-fragment}" # 含 protein.pdb 的目录，用于生成 AMOEBA 测试肽
 BUILD_DIR="${BUILD_DIR:-$ROOT/build/main}"      # 与 ./compile.sh main 共用
 OUT="${OUT:-$BUILD_DIR/test-amoeba-longrange}" # 测试可执行文件输出目录

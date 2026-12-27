@@ -8,7 +8,7 @@
 // 能量取泛函值、SCF 误差以二阶进入，因此 g_FD 与 -F·d 应只差有限差分噪声，
 // 与下面极化率置零的对照组同一量级，h 减半时缩小约 4 倍。
 //
-// 体系：test/run01/inucleic.xml 同时作为 full System 与溶质 Context 的
+// 体系：test/nucleic-run01/inucleic.xml 同时作为 full System 与溶质 Context 的
 // System（ModAmoeba 的参数也取自后者），坐标取 istate.xml 的前 252 个原子；
 // 片段间原子对由 NucleicFragment（regions = {{0, 251}}）按真实片段划分生成，
 // S 不含片段内原子对，因而同时检验了片段内偶极耦合的诱导–诱导力。
