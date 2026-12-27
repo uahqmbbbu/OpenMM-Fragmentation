@@ -195,7 +195,7 @@ auto MergedProteinInferencer::LoadNetwork(const std::string &model_prefix,
                                           const std::string &merged_path)
     -> void {
     try {
-        // 直接载入到目标设备；合成的径向权重为 fp64，必须从文件载入后再转
+        // 直接载入到目标设备；合成的权重为 fp64，必须从文件载入后再转
         // 精度，不能从已转成 fp32 的网络转回 fp64
         network = torch::jit::load(merged_path, device);
     } catch (const std::exception &error) {

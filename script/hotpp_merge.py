@@ -19,7 +19,8 @@ MiaoNet，21 类共 42 个。合并后每个参数叠成 [42, ...]，原子与�
       返回各片段能量、各原子的力（eV、eV/Å）。
 每块的边按 chunk（同类的一段连续片段，最多 64 个）排列，每个 chunk 恰好给出
 布局中的 cap 条边：截断内的原子对在前，空位用截断外的原子对补齐，其贡献为 0。
-合成的径向权重用 fp64 保存；fp64 计算时必须重新载入文件再转精度。
+合成的权重（径向 MLP、张量积后的通道线性层）用 fp64 保存；fp64 计算时必须重新载入
+文件再转精度。
 """
 import argparse
 import hashlib
@@ -37,7 +38,7 @@ NAMES = ['ACE-NME', 'ALA', 'ARG', 'ASN', 'ASP', 'CYS', 'GLN', 'GLU', 'GLY',
          'HIS', 'ILE', 'LEU', 'LYS', 'MET', 'PHE', 'PRO', 'SER', 'THR', 'TRP',
          'TYR', 'VAL']
 DTYPES = {'fp32': torch.float32, 'fp64': torch.float64}
-# 各 block 张量积的 (输入阶, 径向阶, 输出阶)
+# 各 block 张量积的 (输入阶, 径向阶, 输出阶)；TiledBlock.aggregate 按此次序逐项写出
 COMB = [[(0, 0, 0), (0, 1, 1), (0, 2, 2)],
         [(0, 0, 0), (0, 1, 1), (0, 2, 2), (1, 0, 1), (1, 1, 0), (1, 1, 2),
          (1, 2, 1), (2, 0, 2), (2, 1, 1), (2, 2, 0), (2, 2, 2)]]
@@ -115,30 +116,6 @@ class NativeScatter(nn.Module):
         return torch.zeros(shape, device=value.device, dtype=value.dtype).scatter_add_(0, expanded, value)
 
 
-class TiledProduct(nn.Module):
-    """一项张量积：边上相乘、缩并后散射到原子，再做通道线性（无 bias）。"""
-    __constants__ = ['a', 'b', 'c', 'coupling', 'ndim']
-    def __init__(self, modules, combination):
-        super().__init__()
-        self.a, self.b, self.c = combination
-        self.coupling = (self.a + self.b - self.c) // 2
-        self.ndim = self.a + self.b - self.coupling + 2
-        self.linear = stacked_linear([m.linear for m in modules])
-        self.scatter = NativeScatter()
-
-    def forward(self, x: Dict[int, Tensor], y: Dict[int, Tensor], groups: Tensor,
-                index: Tensor, n_atoms: int) -> Tensor:
-        left, right = x[self.a], y[self.b]
-        while left.dim() < self.ndim:
-            left = left.unsqueeze(-1)
-        while right.dim() < self.ndim:
-            right = right.unsqueeze(2)
-        out = left * right
-        if self.coupling > 0:
-            out = out.sum(list(range(self.a - self.coupling + 2, self.a + 2)))
-        return self.linear(self.scatter(out, index, n_atoms), groups)
-
-
 class Gate(nn.Module):
     def __init__(self, modules, way):
         super().__init__()
@@ -167,6 +144,7 @@ def polynomial(d: Tensor, cutoff: Tensor, p: Tensor) -> Tensor:
 
 class TiledBlock(nn.Module):
     """一层 MiaoNet；modules 为 42 个网络同一层的 node_block。"""
+    __constants__ = ['stage']
     def __init__(self, modules, index):
         super().__init__()
         conv = [m.graph_conv for m in modules]
@@ -174,7 +152,6 @@ class TiledBlock(nn.Module):
         self.register_buffer('freqs', stack_attr([m.radial_fn for m in radial], 'freqs'))
         self.register_buffer('cutoff', stack_attr([m.cutoff_fn for m in radial], 'cutoff'))
         self.register_buffer('p', stack_attr([m.cutoff_fn for m in radial], 'p'))
-        self.register_buffer('norm', stack_attr(modules, 'norm_factor'))
         self.r1 = stacked_linear([getattr(m.mlp, '0') for m in radial])
         # 径向 MLP 第二层与其后的三个 rbf_mixing 线性层预先相乘，合成一层。原始
         # 权重是 fp32，乘积需要多于 24 位有效数字，合成的权重用 fp64 保存。
@@ -187,16 +164,59 @@ class TiledBlock(nn.Module):
         self.fused = TiledLinear(fused_w, fused_b, True)
         self.u = nn.ModuleList([stacked_linear([getattr(m.U.linear_list, str(k)) for m in conv])
                                 for k in range(1 if index == 0 else 3)])
-        self.products = nn.ModuleList([
-            TiledProduct([getattr(m.tensor_product.linear_list, str(k)) for m in conv], c)
-            for k, c in enumerate(COMBINATIONS[index])])
+        self.stage = 0 if index == 0 else (2 if index == 4 else 1)  # 首层、中间层、末层
+        self.product_way: List[int] = [c for _, _, c in COMBINATIONS[index]]
         ways = 1 if index == 4 else 3
-        self.self_interact = nn.ModuleList([
-            stacked_linear([getattr(m.self_interact.linear_list, str(k)) for m in modules])
-            for k in range(ways)])
+        # 输出阶相同的各项张量积原先各过一个通道线性层，相加、除以 norm_factor 后再过
+        # self_interact；这些都是线性运算，预先乘成每阶一层，输入为各项按通道拼接。
+        # 与径向权重相同，乘积用 fp64 保存。
+        norm = stack_attr(modules, 'norm_factor').double().view(-1, 1, 1)
+        products = [stacked_linear([getattr(m.tensor_product.linear_list, str(k)).linear for m in conv])
+                    for k in range(len(self.product_way))]
+        mixed = []
+        for way in range(ways):
+            si = stacked_linear([getattr(m.self_interact.linear_list, str(way)) for m in modules])
+            weight = torch.cat([torch.bmm(si.weight.double(), m.weight.double())
+                                for m, c in zip(products, self.product_way) if c == way], dim=2)
+            mixed.append(TiledLinear(weight / norm, si.bias.double(), True))
+        self.mixed = nn.ModuleList(mixed)
+        self.scatter = NativeScatter()
         self.gates = nn.ModuleList([
             Gate([getattr(m.non_linear.activate_list, str(k)) for m in modules], k)
             for k in range(ways)])
+
+    def aggregate(self, x: Dict[int, Tensor], f0: Tensor, f1: Tensor, f2: Tensor,
+                  moments: List[Tensor], i: Tensor, n_atoms: int) -> List[Tensor]:
+        """各项张量积按中心原子求和，次序同 COMBINATIONS。
+
+        边的 b 阶张量为 f_b u^b（u 为边的单位向量），各项因此可以共用 x1·u、x2·u 与
+        u·x2·u，不必逐项展开再缩并。每步的时间主要花在读写边上的张量，共用后读写量
+        少约 1/4。每项算出后立即散射到原子，不留边上的结果。
+        """
+        u, x0 = moments[1].unsqueeze(1), x[0]
+        out = [self.scatter(x0 * f0, i, n_atoms)]                                               # 0 0 0
+        if self.stage < 2:
+            out.append(self.scatter((x0 * f1).unsqueeze(-1) * u, i, n_atoms))                   # 0 1 1
+            out.append(self.scatter((x0 * f2).unsqueeze(-1).unsqueeze(-1)
+                                    * moments[2].unsqueeze(1), i, n_atoms))                     # 0 2 2
+        if self.stage > 0:
+            x1, x2, uu = x[1], x[2], u.unsqueeze(2)
+            x1u = (x1 * u).sum(-1)
+            x2u = (x2 * uu).sum(-1)
+            ux2u = (x2u * u).sum(-1)
+            if self.stage == 1:
+                out.append(self.scatter(x1 * f0.unsqueeze(-1), i, n_atoms))                     # 1 0 1
+                out.append(self.scatter(x1u * f1, i, n_atoms))                                  # 1 1 0
+                out.append(self.scatter((x1 * f1.unsqueeze(-1)).unsqueeze(-1) * uu, i, n_atoms))    # 1 1 2
+                out.append(self.scatter((x1u * f2).unsqueeze(-1) * u, i, n_atoms))              # 1 2 1
+                out.append(self.scatter(x2 * f0.unsqueeze(-1).unsqueeze(-1), i, n_atoms))       # 2 0 2
+                out.append(self.scatter(x2u * f1.unsqueeze(-1), i, n_atoms))                    # 2 1 1
+                out.append(self.scatter(ux2u * f2, i, n_atoms))                                 # 2 2 0
+                out.append(self.scatter((x2u * f2.unsqueeze(-1)).unsqueeze(-1) * uu, i, n_atoms))   # 2 2 2
+            else:
+                out.append(self.scatter(x1u * f1, i, n_atoms))                                  # 1 1 0
+                out.append(self.scatter(ux2u * f2, i, n_atoms))                                 # 2 2 0
+        return out
 
     def forward(self, node: Dict[int, Tensor], d: Tensor, moments: List[Tensor],
                 i: Tensor, j: Tensor, layout: Dict[str, Tensor]) -> Dict[int, Tensor]:
@@ -206,30 +226,18 @@ class TiledBlock(nn.Module):
         rbf = (dist * freq).sin() / (torch.where(dist == 0, 1., dist) * freq)
         hidden = F.silu(self.r1(rbf, e_groups))
         cut = (polynomial(d, self.cutoff[eg], self.p[eg]) * layout['valid']).unsqueeze(1)
-        radial = list(torch.split(self.fused(hidden, e_groups) * cut, 64, dim=1))
+        radial = torch.split(self.fused(hidden, e_groups) * cut, 64, dim=1)
         x = torch.jit.annotate(Dict[int, Tensor], {})
-        y = torch.jit.annotate(Dict[int, Tensor], {})
         for way, linear in enumerate(self.u):
             x[way] = linear(node[way], a_groups)[j]
-        for way in range(3):
-            f = radial[way]
-            for _ in range(way):
-                f = f.unsqueeze(-1)
-            y[way] = moments[way].unsqueeze(1) * f
-        message = torch.jit.annotate(Dict[int, Tensor], {})
-        for product in self.products:
-            value = product(x, y, a_groups, i, ag.numel())
-            way = product.c
-            if way in message:
-                message[way] = message[way] + value
-            else:
-                message[way] = value
+        products = self.aggregate(x, radial[0], radial[1], radial[2], moments, i, ag.numel())
         result = torch.jit.annotate(Dict[int, Tensor], {})
-        for way, linear in enumerate(self.self_interact):
-            norm = self.norm[ag]
-            for _ in range(way + 1):
-                norm = norm.unsqueeze(-1)
-            result[way] = linear(message[way] / norm, a_groups)
+        for way, linear in enumerate(self.mixed):
+            parts = torch.jit.annotate(List[Tensor], [])
+            for k, c in enumerate(self.product_way):
+                if c == way:
+                    parts.append(products[k])
+            result[way] = linear(torch.cat(parts, dim=1), a_groups)
         for way, gate in enumerate(self.gates):
             result[way] = gate(result[way], ag)
         for way in result:
@@ -398,11 +406,12 @@ class LeanMerged(nn.Module):
                 for way in sorted(output.keys()):
                     outputs.append(output[way])
                     vjp.append(adjoint[way])
-                gradients = torch.autograd.grad(outputs, features + geom, grad_outputs=vjp)
+                # 末层只有标量输出，用不到二阶几何量，其梯度为 None
+                gradients = torch.autograd.grad(outputs, features + geom, grad_outputs=vjp, allow_unused=True)
                 for g in range(3):
                     value = gradients[len(features) + g]
-                    assert value is not None
-                    accumulated[g].add_(value)
+                    if value is not None:
+                        accumulated[g].add_(value)
                 adjoint = torch.jit.annotate(Dict[int, Tensor], {})
                 if k > 0:
                     for n, way in enumerate(keys):
@@ -710,7 +719,7 @@ def export(args):
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.jit.save(merged, str(path))
     print(f'已导出 {path}（{path.stat().st_size / 2**20:.1f} MiB）：21 类 / 42 组原权重 fp32，'
-          '合成的径向权重 fp64')
+          '合成的权重 fp64')
 
 
 # ------------------------------ check ------------------------------
